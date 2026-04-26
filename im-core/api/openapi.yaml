@@ -1,0 +1,643 @@
+openapi: 3.1.0
+
+info:
+  title: Incident Management API
+  description: Incident Management Core API
+  version: 1.0.0
+
+servers:
+  - url: https://api.incident-management.com
+
+tags:
+  - name: im-core
+    description: Core incident management APIs
+
+paths:
+  # -------------------------------------------------
+  # WORKFLOW CONFIGURATION
+  # -------------------------------------------------
+
+  /api/workflow/states:
+    get:
+      tags: [im-core]
+      summary: Get workflow states
+      operationId: getWorkflowStates
+      responses:
+        "200":
+          description: Workflow states
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowStatesResponse"
+
+  /api/workflow/transitions:
+    get:
+      tags: [im-core]
+      summary: Get workflow transitions
+      operationId: getWorkflowTransitions
+      responses:
+        "200":
+          description: Workflow transitions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTransitionsResponse"
+
+  /api/workflow/timing-keys:
+    get:
+      tags: [im-core]
+      summary: Get workflow timing keys
+      operationId: getWorkflowTimingKeys
+      responses:
+        "200":
+          description: Timing keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTimingKeysResponse"
+
+  # -------------------------------------------------
+  # INCIDENTS
+  # -------------------------------------------------
+
+  /api/incident:
+    post:
+      tags: [im-core]
+      summary: Create incident
+      operationId: createIncident
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              title: "Dashboards down in EU"
+              description: "Multiple customers impacted"
+              severity: "P1"
+              workflow:
+                name: "default"
+              customer:
+                customer_id: "cust_92af01"
+              assignment:
+                team_id: "sre-core"
+                incident_commander: "user_123"
+              bridge:
+                mode: "create"
+                provider: "teams"
+              attachments:
+                - type: "dashboard"
+                  label: "Latency EU"
+                  url: "https://grafana/..."
+              metadata: {}
+      responses:
+        "201":
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+  /api/incidents:
+    get:
+      tags: [im-core]
+      summary: List incidents
+      operationId: listIncidents
+      parameters:
+        - in: query
+          name: severity
+          schema: { type: string }
+        - in: query
+          name: state
+          schema: { type: string }
+        - in: query
+          name: customer_id
+          schema: { type: string }
+        - in: query
+          name: participant_id
+          schema: { type: string }
+        - in: query
+          name: created_from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: created_to
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Incident list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentListResponse"
+
+  /api/incidents/{incident_id}:
+    get:
+      tags: [im-core]
+      summary: Get incident by ID
+      operationId: getIncident
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: The Complete Incident Object with All the Details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+
+    patch:
+      tags: [im-core]
+      summary: Update incident
+      operationId: updateIncident
+      description: This Endpoint helps to update details like title, description etc.
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateIncidentRequest"
+      responses:
+        "200":
+          description: Incident updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+
+  # -------------------------------------------------
+  # PARTICIPANTS
+  # -------------------------------------------------
+
+  /api/incidents/{incident_id}/participants:
+    post:
+      tags: [im-core]
+      summary: Add participants
+      operationId: addParticipants
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddParticipantsRequest"
+      responses:
+        "201":
+          description: Participants added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParticipantsResponse"
+
+    get:
+      tags: [im-core]
+      summary: List participants
+      operationId: listParticipants
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Participants
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParticipantsResponse"
+
+  /api/incidents/{incident_id}/participant:
+    put:
+      tags: [im-core]
+      summary: Assign role to participant
+      operationId: assignParticipantRole
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignRoleRequest"
+      responses:
+        "200":
+          description: Role assigned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Participant"
+
+  # -------------------------------------------------
+  # TIMELINE
+  # -------------------------------------------------
+
+  /api/incidents/{incident_id}/timeline:
+    post:
+      tags: [im-core]
+      summary: Add timeline entry
+      operationId: addTimelineEntry
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTimelineEntryRequest"
+      responses:
+        "201":
+          description: Timeline entry created
+
+    get:
+      tags: [im-core]
+      summary: Get timeline
+      operationId: getTimeline
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Timeline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimelineResponse"
+
+  # -------------------------------------------------
+  # TIMINGS
+  # -------------------------------------------------
+
+  /api/incidents/{incident_id}/timings:
+    post:
+      tags: [im-core]
+      summary: Record timing
+      operationId: setTiming
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetTimingRequest"
+      responses:
+        "200":
+          description: Timing recorded
+
+    get:
+      tags: [im-core]
+      summary: Get timings
+      operationId: getTimings
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Timings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimingsResponse"
+
+  # -------------------------------------------------
+  # RCA
+  # -------------------------------------------------
+
+  /api/incidents/{incident_id}/rca:
+    get:
+      tags: [im-core]
+      summary: Get RCA
+      operationId: getRCA
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: RCA document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RCA"
+
+    patch:
+      tags: [im-core]
+      summary: Update or approve RCA
+      operationId: updateRCA
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRCARequest"
+      responses:
+        "200":
+          description: RCA updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RCA"
+
+  # -------------------------------------------------
+  # ACTION ITEMS
+  # -------------------------------------------------
+
+  /api/incidents/{incident_id}/action-items:
+    post:
+      tags: [im-core]
+      summary: Create action items
+      operationId: createActionItems
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              action_items:
+                - description: "Fix alerting gap"
+                  assigned_to: "user_123"
+                  due_date: "2026-04-30"
+      responses:
+        "201":
+          description: Action items created
+
+    get:
+      tags: [im-core]
+      summary: List action items
+      operationId: listActionItems
+      parameters:
+        - $ref: "#/components/parameters/IncidentId"
+      responses:
+        "200":
+          description: Action items list
+          content:
+            application/json:
+              example:
+                action_items:
+                  - description: "Fix alerting gap"
+                    assigned_to: "user_123"
+                    due_date: "2026-04-30"
+                    jiraUrl: "string"
+
+  /api/action-items/{action_item_id}:
+    patch:
+      tags: [im-core]
+      summary: Update action item
+      operationId: updateActionItem
+      parameters:
+        - in: path
+          name: action_item_id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateActionItemRequest"
+      responses:
+        "200":
+          description: Action item updated
+
+  # -------------------------------------------------
+  # CUSTOMERS
+  # -------------------------------------------------
+
+  /api/customers/{customer_id}/incidents:
+    get:
+      tags: [im-core]
+      summary: Get customer incident history
+      operationId: getCustomerIncidentHistory
+      parameters:
+        - in: path
+          name: customer_id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: severity
+          schema: { type: string }
+        - in: query
+          name: state
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Customer incident history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerIncidentListResponse"
+
+components:
+  parameters:
+    IncidentId:
+      in: path
+      name: incident_id
+      required: true
+      schema:
+        type: string
+
+  schemas:
+    Incident:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        severity: { type: string }
+        state: { type: string }
+        rca_approved: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        bridgeUrl: { type: string }
+        attachments:
+          type: array
+          items: { type: string }
+        jiraUrl: { type: string }
+        participants:
+          type: array
+          items:
+            type: object
+            properties:
+              participant_id: { type: string }
+              name: { type: string }
+    CustomerIncident:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        severity: { type: string }
+        state: { type: string }
+        rca_approved: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        bridgeUrl: { type: string }
+        attachments:
+          type: array
+          items: { type: string }
+
+    IncidentListResponse:
+      type: object
+      properties:
+        incidents:
+          type: array
+          items:
+            $ref: "#/components/schemas/Incident"
+    CustomerIncidentListResponse:
+      type: object
+      properties:
+        incidents:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerIncident"
+
+    UpdateIncidentRequest:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        severity: { type: string }
+
+    AddParticipantsRequest:
+      type: object
+      required: [participants]
+      properties:
+        participants:
+          type: array
+          items:
+            type: object
+            required: [participant_id]
+            properties:
+              participant_id: { type: string }
+              name: { type: string }
+
+    AssignRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        participant_id: { type: string }
+        role: { type: string }
+
+    Participant:
+      type: object
+      properties:
+        participant_id: { type: string }
+        role: { type: string }
+        joined_at: { type: string, format: date-time }
+
+    ParticipantsResponse:
+      type: object
+      properties:
+        participants:
+          type: array
+          items:
+            $ref: "#/components/schemas/Participant"
+
+    CreateTimelineEntryRequest:
+      type: object
+      properties:
+        content: { type: string }
+        entry_type: { type: string }
+        metadata: { type: object }
+        timestamp: { type: string, format: date-time }
+
+    TimelineResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              content: { type: string }
+              entry_type: { type: string }
+              author_id: { type: string }
+              created_at: { type: string, format: date-time }
+
+    SetTimingRequest:
+      type: object
+      properties:
+        key: { type: string }
+        recorded_at: { type: string, format: date-time }
+        note: { type: string }
+
+    TimingsResponse:
+      type: object
+      properties:
+        timings:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              label: { type: string }
+              recorded_at: { type: string, format: date-time }
+
+    RCA:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [draft, approved]
+        content:
+          type: object
+          properties:
+            summary: { type: string }
+            description: { type: string }
+        generated_at:
+          type: string
+          format: date-time
+        last_modified_at:
+          type: string
+          format: date-time
+        approved_by:
+          type: string
+
+        approved_at:
+          type: string
+          format: date-time
+
+    UpdateRCARequest:
+      type: object
+      properties:
+        content:
+          type: object
+          properties:
+            summary: { type: string }
+            description: { type: string }
+        approved: { type: boolean }
+
+    UpdateActionItemRequest:
+      type: object
+      properties:
+        description: { type: string }
+        status: { type: string }
+        assigned_to: { type: string }
+        due_date: { type: string }
+
+    WorkflowStatesResponse:
+      type: object
+      properties:
+        states:
+          type: array
+          items: { type: string }
+
+    WorkflowTransitionsResponse:
+      type: object
+      properties:
+        transitions:
+          type: array
+          items:
+            type: object
+            properties:
+              from: { type: string }
+              to: { type: string }
+
+    WorkflowTimingKeysResponse:
+      type: object
+      properties:
+        timing_keys:
+          type: array
+          items: { type: string }

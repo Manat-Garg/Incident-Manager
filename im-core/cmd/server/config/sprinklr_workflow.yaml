@@ -1,0 +1,38 @@
+name: sprinklr_default
+initial_state: investigating
+
+states:
+  - name: investigating
+    label: Investigating
+  - name: mitigating
+    label: Mitigating
+  - name: monitoring
+    label: Monitoring
+  - name: resolved
+    label: Resolved
+  - name: closed
+    label: Closed
+    is_terminal: true
+
+transitions:
+  - from: investigating
+    to: mitigating
+    timing_key: mitigated_at
+  - from: mitigating
+    to: monitoring
+  - from: monitoring
+    to: resolved
+    timing_key: resolved_at
+  - from: resolved
+    to: closed
+    rules:
+      - type: rca_approved
+      - type: stakeholder_assigned
+      - type: plugin
+        name: custom_rule # calls a registered GovernanceRule plugin
+
+timing_labels:
+  detected_at: "MTTD"
+  ack_at: "MTTA"
+  mitigated_at: "MTTM"
+  resolved_at: "MTTR"

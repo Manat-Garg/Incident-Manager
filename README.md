@@ -1,93 +1,460 @@
 # im-core
 
+> A workflow-agnostic incident management engine. Configurable, extensible, and company-neutral by design.
 
+[![Go Version](https://img.shields.io/badge/go-1.26-00ADD8?logo=go)](https://go.dev)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![pipeline status](https://prod-gitlab.sprinklr.com/sre/incident-manager/im-core/badges/main/pipeline.svg)](https://prod-gitlab.sprinklr.com/sre/incident-manager/im-core/-/pipelines)
+[![Go Report](https://img.shields.io/badge/go%20report-A+-brightgreen)](https://prod-gitlab.sprinklr.com/sre/incident-manager/im-core)
 
-## Getting started
+---
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## What this is
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+**im-core** is the engine layer of an incident management platform. It handles the full lifecycle of an incident — creation, state transitions, governance, timing capture, audit logging, and notifications — driven entirely by a YAML config file.
 
-## Add your files
+im-core does not know that Sprinklr exists. It does not know about Teams, CRM, or AI. It knows about incidents, states, transitions, rules, timing, and events. Everything company-specific is injected through a plugin system.
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+This repository is a **monorepo** containing two Go modules and their shared tooling:
+
+| Module | Path | Description |
+|---|---|---|
+| `github.com/sprinklr/im-core` | `im-core/` | The open-core engine |
+| `github.com/sprinklr/sprinklr-im` | `sprinklr-im/` | Sprinklr's product layer on top |
+
+---
+
+## Table of Contents
+
+- [im-core: The Engine](#im-core-the-engine)
+  - [Philosophy](#philosophy)
+  - [Workflow Config](#workflow-config)
+  - [State Machine](#state-machine)
+  - [Plugin Architecture](#plugin-architecture)
+  - [Plugin Contracts](#plugin-contracts)
+- [sprinklr-im: The Product](#sprinklr-im-the-product)
+  - [What It Adds](#what-it-adds)
+  - [How It Wires In](#how-it-wires-in)
+- [Repository Layout](#repository-layout)
+- [Getting Started](#getting-started)
+- [Contributing](#contributing)
+- [License](#license)
+
+---
+
+## im-core: The Engine
+
+### Philosophy
+
+The core design principle: **the engine knows nothing about your company's workflow**. Every state name, transition rule, timing label, and governance check is defined in a config file — not in code. im-core is the runtime that executes that config.
+
+This means:
+- Changing from a 3-state to a 5-state lifecycle requires editing a YAML file, not shipping code
+- Adding a governance rule before closing an incident is config, not a code change
+- A company with a different incident lifecycle can run the same engine with their own config
+
+The line between what belongs in im-core and what does not is strict:
 
 ```
-cd existing_repo
-git remote add origin https://prod-gitlab.sprinklr.com/sre/incident-manager/im-core.git
-git branch -M main
-git push -uf origin main
+┌──────────────────────────────────────────────────────┐
+│                    sprinklr-im                        │
+│                                                       │
+│  Teams bridge · AI RCA · CRM notifier                 │
+│  Customer history · Advanced analytics                │
+│  Sprinklr workflow config                             │
+│                                                       │
+│  registers plugins ───────────────────────────────┐   │
+└───────────────────────────────────────────────────┼───┘
+                                                    │
+┌───────────────────────────────────────────────────▼───┐
+│                     im-core                           │
+│                                                       │
+│  State machine · Workflow config loader               │
+│  Governance engine · Timing capture                   │
+│  Event bus · Audit log · Plugin registry              │
+│  REST API · CRON scheduler · Default Jira plugin      │
+│                                                       │
+└───────────────────────────────────────────────────────┘
 ```
 
-## Integrate with your tools
+**The rule:** if a feature works the same for every company running incident management, it belongs in im-core. If it requires company-specific data or integrations, it belongs in the layer above.
 
-- [ ] [Set up project integrations](https://prod-gitlab.sprinklr.com/sre/incident-manager/im-core/-/settings/integrations)
+---
 
-## Collaborate with your team
+### Workflow Config
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+Everything about the incident lifecycle is defined in YAML:
 
-## Test and Deploy
+```yaml
+name: sprinklr_default
+initial_state: investigating
 
-Use the built-in continuous integration in GitLab.
+states:
+  - name: investigating
+    label: Investigating
+  - name: mitigating
+    label: Mitigating
+  - name: monitoring
+    label: Monitoring
+  - name: resolved
+    label: Resolved
+  - name: closed
+    label: Closed
+    is_terminal: true
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+transitions:
+  - from: investigating
+    to: mitigating
+    timing_key: mitigated_at
+  - from: monitoring
+    to: resolved
+    timing_key: resolved_at
+  - from: resolved
+    to: closed
+    rules:
+      - type: rca_approved
+      - type: stakeholder_assigned
+      - type: plugin
+        name: crm_account_notified   # calls a registered GovernanceRule plugin
 
-***
+timing_labels:
+  detected_at:  "MTTD"
+  ack_at:       "MTTA"
+  mitigated_at: "MTTM"
+  resolved_at:  "MTTR"
+```
 
-# Editing this README
+The loader validates that `initial_state` exists in `states`, that every transition references valid state names, that exactly one terminal state is defined, and that no timing keys are duplicated. Invalid configs are rejected at startup with a clear error — nothing silently wrong at runtime.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+The string `"investigating"` does not appear anywhere in engine code. Neither does `"resolved"`, `"MTTR"`, or any other lifecycle concept. They exist only in config.
 
-## Suggestions for a good README
+---
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+### State Machine
 
-## Name
-Choose a self-explaining name for your project.
+All state changes go through the engine. Nothing updates `current_state` directly in the database.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+**Transition execution flow:**
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+```
+TransitionIncident(ctx, incidentID, targetState, userID)
+  │
+  ├── 1. Load incident → get current_state
+  ├── 2. Load WorkflowConfig for this incident
+  ├── 3. GetTransition(current, target) → not found → reject: invalid transition
+  ├── 4. Run each rule in transition.Rules:
+  │       rca_approved        → RCA status == approved
+  │       stakeholder_assigned → ≥1 stakeholder assigned
+  │       field_required      → named field is non-empty
+  │       plugin              → call registered GovernanceRule by name
+  │       → any failure → reject with rule name + reason
+  │
+  ├── 5. BEGIN TRANSACTION
+  │       UPDATE incidents SET current_state = target
+  │       INSERT INTO incident_audit_log
+  │       INSERT INTO incident_timings (if transition.timing_key set)
+  │   COMMIT
+  │
+  └── 6. Emit event: incident.transitioned{id, from, to, user, timestamp}
+```
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+Every transition is atomic. The audit log entry and timing record are written in the same transaction as the state update — partial state is not possible. If an external plugin (e.g. Jira) fails after the commit, the transition is still recorded; plugin failures are best-effort and must not roll back incident state.
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+---
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+### Plugin Architecture
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+im-core exposes a `Server` type with registration methods. Before starting, a consumer calls `Register*` for each capability they want to provide. im-core calls these at the right lifecycle moment — it never imports any implementation.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+```go
+server := core.NewServer(cfg)
+
+server.RegisterBridgePlugin(myBridgePlugin)        // one
+server.RegisterRCAProvider(myRCAProvider)           // one
+server.RegisterNotifier(myNotifier)                 // many — called for every event
+server.RegisterTicketingPlugin(myTicketingPlugin)   // one
+server.RegisterCustomerContextPlugin(myCtxPlugin)   // one
+server.RegisterGovernanceRule(myRule)               // many — referenced by name in config
+
+server.AddRoutes(myExtraRoutes)   // add routes on top of im-core's REST API
+server.AddWorker(myWorker)        // add CRON workers
+
+server.Run()
+```
+
+Everything is optional. im-core ships with a default Jira `TicketingPlugin` and two default workers (`SLAChecker`, `RCAReminder`). If no bridge plugin is registered, bridge functionality is disabled. If no RCA provider is registered, incident closure creates an empty RCA template.
+
+---
+
+### Plugin Contracts
+
+These are the seven extension points. Each is a Go interface in `github.com/sprinklr/im-core/plugins`. Implementing one does not require importing anything from im-core's internals.
+
+#### BridgePlugin
+Manages communication bridges (video calls, war rooms, etc.)
+```go
+type BridgePlugin interface {
+    Name() string
+    CreateBridge(ctx context.Context, incident *models.Incident) (*models.Bridge, error)
+    AddParticipant(ctx context.Context, bridge *models.Bridge, user *models.User) error
+    GetBridgeURL(ctx context.Context, bridge *models.Bridge) (string, error)
+}
+```
+
+#### RCAProvider
+Generates the initial RCA draft.
+```go
+type RCAProvider interface {
+    Name() string
+    GenerateDraft(ctx context.Context, incident *models.Incident,
+        timeline []*models.TimelineEntry, participants []*models.Participant) (*models.RCA, error)
+}
+```
+
+#### NotifierPlugin
+Sends notifications when lifecycle events occur. Multiple notifiers can be registered simultaneously.
+```go
+type NotifierPlugin interface {
+    Name() string
+    Notify(ctx context.Context, event Event, incident *models.Incident) error
+}
+```
+
+#### TicketingPlugin
+Keeps an external ticketing system in sync. im-core ships with a default Jira implementation.
+```go
+type TicketingPlugin interface {
+    Name() string
+    OnCreated(ctx context.Context, incident *models.Incident) error
+    OnTransitioned(ctx context.Context, incident *models.Incident, from, to string) error
+    OnTimelineEntry(ctx context.Context, incident *models.Incident, entry *models.TimelineEntry) error
+    OnActionItemCreated(ctx context.Context, incident *models.Incident, item *models.ActionItem) error
+}
+```
+
+#### CustomerContextPlugin
+Enriches an incident with customer metadata at creation time.
+```go
+type CustomerContextPlugin interface {
+    Name() string
+    EnrichIncident(ctx context.Context, customerID string, incident *models.Incident) (*CustomerContext, error)
+}
+```
+
+#### GovernanceRule
+A custom check that can be referenced by name in any transition's `rules` list.
+```go
+type GovernanceRule interface {
+    Name() string
+    Check(ctx context.Context, incident *models.Incident) (passed bool, reason string, err error)
+}
+```
+
+#### Worker
+A scheduled background job. Implement and call `server.AddWorker` to register.
+```go
+type Worker interface {
+    Name() string
+    Schedule() string  // cron expression
+    Run(ctx context.Context) error
+}
+```
+
+---
+
+## sprinklr-im: The Product
+
+### What It Adds
+
+`sprinklr-im` is Sprinklr's incident management product, built by importing im-core and registering Sprinklr-specific implementations against each plugin contract.
+
+| Plugin | Implementation | What it does |
+|---|---|---|
+| `BridgePlugin` | `TeamsBridgePlugin` | Creates Microsoft Teams meetings, manages meeting participants |
+| `RCAProvider` | `SprinklrAIRCAProvider` | Calls Sprinklr's internal AI service to generate a structured RCA draft from incident context |
+| `NotifierPlugin` | `CRMNotifier` | Notifies CSMs and account owners via Sprinklr's CRM on incident creation and closure |
+| `CustomerContextPlugin` | `SprinklrCRMPlugin` | Enriches incidents with customer name, plan type, CSM assignment, and account health from CRM |
+| `GovernanceRule` | `CRMAccountNotifiedRule` | Blocks incident closure until the CRM has recorded that the customer account was notified |
+| `Worker` | `AISummaryWorker` | Post-resolution: calls AI service to generate a stakeholder summary |
+| `Worker` | `CRMSyncWorker` | Nightly: syncs closed incident data back to Sprinklr's CRM |
+
+sprinklr-im also adds Sprinklr-only API routes on top of im-core's REST API:
+
+```
+GET  /v1/customers/:id/incidents         ← CSO history for a customer
+GET  /v1/customers/:id/incidents/active  ← active incidents affecting a customer
+GET  /v1/analytics/trends                ← leadership trend analysis
+GET  /v1/analytics/recurring             ← recurring issue pattern detection
+```
+
+### How It Wires In
+
+The entire integration surface between im-core and sprinklr-im is `sprinklr-im/cmd/server/main.go`:
+
+```go
+func main() {
+    server := core.NewServer(cfg)
+
+    // Sprinklr plugins — each implements an im-core interface
+    server.RegisterBridgePlugin(teams.NewPlugin(teamsConfig))
+    server.RegisterRCAProvider(ai.NewSprinklrProvider(aiConfig))
+    server.RegisterNotifier(crm.NewNotifier(crmConfig))
+    server.RegisterCustomerContextPlugin(crm.NewContextPlugin(crmConfig))
+    server.RegisterGovernanceRule(crm.NewAccountNotifiedRule(crmConfig))
+
+    // Sprinklr-only API routes on top of im-core
+    server.AddRoutes(api.CustomerHistoryRoutes(db))
+    server.AddRoutes(api.AdvancedAnalyticsRoutes(db))
+
+    // Sprinklr-only CRON workers
+    server.AddWorker(workers.NewAISummaryWorker(aiConfig))
+    server.AddWorker(workers.NewCRMSyncWorker(crmConfig))
+
+    server.Run()
+}
+```
+
+im-core never references any of these packages. The dependency is strictly one-directional.
+
+#### Import rules
+
+sprinklr-im may only import these packages from im-core:
+
+```
+github.com/sprinklr/im-core/api      ← Server type and registration methods
+github.com/sprinklr/im-core/plugins  ← plugin interfaces to implement
+github.com/sprinklr/im-core/models   ← shared data structs
+```
+
+sprinklr-im must never import `im-core/core`, `im-core/config`, `im-core/workers`, or any `im-core/internal/...` package. Any such import is a bug — raise it in review regardless of whether it compiles.
+
+---
+
+## Repository Layout
+
+```
+/
+  go.work                              ← Go workspace — resolves both modules locally
+  Makefile
+  docker-compose.yml
+
+  im-core/                             ← module: github.com/sprinklr/im-core
+    go.mod
+    cmd/server/                        ← standalone binary (defaults only, dev use)
+    config/                            ← workflow config loader and validator (public)
+    models/                            ← shared Go structs: Incident, RCA, Timeline, etc. (public)
+    plugins/                           ← plugin interface contracts (public)
+    api/                               ← REST API spec and server bootstrap (public)
+    core/                              ← state machine engine (internal to im-core)
+    integrations/jira/                 ← default Jira TicketingPlugin
+    workers/                           ← CRON scheduler and default workers
+    db/                                ← database migrations
+    internal/
+      config/                          ← app env config (DB URL, port)
+      database/                        ← connection, migration runner, model registry
+      engine/                          ← engine initialisation
+      handler/                         ← HTTP handlers
+      logger/                          ← structured logger
+      middleware/                      ← CORS, auth
+
+  sprinklr-im/                         ← module: github.com/sprinklr/sprinklr-im
+    go.mod
+    cmd/server/                        ← Sprinklr production binary
+    config/sprinklr_workflow.yaml      ← Sprinklr's incident lifecycle definition
+    plugins/
+      teams/                           ← BridgePlugin: Microsoft Teams
+      ai/                              ← RCAProvider: Sprinklr AI
+      crm/                             ← NotifierPlugin + CustomerContextPlugin + GovernanceRule
+    api/                               ← Sprinklr-only HTTP routes
+    workers/                           ← AISummaryWorker, CRMSyncWorker
+    db/                                ← Sprinklr-only migrations
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Go 1.26+ (the workspace uses Go toolchain management — run `go version` to verify)
+- PostgreSQL 15+
+- Docker (for the local database)
+
+### Local setup
+
+```bash
+# 1. Start the database
+docker-compose up -d
+
+# 2. Copy and configure environment
+cp .env.example .env
+# edit .env: DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME, APP_PORT
+
+# 3. Build and run im-core standalone
+cd im-core
+go run cmd/server/main.go
+```
+
+The server starts on `APP_PORT` (default `8080`). Health probe at `GET /healthz`.
+
+### Running tests
+
+```bash
+# From repo root — runs tests across the full workspace
+go test ./im-core/...
+
+# With race detector
+go test -race ./im-core/...
+```
+
+### Environment variables
+
+| Variable | Description | Default |
+|---|---|---|
+| `APP_PORT` | HTTP listen port | `8080` |
+| `DB_HOST` | PostgreSQL host | `localhost` |
+| `DB_PORT` | PostgreSQL port | `5432` |
+| `DB_USER` | Database user | — |
+| `DB_PASSWORD` | Database password | — |
+| `DB_NAME` | Database name | — |
+| `DB_SSLMODE` | SSL mode | `disable` |
+
+---
 
 ## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+im-core follows the open-core model. Contributions to the engine, plugin contracts, default integrations, and documentation are welcome.
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+**Before opening a merge request:**
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+1. All state changes must go through the engine — never write `current_state` directly to the database
+2. No hardcoded lifecycle state names in engine code (`"investigating"`, `"resolved"`, etc. belong only in config files and test fixtures)
+3. No business logic in HTTP handlers — handlers validate input and call the engine, nothing more
+4. Plugin interfaces are a public API — changes to method signatures are breaking changes and require a version bump
+5. The Jira plugin (and all external integrations) must not block incident state transitions on failure
+6. sprinklr-im must never import im-core internals — see [Import rules](#import-rules)
+
+Run tests and the linter before submitting:
+
+```bash
+go test ./im-core/...
+go vet ./im-core/...
+```
+
+---
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+im-core is licensed under the [Apache License 2.0](LICENSE).
+
+```
+Copyright 2024 Sprinklr Inc.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+```
+
+`sprinklr-im` is proprietary software. © Sprinklr Inc. All rights reserved.

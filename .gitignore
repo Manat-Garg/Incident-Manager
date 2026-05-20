@@ -1,0 +1,34 @@
+# Binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Output of `go build`
+/bin/
+/build/
+/dist/
+.cache/
+
+# Dependency directories (if using vendoring)
+vendor/
+
+# IDE/editor configs
+.idea/
+.vscode/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+deployments/docker/init.sql
+stage_token.txt
+.env
+db_schema
+creds.txt
+/.cursor
+node_modules
+.env.local

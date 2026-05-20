@@ -18,21 +18,31 @@ transitions:
   - from: investigating
     to: mitigating
     timing_key: mitigated_at
+
   - from: mitigating
     to: monitoring
+
   - from: monitoring
     to: resolved
     timing_key: resolved_at
+
   - from: resolved
     to: closed
     rules:
       - type: rca_approved
       - type: stakeholder_assigned
       - type: plugin
-        name: custom_rule # calls a registered GovernanceRule plugin
+        name: custom_rule
 
 timing_labels:
   detected_at: "MTTD"
   ack_at: "MTTA"
   mitigated_at: "MTTM"
   resolved_at: "MTTR"
+
+ticket_status_mapping:
+  investigating: "In Progress"
+  mitigating: "In Progress"
+  monitoring: "In Review"
+  resolved: "Done"
+  closed: "Done"

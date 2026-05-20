@@ -11,6 +11,8 @@ type Incident struct {
 	// Primary identity
 	ID uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
 
+	DisplayID string `gorm:"uniqueIndex;" json:"display_id"`
+
 	// Core fields
 	Title       string `gorm:"not null" json:"title"`
 	Description string `json:"description"`
@@ -39,4 +41,6 @@ type Incident struct {
 	CreatedBy uuid.UUID `gorm:"type:uuid;not null" json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Tickets []Ticket `gorm:"foreignKey:IncidentID" json:"tickets"`
 }

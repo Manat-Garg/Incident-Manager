@@ -1,11 +1,12 @@
 package config
 
 type WorkflowConfig struct {
-	Name         string            `yaml:"name"`
-	InitialState string            `yaml:"initial_state"`
-	States       []State           `yaml:"states"`
-	Transitions  []Transition      `yaml:"transitions"`
-	TimingLabels map[string]string `yaml:"timing_labels"`
+	Name                string            `yaml:"name"`
+	InitialState        string            `yaml:"initial_state"`
+	States              []State           `yaml:"states"`
+	Transitions         []Transition      `yaml:"transitions"`
+	TimingLabels        map[string]string `yaml:"timing_labels"`
+	TicketStatusMapping map[string]string `yaml:"ticket_status_mapping"`
 }
 
 type State struct {

@@ -2,7 +2,10 @@ APP_NAME=im-core
 
 # Run the Go app
 run:
-	go run cmd/server/main.go
+	go run sprinklr-im/cmd/server/main.go
+
+run-worker:
+	go run sprinklr-im/cmd/worker/main.go
 
 # Build binary
 build:

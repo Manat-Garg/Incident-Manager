@@ -11,6 +11,11 @@ import (
 func Init(db *gorm.DB) error {
 	database.RegisterModels(
 		&models.Incident{},
+		&models.Ticket{},
+		&models.ActionItem{},
+		&models.TimelineEntry{},
+		&models.Bridge{},
+		&models.IntegrationJob{},
 		// in future:
 		// &models.IncidentAuditLog{},
 		// &models.IncidentTiming{},

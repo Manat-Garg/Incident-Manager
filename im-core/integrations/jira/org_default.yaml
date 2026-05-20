@@ -1,0 +1,35 @@
+# Org Default Jira Issue Template
+# Renderer: Go text/template
+# Purpose: Default Jira issue creation payload for the org
+
+template: |
+  {
+    "fields": {
+      "project": {
+        "key": "{{ .project_key }}"
+      },
+      "summary": "{{ .incident.title }}",
+      "description": {
+        "type": "doc",
+        "version": 1,
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "{{ .incident.description }}"
+              }
+            ]
+          }
+        ]
+      },
+      "issuetype": {
+        "name": "{{ .issue_type }}"
+      },
+      "priority": {
+        "name": "{{ .priority }}"
+      },
+      "duedate": "{{ .due_date }}"
+    }
+  }

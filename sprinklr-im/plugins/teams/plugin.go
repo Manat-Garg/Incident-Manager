@@ -1,0 +1,165 @@
+package teams
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/sprinklr/im-core/models"
+	"gorm.io/datatypes"
+)
+
+// Plugin is the Microsoft Teams bridge plugin implementation.
+type Plugin struct {
+	cfg         *Config
+	graphClient *GraphClient
+}
+
+// NewPlugin creates a new Microsoft Teams bridge plugin.
+func NewPlugin(cfg *Config) *Plugin {
+	slog.Info("Teams plugin initialization",
+		"tenant_id", cfg.TenantID,
+		"client_id", cfg.ClientID,
+		"client_secret_configured", cfg.ClientSecret != "",
+		"graph_scopes", cfg.GraphScopes,
+		"graph_api_base_url", cfg.GraphAPIBaseURL,
+		"token_endpoint_base_url", cfg.TokenEndpointBaseURL,
+	)
+	return &Plugin{
+		cfg:         cfg,
+		graphClient: NewGraphClient(cfg),
+	}
+}
+
+// Name returns the plugin provider name.
+func (p *Plugin) Name() string {
+	return "teams"
+}
+
+// CreateBridge creates a Teams meeting bridge for an incident.
+func (p *Plugin) CreateBridge(ctx context.Context, incident *models.Incident) (*models.Bridge, error) {
+	slog.InfoContext(ctx, "Teams bridge creation started",
+		"incident_id", incident.ID,
+		"incident_display_id", incident.DisplayID,
+		"incident_title", incident.Title,
+		"incident_description", incident.Description,
+		"incident_severity", incident.Severity,
+		"incident_service", incident.Service,
+		"incident_team", incident.Team,
+		"incident_customer_id", incident.CustomerID,
+		"incident_workflow_name", incident.WorkflowName,
+		"incident_current_state", incident.CurrentState,
+		"incident_metadata", incident.Metadata,
+		"provider", p.Name(),
+	)
+	meetingURL, meetingID, err := p.graphClient.CreateMeeting(ctx, incident.Title)
+	if err != nil {
+		slog.ErrorContext(ctx, "Teams bridge creation failed",
+			"incident_id", incident.ID,
+			"incident_title", incident.Title,
+			"provider", p.Name(),
+			"error", err,
+		)
+		return nil, err
+	}
+	slog.InfoContext(ctx, "Teams meeting values returned",
+		"incident_id", incident.ID,
+		"meeting_url", meetingURL,
+		"meeting_id", meetingID,
+	)
+
+	bridge := &models.Bridge{
+		IncidentID: incident.ID,
+		Provider:   p.Name(),
+		ExternalID: meetingID,
+		URL:        meetingURL,
+		Metadata: datatypes.JSONMap{
+			"meeting_subject":   incident.Title,
+			"online_meeting_id": meetingID,
+		},
+	}
+
+	slog.InfoContext(ctx, "Teams bridge created in plugin",
+		"incident_id", incident.ID,
+		"bridge_incident_id", bridge.IncidentID,
+		"bridge_provider", bridge.Provider,
+		"bridge_external_id", bridge.ExternalID,
+		"bridge_url", bridge.URL,
+		"bridge_metadata", bridge.Metadata,
+	)
+	return bridge, nil
+}
+
+// AddParticipant adds a participant to the Teams meeting bridge.
+func (p *Plugin) AddParticipant(
+	ctx context.Context,
+	bridge *models.Bridge,
+	email string,
+	name string,
+) (datatypes.JSONMap, error) {
+	slog.InfoContext(ctx, "Teams add participant started",
+		"bridge_id", bridge.ID,
+		"bridge_incident_id", bridge.IncidentID,
+		"bridge_provider", bridge.Provider,
+		"bridge_external_id", bridge.ExternalID,
+		"bridge_url", bridge.URL,
+		"bridge_metadata", bridge.Metadata,
+		"email", email,
+		"name", name,
+	)
+
+	meetingID, ok := bridge.Metadata["online_meeting_id"].(string)
+	if !ok || meetingID == "" {
+		slog.ErrorContext(ctx, "Teams add participant failed: missing meeting ID",
+			"bridge_id", bridge.ID,
+			"bridge_metadata", bridge.Metadata,
+		)
+		return nil, errors.New("missing Teams meeting ID")
+	}
+
+	if email == "" {
+		slog.ErrorContext(ctx, "Teams add participant failed: email required",
+			"bridge_id", bridge.ID,
+			"name", name,
+		)
+		return nil, errors.New("participant email required")
+	}
+
+	// ✅ Graph call
+	if err := p.graphClient.AddParticipantToMeeting(ctx, meetingID, email); err != nil {
+		slog.ErrorContext(ctx, "Teams add participant Graph call failed",
+			"bridge_id", bridge.ID,
+			"meeting_id", meetingID,
+			"email", email,
+			"name", name,
+			"error", err,
+		)
+		return nil, err
+	}
+
+	// ✅ Build new metadata (NO MUTATION)
+	newMetadata := bridge.Metadata
+
+	participants := []string{}
+	if existing, found := newMetadata["participants"].([]interface{}); found {
+		for _, item := range existing {
+			if e, ok := item.(string); ok {
+				participants = append(participants, e)
+			}
+		}
+	}
+
+	participants = append(participants, email)
+
+	newMetadata["participants"] = participants
+
+	slog.InfoContext(ctx, "Teams add participant completed",
+		"bridge_id", bridge.ID,
+		"meeting_id", meetingID,
+		"email", email,
+		"name", name,
+		"participants", participants,
+		"new_metadata", newMetadata,
+	)
+	return newMetadata, nil
+}

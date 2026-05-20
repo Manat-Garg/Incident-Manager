@@ -1,0 +1,86 @@
+package engine
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/sprinklr/im-core/plugins"
+)
+
+// PluginRegistry manages the ticketing plugin.
+// Only one ticketing plugin can be registered.
+type PluginRegistry struct {
+	ticketingPlugin plugins.TicketingPlugin
+	bridgePlugins   map[string]plugins.BridgePlugin
+	mu              sync.RWMutex
+}
+
+// NewPluginRegistry creates a new plugin registry.
+func NewPluginRegistry() *PluginRegistry {
+	return &PluginRegistry{
+		bridgePlugins: map[string]plugins.BridgePlugin{},
+	}
+}
+
+// RegisterTicketingPlugin registers the ticketing plugin.
+// Only one plugin is allowed.
+func (pr *PluginRegistry) RegisterTicketingPlugin(
+	plugin plugins.TicketingPlugin,
+) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.ticketingPlugin = plugin
+	return nil
+}
+
+// GetTicketingPlugin returns the registered ticketing plugin.
+func (pr *PluginRegistry) GetTicketingPlugin() (plugins.TicketingPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.ticketingPlugin == nil {
+		return nil, fmt.Errorf("Ticketing Plugin Not Found")
+	}
+
+	return pr.ticketingPlugin, nil
+}
+
+// RegisterBridgePlugin registers a bridge plugin by its provider name.
+func (pr *PluginRegistry) RegisterBridgePlugin(plugin plugins.BridgePlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	name := plugin.Name()
+	if _, exists := pr.bridgePlugins[name]; exists {
+		return ErrPluginAlreadyRegistered(name)
+	}
+
+	pr.bridgePlugins[name] = plugin
+	return nil
+}
+
+// GetBridgePlugin retrieves a bridge plugin by provider name.
+func (pr *PluginRegistry) GetBridgePlugin(provider string) (plugins.BridgePlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	plugin, exists := pr.bridgePlugins[provider]
+	if !exists {
+		return nil, ErrPluginNotFound(provider)
+	}
+
+	return plugin, nil
+}
+
+// ListBridgePlugins returns all registered bridge plugin names.
+func (pr *PluginRegistry) ListBridgePlugins() []string {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	names := make([]string, 0, len(pr.bridgePlugins))
+	for name := range pr.bridgePlugins {
+		names = append(names, name)
+	}
+	return names
+}

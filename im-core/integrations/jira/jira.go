@@ -132,8 +132,15 @@ func (j *JiraPlugin) OnTransitioned(
 	if from == to {
 		return nil
 	}
-	from = config.GetWorkflow().TicketStatusMapping[from]
-	to = config.GetWorkflow().TicketStatusMapping[to]
+
+	// Resolve mapped Jira status
+	mappedTo, ok := config.GetWorkflow().TicketStatusMapping[to]
+	if !ok || mappedTo == "" {
+		return fmt.Errorf(
+			"jira: no ticket status mapping configured for workflow state %q",
+			to,
+		)
+	}
 
 	// 1. Find Jira ticket for this incident
 	var ticket *models.Ticket
@@ -158,7 +165,7 @@ func (j *JiraPlugin) OnTransitioned(
 		"jira transition requested",
 		"issue", issueKey,
 		"from", from,
-		"to", to,
+		"to", mappedTo,
 	)
 
 	// 2. Fetch available transitions
@@ -183,7 +190,7 @@ func (j *JiraPlugin) OnTransitioned(
 	// 3. Resolve transition ID for target status
 	var transitionID string
 	for _, tr := range transitionsResp.Transitions {
-		if tr.To.Name == to {
+		if tr.To.Name == mappedTo {
 			transitionID = tr.ID
 			break
 		}
@@ -193,9 +200,9 @@ func (j *JiraPlugin) OnTransitioned(
 		slog.Warn(
 			"jira transition not found for status",
 			"issue", issueKey,
-			"target_status", to,
+			"target_status", mappedTo,
 		)
-		return nil // soft‑fail, do not break workflow
+		return nil // soft-fail: Jira workflow mismatch should not block IM workflow
 	}
 
 	// 4. Execute transition
@@ -217,7 +224,7 @@ func (j *JiraPlugin) OnTransitioned(
 	slog.Info(
 		"jira issue transitioned",
 		"issue", issueKey,
-		"to", to,
+		"to", mappedTo,
 	)
 
 	return nil

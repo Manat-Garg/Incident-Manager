@@ -78,16 +78,6 @@ func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 // }
 
 /*-----------Worker Registeration------------*/
-// Ability to register default implementations of workers
-// Coupling not completely removed but managed to incorporate the encapsulation of core
-func (s *Server) RegisterDefaultWorkers() {
-	s.workers.Register(
-		workers.NewIntegrationWorker(
-			s.db,
-			s.registry,
-		),
-	)
-}
 
 func (s *Server) RegisterWorker(w workers.Worker) {
 	s.workers.Register(w)

@@ -10,6 +10,7 @@ import (
 	"github.com/joho/godotenv"
 
 	core "github.com/sprinklr/im-core/api"
+	"github.com/sprinklr/im-core/workers"
 
 	"github.com/sprinklr/sprinklr-im/db"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
@@ -23,7 +24,9 @@ func main() {
 	database := db.ConnectDB()
 
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
-
+	if wfCfgPath == "" {
+		log.Fatal("WORKFLOW_CONFIG_PATH not set")
+	}
 	server := core.NewServer(
 		database,
 		wfCfgPath,
@@ -38,8 +41,12 @@ func main() {
 	); err != nil {
 		log.Fatal(err)
 	}
-	server.RegisterDefaultWorkers()
-
+	server.RegisterWorker(
+		workers.NewIntegrationWorker(
+			database,
+			server.Registry(),
+		),
+	)
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,

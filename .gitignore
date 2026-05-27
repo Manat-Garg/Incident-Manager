@@ -32,3 +32,6 @@ creds.txt
 /.cursor
 node_modules
 .env.local
+
+/sprinklr-im/server
+/sprinklr-im/worker

@@ -11,6 +11,7 @@ import (
 // Only one ticketing plugin can be registered.
 type PluginRegistry struct {
 	ticketingPlugin plugins.TicketingPlugin
+	notifierPlugin  plugins.NotifierPlugin
 	bridgePlugins   map[string]plugins.BridgePlugin
 	mu              sync.RWMutex
 }
@@ -32,6 +33,27 @@ func (pr *PluginRegistry) RegisterTicketingPlugin(
 
 	pr.ticketingPlugin = plugin
 	return nil
+}
+
+// RegisterNotifierPlugin registers a notifier plugin (only one supported).
+func (pr *PluginRegistry) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.notifierPlugin = p
+	return nil
+}
+
+// GetNotifierPlugin returns the registered notifier plugin.
+func (pr *PluginRegistry) GetNotifierPlugin() (plugins.NotifierPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.notifierPlugin == nil {
+		return nil, fmt.Errorf("notifier plugin not registered")
+	}
+
+	return pr.notifierPlugin, nil
 }
 
 // GetTicketingPlugin returns the registered ticketing plugin.

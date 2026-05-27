@@ -12,22 +12,35 @@ import (
 
 func main() {
 
-	if err := godotenv.Load(); err != nil {
+	// Load local environment files (prefer .env.local for developer secrets).
+	if err := godotenv.Load(".env.local", ".env"); err != nil {
 		log.Fatal(err)
 	}
-	db := db.ConnectDB()
 
+	// DB connection
+	dbConn := db.ConnectDB()
+
+	// Workflow config path
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
-	server := core.NewServer(db, wfCfgPath)
+	// Create server
+	server := core.NewServer(dbConn, wfCfgPath)
+
+	// Register default plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal(err)
 	}
-	server.RegisterBridgePlugin(teams.NewPlugin(teams.LoadConfigFromEnv()))
 
+	if err := server.RegisterBridgePlugin(
+		teams.NewPlugin(teams.LoadConfigFromEnv()),
+	); err != nil {
+		log.Fatalf("failed to register Teams plugin: %v", err)
+	}
+
+	// Run server
 	if err := server.Run(); err != nil {
 		log.Fatal(err)
 	}

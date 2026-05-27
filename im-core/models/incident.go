@@ -37,6 +37,9 @@ type Incident struct {
 	// - incident_commander
 	Metadata datatypes.JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
 
+	// OnCallNotifiedAt marks when PagerDuty notification was successfully sent.
+	OnCallNotifiedAt *time.Time `gorm:"index" json:"oncall_notified_at,omitempty"`
+
 	// Audit
 	CreatedBy uuid.UUID `gorm:"type:uuid;not null" json:"created_by"`
 	CreatedAt time.Time `json:"created_at"`

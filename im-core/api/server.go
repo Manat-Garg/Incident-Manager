@@ -11,7 +11,7 @@ import (
 	"github.com/sprinklr/im-core/internal/handler"
 	"github.com/sprinklr/im-core/internal/logger"
 	"github.com/sprinklr/im-core/plugins"
-	"github.com/sprinklr/im-core/workers"
+	coreworkers "github.com/sprinklr/im-core/workers"
 	"gorm.io/gorm"
 )
 
@@ -19,19 +19,15 @@ type Server struct {
 	registry        *engine.PluginRegistry
 	db              *gorm.DB
 	workflowCfgPath string
-	workers         *workers.WorkerManager
 }
 
 func NewServer(db *gorm.DB, wfCfgPath string) *Server {
 	registry := engine.NewPluginRegistry()
-
-	server := &Server{
+	return &Server{
 		db:              db,
 		registry:        registry,
 		workflowCfgPath: wfCfgPath,
-		workers:         workers.NewWorkerManager(),
 	}
-	return server
 }
 
 /* ---------- Plugin Registration ---------- */
@@ -48,76 +44,51 @@ func (s *Server) RegisterDefaultPlugins() error {
 	return s.RegisterTicketingPlugin(jiraPlugin)
 }
 
-// func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) {
-// 	s.registry.BridgePlugin = p
-// }
-
-// func (s *Server) RegisterRCAProvider(p plugins.RCAProvider) {
-// 	s.registry.RCAProvider = p
-// }
-
-// func (s *Server) RegisterNotifier(p plugins.NotifierPlugin) {
-// 	s.registry.Notifiers = append(s.registry.Notifiers, p)
-// }
-
 func (s *Server) RegisterTicketingPlugin(p plugins.TicketingPlugin) error {
 	return s.registry.RegisterTicketingPlugin(p)
 }
 
-// RegisterBridgePlugin registers a bridge plugin by forwarding to the registry.
+func (s *Server) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
+	return s.registry.RegisterNotifierPlugin(p)
+}
+
 func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }
 
-// func (s *Server) RegisterCustomerContextPlugin(p plugins.CustomerContextPlugin) {
-// 	s.registry.CustomerContextPlugin = p
-// }
+func (s *Server) Initialize() error {
+	logger.SetDefaultLogger()
 
-// func (s *Server) RegisterGovernanceRule(r plugins.GovernanceRule) {
-// 	s.registry.GovernanceRules[r.Name()] = r
-// }
+	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
+		return fmt.Errorf("workflow init failed: %w", err)
+	}
 
-/*-----------Worker Registeration------------*/
+	if err := engine.Init(s.db); err != nil {
+		return fmt.Errorf("engine init failed: %w", err)
+	}
 
-func (s *Server) RegisterWorker(w workers.Worker) {
-	s.workers.Register(w)
+	return nil
+}
+
+func (s *Server) StartIntegrationWorker(ctx context.Context) {
+	worker := coreworkers.NewIntegrationWorker(s.db, s.registry)
+	worker.Start(ctx)
 }
 
 /* ---------- Run ---------- */
 
 func (s *Server) Run() error {
-	logger.SetDefaultLogger()
-
-	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
-		return fmt.Errorf("workflow init failed: %w", err)
-	}
-
-	// Init engine (register models, run migrations)
-	if err := engine.Init(s.db); err != nil {
-		return fmt.Errorf("engine init failed: %w", err)
+	if err := s.Initialize(); err != nil {
+		return err
 	}
 
 	// Setup router
 	router := handler.SetupRouter(s.db, s.registry)
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"
 	}
+
 	return router.Run(":" + port)
-}
-
-func (s *Server) RunWorker(ctx context.Context) error {
-	logger.SetDefaultLogger()
-
-	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
-		return fmt.Errorf("workflow init failed: %w", err)
-	}
-
-	if err := engine.Init(s.db); err != nil {
-		return fmt.Errorf("engine init failed: %w", err)
-	}
-
-	s.workers.StartAll(ctx)
-
-	return nil
 }

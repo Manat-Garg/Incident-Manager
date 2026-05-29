@@ -1,8 +1,5 @@
-interface CustomerDetailProps {
-  customerName?: string;
-  onBack?: () => void;
-  onOpenRca?: () => void;
-}
+import { useParams, useNavigate } from "react-router-dom";
+import CustomerMetrics from "../../../features/customers/components/CustomerMetrics";
 
 const incidents = [
   {
@@ -34,13 +31,15 @@ const incidents = [
   },
 ];
 
-export default function CustomerDetail({ customerName, onBack, onOpenRca }: CustomerDetailProps) {
-  const name = customerName ?? "L'OREAL";
+export default function CustomerDetail() {
+  const { customerId } = useParams<{ customerId: string }>();
+  const navigate = useNavigate();
+  const name = decodeURIComponent(customerId ?? "L'OREAL");
 
   return (
     <div className="page-content customer-detail">
       <div className="customer-detail-header">
-        <button className="ghost-icon" type="button" onClick={onBack}>
+        <button className="ghost-icon" type="button" onClick={() => navigate("/customers")}>
           x
         </button>
         <div className="breadcrumb">Customers · {name}</div>
@@ -56,20 +55,15 @@ export default function CustomerDetail({ customerName, onBack, onOpenRca }: Cust
         </div>
       </div>
 
-      <div className="customer-metrics">
-        {[
+      <CustomerMetrics
+        metrics={[
           { label: "Total Incidents", value: "11", tone: "blue" },
           { label: "Active", value: "1", tone: "red" },
           { label: "Investigating", value: "2", tone: "orange" },
           { label: "Pending", value: "1", tone: "purple" },
           { label: "Resolved", value: "7", tone: "green" },
-        ].map((metric) => (
-          <div className="customer-metric-card" key={metric.label}>
-            <div className={`metric-value ${metric.tone}`}>{metric.value}</div>
-            <div className="metric-label">{metric.label}</div>
-          </div>
-        ))}
-      </div>
+        ]}
+      />
 
       <div className="customer-trends">
         <div className="section-header">
@@ -143,7 +137,7 @@ export default function CustomerDetail({ customerName, onBack, onOpenRca }: Cust
                 <div className="cso-card-name">{incident.title}</div>
                 <div className="cso-card-meta">{incident.startedAt} · {incident.service} · {incident.duration}</div>
               </div>
-              <button className="topbar-button ghost" type="button" onClick={onOpenRca}>RCA</button>
+              <button className="topbar-button ghost" type="button" onClick={() => navigate("/incidents")}>RCA</button>
             </div>
           ))}
         </div>
@@ -173,7 +167,7 @@ export default function CustomerDetail({ customerName, onBack, onOpenRca }: Cust
                 <td className="muted-text">Mar 29, 2:00 PM</td>
                 <td className="muted-text">40m</td>
                 <td>
-                  <button className="topbar-button ghost" type="button" onClick={onOpenRca}>RCA</button>
+                  <button className="topbar-button ghost" type="button" onClick={() => navigate("/incidents")}>RCA</button>
                 </td>
               </tr>
             </tbody>

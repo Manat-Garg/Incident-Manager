@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Incident } from "../types/incident";
-import { getIncidentById } from "../services/incidents";
+import { getIncidentById } from "../api/endpoints/incidents";
 
 export function useIncident(id: string) {
   const [data, setData] = useState<Incident | null>(null);

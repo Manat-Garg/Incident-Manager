@@ -37,7 +37,7 @@ func main() {
 	// ✅ Workflow config path
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
-		log.Fatal("WORKFLOW_CONFIG_PATH not set")
+		log.Fatal("WORKFLOW_CONFIG_PATH is not set")
 	}
 
 	// ✅ Create server

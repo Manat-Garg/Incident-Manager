@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { getRCA, updateOrApproveRCA } from "../services/incidents";
+import { getRCA, updateOrApproveRCA } from "../api/endpoints/rca";
 import { RCA } from "../types/rca";
 
 export function useRCA(incidentId: string) {

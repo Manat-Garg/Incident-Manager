@@ -444,3 +444,137 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* Enterprise SaaS form polish: styling-only overrides */
+.cso-form {
+  gap: 24px;
+}
+
+.cso-card {
+  background: var(--surface);
+  border-color: var(--surface-border);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: var(--card-shadow);
+  gap: 16px;
+}
+
+.cso-card:hover {
+  border-color: #d8e1ef;
+  box-shadow: 0 10px 24px rgba(31, 41, 55, 0.07);
+}
+
+.cso-card h2 {
+  color: var(--text-strong);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.cso-grid-two,
+.details-grid,
+.attachments-grid {
+  gap: 16px;
+}
+
+.cso-form label,
+.detail-field label {
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.cso-form input,
+.cso-form select,
+.cso-form textarea,
+.multi-select-control {
+  background: #ffffff;
+  border-color: var(--surface-border);
+  border-radius: 10px;
+  color: var(--text-strong);
+  font-family: var(--font-body);
+}
+
+.cso-form input:hover,
+.cso-form select:hover,
+.cso-form textarea:hover,
+.multi-select-control:hover {
+  border-color: #cfd9ea;
+}
+
+.cso-form input:focus,
+.cso-form select:focus,
+.cso-form textarea:focus,
+.multi-select-control.open,
+.multi-select-control:focus-within {
+  background: #ffffff;
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring);
+}
+
+.cso-attachment-dropzone {
+  background: #f7f9fc;
+  border: 1px dashed #cfd9ea;
+  border-radius: 14px;
+  color: var(--text-soft);
+}
+
+.multi-select-chip,
+.multi-select-clear,
+.multi-select-check {
+  background: var(--tone-blue);
+  color: #315fd8;
+}
+
+.multi-select-menu {
+  border-color: var(--surface-border);
+  border-radius: 12px;
+  box-shadow: 0 16px 32px rgba(31, 41, 55, 0.12);
+}
+
+.multi-select-option:hover,
+.multi-select-option.selected {
+  background: #f1f5fb;
+}
+
+.cso-actions {
+  gap: 12px;
+}
+
+.cso-btn-muted,
+.cso-btn-primary {
+  border-radius: 10px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.cso-btn-muted {
+  background: #ffffff;
+  border: 1px solid var(--surface-border);
+  color: var(--text-strong);
+}
+
+.cso-btn-muted:hover {
+  background: #f7f9fc;
+  border-color: #cfd9ea;
+}
+
+.cso-btn-primary {
+  background: #eaf1ff;
+  border: 1px solid #d8e3ff;
+  color: #2557d6;
+}
+
+.cso-btn-primary:hover {
+  background: #dfe9ff;
+  filter: none;
+}
+
+.cso-feedback-error {
+  color: #b42331;
+}
+
+.cso-feedback-success {
+  color: #047857;
+}

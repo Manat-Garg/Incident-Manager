@@ -22,12 +22,11 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   const attemptExpired =
     !lastAttemptAt || Date.now() - lastAttemptAt > 10_000;
 
-
   /**
    * - Acquire access token silently once user is authenticated
    * This token will be used by the backend for OBO flow.
    */
-  useAccessToken();
+  const { isReady } = useAccessToken();
 
   /**
    * - Trigger login redirect if not authenticated
@@ -65,9 +64,11 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   }, [isAuthenticated, loginAttempted]);
 
   /**
-   * - Do not render app until authenticated
+   * ✅ Do not render app until authenticated AND token initialization is complete.
+   * This prevents AuthSessionProvider from calling /api/me before the access
+   * token is available, eliminating the startup race condition.
    */
-  if (!isAuthenticated) {
+  if (!isAuthenticated || !isReady) {
     return null;
   }
 

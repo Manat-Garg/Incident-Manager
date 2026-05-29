@@ -1,8 +1,7 @@
-interface CustomerListProps {
-  onSelectCustomer?: (name: string) => void;
-}
+import { useNavigate } from "react-router-dom";
 
-export default function CustomerList({ onSelectCustomer }: CustomerListProps) {
+export default function CustomerList() {
+  const navigate = useNavigate();
   const customers = [
     { name: "Microsoft", accent: "accent-blue", mark: "MS" },
     { name: "Google", accent: "accent-red", mark: "G" },
@@ -65,7 +64,7 @@ export default function CustomerList({ onSelectCustomer }: CustomerListProps) {
             type="button"
             className={`customer-card ${customer.accent}`}
             style={{ animationDelay: `${index * 40}ms` }}
-            onClick={() => onSelectCustomer?.(customer.name)}
+            onClick={() => navigate(`/customer/${encodeURIComponent(customer.name)}`)}
             aria-label={customer.name}
           >
             <span className={`customer-logo-tile ${customer.accent}`}>{customer.mark}</span>

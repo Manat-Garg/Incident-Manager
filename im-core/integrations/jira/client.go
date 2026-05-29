@@ -6,28 +6,44 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"time"
 )
 
 type Client struct {
-	baseURL string
-	auth    string
+	baseURL    string
+	auth       string
+	httpClient *http.Client
 }
 
 func newClient(baseURL, email, token string) *Client {
 	auth := base64.StdEncoding.EncodeToString(
 		[]byte(email + ":" + token),
 	)
-	return &Client{baseURL: baseURL, auth: auth}
+	// - Create shared http.Client with timeout once (reused across all requests)
+	httpClient := &http.Client{
+		Timeout: 30 * time.Second,
+	}
+	return &Client{
+		baseURL:    baseURL,
+		auth:       auth,
+		httpClient: httpClient,
+	}
 }
 
+// - FIXED POST
 func (c *Client) post(
 	ctx context.Context,
 	path string,
 	payload any,
 	out any,
 ) error {
-	b, _ := json.Marshal(payload)
+
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("post: marshal payload: %w", err)
+	}
 
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -42,11 +58,16 @@ func (c *Client) post(
 	req.Header.Set("Authorization", "Basic "+c.auth)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	// - Use shared http.Client with connection pooling
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("jira api error: %s", resp.Status)
@@ -55,8 +76,11 @@ func (c *Client) post(
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
+
 	return nil
 }
+
+// - FIXED GET (no marshal here but clean)
 func (c *Client) get(
 	ctx context.Context,
 	path string,
@@ -76,11 +100,16 @@ func (c *Client) get(
 	req.Header.Set("Authorization", "Basic "+c.auth)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	// - Use shared http.Client with connection pooling
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("jira api error: %s", resp.Status)
@@ -88,6 +117,58 @@ func (c *Client) get(
 
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
+	}
+
+	return nil
+}
+
+// - FIXED PUT (uses shared http.Client with connection pooling)
+func (c *Client) put(
+	ctx context.Context,
+	path string,
+	payload any,
+) error {
+
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("put: marshal payload: %w", err)
+	}
+
+	slog.Info("jira PUT request",
+		"url", c.baseURL+path,
+		"body", string(b),
+	)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPut,
+		c.baseURL+path,
+		bytes.NewBuffer(b),
+	)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Authorization", "Basic "+c.auth)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	// - Use shared http.Client (no longer creating new client per request)
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
+
+	if resp.StatusCode >= 300 {
+		var body map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+
+		return fmt.Errorf("jira api error: %s body: %v", resp.Status, body)
 	}
 
 	return nil

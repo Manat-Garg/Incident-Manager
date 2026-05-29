@@ -27,7 +27,7 @@ func NewGraphClient(cfg *Config) *GraphClient {
 	}
 }
 
-// ✅ OBO TOKEN ACQUISITION (delegated)
+// - OBO TOKEN ACQUISITION (delegated)
 func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 	userToken := plugins.UserAccessTokenFromContext(ctx)
 	slog.InfoContext(ctx, "Teams Graph token acquisition started",
@@ -77,7 +77,11 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 		slog.ErrorContext(ctx, "Teams Graph token request failed", "error", err)
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	body, _ := io.ReadAll(resp.Body)
 	slog.InfoContext(ctx, "Teams Graph token response received",
@@ -113,7 +117,7 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 	return tokenResp.AccessToken, nil
 }
 
-// ✅ CREATE MEETING — DELEGATED (/me)
+// - CREATE MEETING — DELEGATED (/me)
 func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (string, string, error) {
 	slog.InfoContext(ctx, "Teams meeting creation started", "subject", subject)
 	token, err := gc.acquireGraphToken(ctx)
@@ -164,7 +168,11 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 		slog.ErrorContext(ctx, "Teams meeting request failed", "endpoint", endpoint, "error", err)
 		return "", "", err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	respBody, _ := io.ReadAll(resp.Body)
 	slog.InfoContext(ctx, "Teams meeting response received",
@@ -201,7 +209,7 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 	return meeting.JoinURL, meeting.ID, nil
 }
 
-// ✅ ADD PARTICIPANT — DELEGATED
+// - ADD PARTICIPANT — DELEGATED
 func (gc *GraphClient) AddParticipantToMeeting(ctx context.Context, meetingID string, email string) error {
 	slog.InfoContext(ctx, "Teams meeting participant add started", "meeting_id", meetingID, "email", email)
 	token, err := gc.acquireGraphToken(ctx)
@@ -266,7 +274,11 @@ func (gc *GraphClient) AddParticipantToMeeting(ctx context.Context, meetingID st
 		)
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	respBody, _ := io.ReadAll(resp.Body)
 	slog.InfoContext(ctx, "Teams meeting participant response received",

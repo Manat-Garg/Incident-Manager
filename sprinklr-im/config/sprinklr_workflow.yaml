@@ -44,5 +44,7 @@ ticket_status_mapping:
   investigating: "In Progress"
   mitigating: "In Progress"
   monitoring: "In Review"
-  resolved: "Done"
+  # Jira workflow does not allow direct transition from "In Review" to "Done".
+  # "Documentation" is an intermediate required state before closing the ticket.
+  resolved: "Documentation" 
   closed: "Done"

@@ -187,7 +187,7 @@ Expected response:
 }
 ```
 
-✅ **Verification**:
+- **Verification**:
 - Response includes a Teams meeting URL
 - URL is clickable and opens Teams meeting directly
 - Meeting appears in Teams calendar with subject "Production Database Down"
@@ -235,7 +235,7 @@ Expected response:
 }
 ```
 
-✅ **Verification**:
+- **Verification**:
 - User receives Teams notification with meeting invite
 - User appears in Teams meeting roster
 - Bridge metadata now includes participant email
@@ -252,7 +252,7 @@ for email in "team-lead@yourtenant.onmicrosoft.com" \
 done
 ```
 
-✅ **Verification**:
+- **Verification**:
 - All users are added to the meeting
 - Each user gets a Teams notification
 - Meeting now has 4+ participants (organizer + 3 added)
@@ -276,7 +276,7 @@ Expected output:
  br_xyz789...                             | teams    | meetingId_...        | https://teams.microsoft.com/l/meetup-join/...
 ```
 
-✅ **Verification**: Bridge record persisted with correct Teams meeting ID and URL.
+- **Verification**: Bridge record persisted with correct Teams meeting ID and URL.
 
 ## Troubleshooting
 

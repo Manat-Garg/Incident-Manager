@@ -12,7 +12,7 @@ type BridgePlugin interface {
 
 	CreateBridge(ctx context.Context, incident *models.Incident) (*models.Bridge, error)
 
-	// ✅ CLEAN CONTRACT
+	// - CLEAN CONTRACT
 	AddParticipant(
 		ctx context.Context,
 		bridge *models.Bridge,

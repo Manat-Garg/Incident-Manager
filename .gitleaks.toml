@@ -1,0 +1,6 @@
+[allowlist]
+description = "ignore local env secrets"
+paths = [
+  '''.env''',
+  '''.env.*'''
+]

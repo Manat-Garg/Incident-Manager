@@ -32,6 +32,9 @@ creds.txt
 /.cursor
 node_modules
 .env.local
+AGENTS.md.env
+.env.*
+
 
 /sprinklr-im/server
 /sprinklr-im/worker

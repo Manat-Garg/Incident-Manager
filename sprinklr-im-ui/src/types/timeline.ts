@@ -1,6 +1,7 @@
 export interface TimelineEntry {
   id: string;
   content: string;
+  title?: string;
   entry_type: string;
   author_id: string;
   created_at: string;

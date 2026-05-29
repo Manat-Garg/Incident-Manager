@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getIncidents } from "../services/incidents";
+import { getIncidents } from "../api/endpoints/incidents";
 import { Incident } from "../types/incident";
 
 export function useIncidents() {

@@ -1,3 +1,5 @@
+import type { Attachment } from "./attachment";
+
 export type IncidentSeverity =
   | "SEV1"
   | "SEV2"
@@ -26,9 +28,16 @@ export interface Incident {
   created_at: string;
   updated_at: string;
   bridgeUrl?: string;
-  attachments: string[];
+  attachments: Attachment[];
   jiraUrl?: string;
   participants: IncidentParticipantRef[];
+
+  /** Extended fields present on detail responses */
+  importantUrls?: string[];
+  displayId?: string;
+  service?: string;
+  team?: string;
+  affectedUsers?: string;
 }
 
 export interface WorkflowRef {
@@ -194,6 +203,22 @@ export type IncidentDetailApi = Incident & {
   tickets?: {
     external_id?: string;
     external_url?: string;
+  }[];
+
+  bridges?: {
+    id: string;
+    title: string;
+    provider: string;
+    url: string;
+    purpose?: string;
+    active: boolean;
+    started_at: string;
+    ended_at?: string;
+    participants?: {
+      participant_id: string;
+      name: string;
+      joined_at: string;
+    }[];
   }[];
 };
 

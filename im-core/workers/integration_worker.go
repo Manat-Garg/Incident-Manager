@@ -38,10 +38,6 @@ func NewIntegrationWorker(
 	}
 }
 
-func (w *IntegrationWorker) Name() string {
-	return "integration-worker"
-}
-
 func (w *IntegrationWorker) Start(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()

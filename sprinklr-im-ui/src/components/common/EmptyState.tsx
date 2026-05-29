@@ -4,7 +4,7 @@ type EmptyStateProps = {
 
 export default function EmptyState({ message }: EmptyStateProps) {
   return (
-    <div style={{ padding: "16px", color: "#666" }}>
+    <div className="empty-state">
       {message}
     </div>
   );

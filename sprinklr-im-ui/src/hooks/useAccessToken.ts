@@ -2,13 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { InteractionRequiredAuthError, InteractionStatus } from "@azure/msal-browser";
 import { useMsal } from "@azure/msal-react";
 import { apiTokenRequest } from "../auth/authConfig";
-import { setAccessToken } from "../services/incidents";
+import { setAccessToken, clearAccessToken } from "../auth/tokenManager";
+import { dispatchTokenRefreshed, recordTokenRefresh } from "../rbac/refresh";
 
 const API_TOKEN_REDIRECT_ATTEMPTED_KEY = "msal.apiToken.redirectAttempted";
 
 const useAccessToken = () => {
   const { instance, accounts, inProgress } = useMsal();
   const [accessToken, setAccessTokenState] = useState<string | null>(null);
+  const [isReady, setIsReady] = useState(false);
 
   const acquireToken = useCallback(async () => {
     if (inProgress !== InteractionStatus.None) {
@@ -16,9 +18,10 @@ const useAccessToken = () => {
     }
 
     if (accounts.length === 0) {
-      localStorage.removeItem("access_token");
-      setAccessToken(null);
+      // Do NOT clear the global token here — accounts can be transiently empty
+      // during MSAL hydration. Only block rendering via isReady.
       setAccessTokenState(null);
+      setIsReady(true);
       return;
     }
 
@@ -28,11 +31,24 @@ const useAccessToken = () => {
         account: accounts[0],
       });
 
-      localStorage.setItem("access_token", resp.accessToken);
       setAccessToken(resp.accessToken);
       sessionStorage.removeItem(API_TOKEN_REDIRECT_ATTEMPTED_KEY);
 
+      /**
+       * Record token freshness so the smart refresh policy can make
+       * informed decisions about when to force a new token vs reuse.
+       */
+      recordTokenRefresh(resp.expiresOn?.getTime());
+
+      /**
+       * Notify the RBAC layer that the access token has been refreshed.
+       * The auth session provider listens for this event and re-fetches
+       * /api/me so that permissions stay synchronized.
+       */
+      dispatchTokenRefreshed();
+
       setAccessTokenState(resp.accessToken);
+      setIsReady(true);
     } catch (err) {
       const errorCode =
         err && typeof err === "object" && "errorCode" in err
@@ -47,6 +63,7 @@ const useAccessToken = () => {
           sessionStorage.getItem(API_TOKEN_REDIRECT_ATTEMPTED_KEY) === "true";
 
         if (redirectAttempted) {
+          setIsReady(true);
           return;
         }
 
@@ -57,6 +74,8 @@ const useAccessToken = () => {
         });
         return;
       }
+
+      setIsReady(true);
     }
   }, [accounts, inProgress, instance]);
 
@@ -64,7 +83,7 @@ const useAccessToken = () => {
     acquireToken();
   }, [acquireToken]);
 
-  return accessToken;
+  return { token: accessToken, isReady };
 };
 
 export default useAccessToken;

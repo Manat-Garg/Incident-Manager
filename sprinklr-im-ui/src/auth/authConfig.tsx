@@ -56,5 +56,3 @@ export const loginRequest = {
 export const apiTokenRequest = {
   scopes: [API_SCOPE],
 };
-
-export const apiScope = API_SCOPE;

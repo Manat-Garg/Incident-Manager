@@ -9,10 +9,17 @@ import (
 	"github.com/sprinklr/im-core/plugins"
 )
 
-// AuthMiddleware handles Authorization header.
-// In local mode, authentication is skipped (no user token injected).
-// In production, Authorization: Bearer <token> is required.
-func AuthMiddleware() gin.HandlerFunc {
+// AuthMiddleware handles Authorization header. It expects a Bearer token, validates it, and extracts user claims.
+
+type Claims struct {
+	OID    string
+	Email  string
+	Groups []string
+}
+
+type ClaimsParser func(token string) (*Claims, error)
+
+func AuthMiddleware(parse ClaimsParser) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
 		slog.InfoContext(c.Request.Context(), "Auth middleware started",
@@ -53,6 +60,7 @@ func AuthMiddleware() gin.HandlerFunc {
 				gin.H{"error": "Bearer token cannot be empty"})
 			return
 		}
+
 		slog.InfoContext(c.Request.Context(), "Auth middleware accepted bearer token",
 			"method", c.Request.Method,
 			"path", c.Request.URL.Path,
@@ -62,6 +70,30 @@ func AuthMiddleware() gin.HandlerFunc {
 
 		c.Request = c.Request.WithContext(
 			plugins.ContextWithUserAccessToken(c.Request.Context(), token),
+		)
+
+		//(parse Entra claims for RBAC & audit)
+		claims, err := parse(token)
+		if err != nil {
+			slog.ErrorContext(c.Request.Context(),
+				"Auth middleware rejected request: invalid token claims",
+				"error", err,
+			)
+			c.AbortWithStatusJSON(http.StatusUnauthorized,
+				gin.H{"error": "invalid token claims"})
+			return
+		}
+
+		c.Set("user_oid", claims.OID)
+		c.Set("user_email", claims.Email)
+		c.Set("user_groups", claims.Groups)
+
+		// - DEBUG LEVEL: Don't log PII (user_email) at INFO level
+		slog.DebugContext(c.Request.Context(),
+			"Injected user claims",
+			"user_oid", claims.OID,
+			"user_email", claims.Email,
+			"user_groups", claims.Groups,
 		)
 
 		c.Next()

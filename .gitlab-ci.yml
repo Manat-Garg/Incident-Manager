@@ -1,0 +1,71 @@
+stages:
+  - build
+  - lint
+  - security
+
+# GLOBAL IMAGE (Go)
+image: golang:1.26.2
+
+variables:
+  GO111MODULE: "on"
+
+# CACHE (faster builds)
+cache:
+  paths:
+    - /go/pkg/mod
+    - .go-build
+
+before_script:
+  - go version
+  - go mod download
+
+
+#  BUILD JOB
+
+backend-build:
+  stage: build
+  script:
+  - echo "Building Go backend..."
+  - cd sprinklr-im || exit 1
+  - go build ./...
+  - cd ../im-core || exit 1
+  - go build ./...
+  only:
+    - merge_requests
+    - main
+    - feature/*
+
+
+# LINT JOB
+backend-lint:
+  stage: lint
+  script:
+  - echo "Running Go lint..."
+  - go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+
+  - cd sprinklr-im || exit 1
+  - golangci-lint run ./...
+
+  - cd ../im-core || exit 1
+  - golangci-lint run ./...
+  only:
+    - merge_requests
+    - main
+    - feature/*
+
+
+
+# SECRETS SCAN (GitLeaks)
+secrets-scan:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]   # - allow shell execution
+  before_script: []    # - override global Go commands
+  script:
+    - echo "Running secrets scan..."
+    - gitleaks detect --source . --no-git --verbose --redact --config=.gitleaks.toml
+  only:
+    - merge_requests
+    - main
+    - feature/*

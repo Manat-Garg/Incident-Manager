@@ -47,7 +47,7 @@ export const loginRequest = {
     "profile",
     "email",
 
-    // ✅ Backend API scope
+    // - Backend API scope
     API_SCOPE,
   ],
   prompt: "select_account",

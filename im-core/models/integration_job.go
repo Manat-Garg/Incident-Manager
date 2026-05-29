@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 )
 
 type JobStatus string
@@ -29,6 +30,8 @@ type IntegrationJob struct {
 
 	LastError string     `json:"last_error"`
 	NextRetry *time.Time `json:"next_retry_at"`
+
+	Metadata datatypes.JSONMap `gorm:"type:jsonb"`
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

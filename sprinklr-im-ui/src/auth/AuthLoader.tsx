@@ -24,13 +24,13 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
 
 
   /**
-   * ✅ Acquire access token silently once user is authenticated
+   * - Acquire access token silently once user is authenticated
    * This token will be used by the backend for OBO flow.
    */
   useAccessToken();
 
   /**
-   * ✅ Trigger login redirect if not authenticated
+   * - Trigger login redirect if not authenticated
    */
   useEffect(() => {
     if (
@@ -55,7 +55,7 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   ]);
 
   /**
-   * ✅ Cleanup flags after successful login
+   * - Cleanup flags after successful login
    */
   useEffect(() => {
     if (isAuthenticated && loginAttempted) {
@@ -65,7 +65,7 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   }, [isAuthenticated, loginAttempted]);
 
   /**
-   * ✅ Do not render app until authenticated
+   * - Do not render app until authenticated
    */
   if (!isAuthenticated) {
     return null;

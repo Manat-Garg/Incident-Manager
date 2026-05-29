@@ -16,6 +16,8 @@ func Init(db *gorm.DB) error {
 		&models.TimelineEntry{},
 		&models.Bridge{},
 		&models.IntegrationJob{},
+		&models.AuditLog{},
+		&models.Attachment{},
 		// in future:
 		// &models.IncidentAuditLog{},
 		// &models.IncidentTiming{},

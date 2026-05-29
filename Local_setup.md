@@ -73,7 +73,7 @@ Frontend runs on:
 
 ----------
 
-## 6. Done ✅
+## 6. Done -
 
 -   Frontend →  [http://localhost:5173](http://localhost:5173/)
     

@@ -1,17 +1,19 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	wfconfig "github.com/sprinklr/im-core/config"
 	"github.com/sprinklr/im-core/integrations/jira"
+	"github.com/sprinklr/im-core/internal/authz"
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/handler"
 	"github.com/sprinklr/im-core/internal/logger"
+	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/plugins"
-	coreworkers "github.com/sprinklr/im-core/workers"
+
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -19,6 +21,16 @@ type Server struct {
 	registry        *engine.PluginRegistry
 	db              *gorm.DB
 	workflowCfgPath string
+
+	// ✅ your auth injection
+	authMiddleware gin.HandlerFunc
+}
+
+// ✅ avoid duplicated Claims definitions
+type Claims = middleware.Claims
+
+func NewAuthMiddleware(parse middleware.ClaimsParser) gin.HandlerFunc {
+	return middleware.AuthMiddleware(parse)
 }
 
 func NewServer(db *gorm.DB, wfCfgPath string) *Server {
@@ -32,7 +44,7 @@ func NewServer(db *gorm.DB, wfCfgPath string) *Server {
 
 /* ---------- Plugin Registration ---------- */
 
-func (s *Server) Registry() *engine.PluginRegistry {
+func (s *Server) Registry() plugins.PluginRegistry {
 	return s.registry
 }
 
@@ -48,6 +60,7 @@ func (s *Server) RegisterTicketingPlugin(p plugins.TicketingPlugin) error {
 	return s.registry.RegisterTicketingPlugin(p)
 }
 
+// ✅ teammate addition (PagerDuty support)
 func (s *Server) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
 	return s.registry.RegisterNotifierPlugin(p)
 }
@@ -56,7 +69,41 @@ func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }
 
+/* ---------- AUTH + RBAC ---------- */
+
+func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {
+	s.authMiddleware = mw
+}
+
+func (s *Server) SetGroupPermissions(gp map[string][]string) {
+	authz.SetGroupPermissions(gp)
+}
+
+/* ---------- INIT ---------- */
+
 func (s *Server) Initialize() error {
+	logger.SetDefaultLogger()
+
+	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
+		return fmt.Errorf("workflow init failed: %w", err)
+	}
+
+	if err := engine.Init(s.db); err != nil {
+		return fmt.Errorf("engine init failed: %w", err)
+	}
+
+	// ✅ your safety improvement
+	if s.authMiddleware == nil {
+		return fmt.Errorf("auth middleware not set")
+	}
+
+	return nil
+}
+
+// InitializeEngine initializes only the core engine and workflow config without
+// requiring auth middleware. Useful for worker processes that need the engine
+// and plugin registry but do not serve HTTP requests.
+func (s *Server) InitializeEngine() error {
 	logger.SetDefaultLogger()
 
 	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
@@ -70,20 +117,18 @@ func (s *Server) Initialize() error {
 	return nil
 }
 
-func (s *Server) StartIntegrationWorker(ctx context.Context) {
-	worker := coreworkers.NewIntegrationWorker(s.db, s.registry)
-	worker.Start(ctx)
-}
-
-/* ---------- Run ---------- */
+/* ---------- RUN ---------- */
 
 func (s *Server) Run() error {
 	if err := s.Initialize(); err != nil {
 		return err
 	}
 
-	// Setup router
-	router := handler.SetupRouter(s.db, s.registry)
+	router := handler.SetupRouter(
+		s.db,
+		s.registry,
+		s.authMiddleware, // ✅ important
+	)
 
 	port := os.Getenv("PORT")
 	if port == "" {

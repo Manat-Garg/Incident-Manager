@@ -29,14 +29,11 @@ type Incident struct {
 	// External reference
 	CustomerID *string `json:"customer_id"`
 
-	// Extensible structured data
-	// Includes:
-	// - bridge { mode, bridge_id, name }
-	// - important_urls []
-	// - attachments []
-	// - incident_commander
+	// - keep metadata ONLY for flexible data (NOT core features)
 	Metadata datatypes.JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
 
+	// - NEW: state timings
+	StateTimings datatypes.JSONMap `gorm:"type:jsonb;default:'{}'" json:"state_timings"`
 	// OnCallNotifiedAt marks when PagerDuty notification was successfully sent.
 	OnCallNotifiedAt *time.Time `gorm:"index" json:"oncall_notified_at,omitempty"`
 
@@ -46,4 +43,7 @@ type Incident struct {
 	UpdatedAt time.Time `json:"updated_at"`
 
 	Tickets []Ticket `gorm:"foreignKey:IncidentID" json:"tickets"`
+
+	// - NEW relationships
+	Attachments []Attachment `gorm:"foreignKey:IncidentID" json:"attachments"`
 }

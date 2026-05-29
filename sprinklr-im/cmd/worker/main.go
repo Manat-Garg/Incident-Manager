@@ -11,6 +11,8 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/sprinklr/sprinklr-im/db"
+	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
+	intworker "github.com/sprinklr/sprinklr-im/internal/worker"
 	pagerduty "github.com/sprinklr/sprinklr-im/plugins/pagerduty"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
 	sprinklrWorkers "github.com/sprinklr/sprinklr-im/workers"
@@ -18,23 +20,33 @@ import (
 
 func main() {
 
-	// Load env
-	if err := godotenv.Load(); err != nil {
+	// ✅ Load env
+	// Load local environment files: prefer .env.local (optional), then load .env.
+	// Do not fail when .env.local is missing.
+	_ = godotenv.Load(".env.local")
+	if err := godotenv.Load(".env"); err != nil {
 		log.Fatal("failed to load .env:", err)
 	}
 
-	// DB init
+	// ✅ DB init
 	database := db.ConnectDB()
 
-	// Workflow config path
+	// Load RBAC/group permissions from env (after .env has been loaded).
+	appAuthz.LoadFromEnv()
+
+	// ✅ Workflow config path
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
-	// Server (used only for registry/plugins)
+	// ✅ Create server
 	server := core.NewServer(database, wfCfgPath)
 
+	// ✅ Inject RBAC (your feature)
+	server.SetGroupPermissions(appAuthz.GroupPermissions)
+
+	// ✅ Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal("failed to register default plugins:", err)
 	}
@@ -45,26 +57,27 @@ func main() {
 		log.Fatal("failed to register bridge plugin:", err)
 	}
 
-	// Register PagerDuty notifier so this worker process can also send PD alerts
-	pdCfg := pagerduty.LoadConfigFromEnv()
-	pdPlugin := pagerduty.NewPlugin(pdCfg)
+	// ✅ PagerDuty integration (teammate)
+	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())
 	if err := server.RegisterNotifierPlugin(pdPlugin); err != nil {
 		log.Fatal("failed to register pagerduty plugin:", err)
 	}
 
-	if err := server.Initialize(); err != nil {
-		log.Fatal("failed to initialize server:", err)
+	// ✅ SINGLE initialization point for worker: initialize engine only
+	if err := server.InitializeEngine(); err != nil {
+		log.Fatal("failed to initialize engine:", err)
 	}
 
-	// Graceful shutdown
+	// ✅ Graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	log.Println("worker starting...")
 
-	// Start PagerDuty on-call notifier (runs concurrently)
+	// ✅ PagerDuty notifier runs independently
 	go sprinklrWorkers.NewOnCallNotifier(database, pdPlugin).Start(ctx)
 
-	// Start worker
-	server.StartIntegrationWorker(ctx)
+	// ✅ Start Jira integration worker directly (previous behavior)
+	integrationWorker := intworker.NewIntegrationWorker(database, server.Registry())
+	integrationWorker.Start(ctx)
 }

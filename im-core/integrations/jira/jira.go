@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/config"
 	"github.com/sprinklr/im-core/models"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -122,6 +124,90 @@ func (j *JiraPlugin) OnCreated(
 		Append(&external)
 }
 
+func (j *JiraPlugin) OnUpdated(
+	ctx context.Context,
+	incident *models.Incident,
+) error {
+
+	// - FIX: select correct Jira ticket by plugin name
+	var ticket *models.Ticket
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
+			break
+		}
+	}
+
+	if ticket == nil {
+		return fmt.Errorf("no jira ticket found")
+	}
+
+	issueKey := ticket.ExternalID
+
+	// - Build detailed description
+	descriptionText := incident.Description
+
+	// - Append metadata safely
+	if incident.Metadata != nil {
+
+		if urls, ok := incident.Metadata["important_urls"]; ok {
+			descriptionText += "\n\nImportant URLs:\n"
+			if arr, ok := urls.([]interface{}); ok {
+				for _, u := range arr {
+					descriptionText += fmt.Sprintf("- %v\n", u)
+				}
+			}
+		}
+
+		if notes, ok := incident.Metadata["notes"]; ok {
+			descriptionText += "\n\nNotes:\n"
+			descriptionText += fmt.Sprintf("%v\n", notes)
+		}
+
+		if attachments, ok := incident.Metadata["attachments"]; ok {
+			descriptionText += "\n\nAttachments:\n"
+			if arr, ok := attachments.([]interface{}); ok {
+				for _, file := range arr {
+					if f, ok := file.(map[string]interface{}); ok {
+						descriptionText += fmt.Sprintf("- %v (%v)\n",
+							f["name"], f["url"])
+					}
+				}
+			}
+		}
+	}
+
+	fields := map[string]interface{}{
+		"summary":     incident.Title,
+		"description": buildADF(descriptionText),
+	}
+
+	payload := map[string]interface{}{
+		"fields": fields,
+	}
+
+	slog.Info("jira update triggered",
+		"issue", issueKey,
+	)
+
+	err := j.client.put(
+		ctx,
+		fmt.Sprintf("/rest/api/3/issue/%s", issueKey),
+		payload,
+	)
+	if err != nil {
+		slog.Error("jira update failed",
+			"issue", issueKey,
+			"error", err,
+		)
+		return err
+	}
+
+	slog.Info("jira update completed", "issue", issueKey)
+
+	return nil
+}
+
 func (j *JiraPlugin) OnTransitioned(
 	ctx context.Context,
 	incident *models.Incident,
@@ -129,47 +215,51 @@ func (j *JiraPlugin) OnTransitioned(
 	to string,
 ) error {
 
+	// - Skip if no change
 	if from == to {
+		slog.Info("jira transition skipped (same state)",
+			"from", from,
+			"to", to,
+		)
 		return nil
 	}
 
-	// Resolve mapped Jira status
-	mappedTo, ok := config.GetWorkflow().TicketStatusMapping[to]
-	if !ok || mappedTo == "" {
-		return fmt.Errorf(
-			"jira: no ticket status mapping configured for workflow state %q",
-			to,
-		)
-	}
-
-	// 1. Find Jira ticket for this incident
+	// - FIX: select correct Jira ticket by plugin name
 	var ticket *models.Ticket
-	for _, t := range incident.Tickets {
-		if t.PluginName == j.Name() {
-			ticket = &t
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
 			break
 		}
 	}
 
 	if ticket == nil {
-		slog.Warn(
-			"jira transition skipped: no jira ticket found",
-			"incident_id", incident.ID,
-		)
-		return nil
+		return fmt.Errorf("jira transition: no ticket found for incident %s", incident.ID)
 	}
 
 	issueKey := ticket.ExternalID
 
-	slog.Info(
-		"jira transition requested",
+	// - Workflow config safety
+	wf := config.GetWorkflow()
+	if wf == nil {
+		return fmt.Errorf("workflow config not loaded")
+	}
+
+	target := wf.TicketStatusMapping[to]
+
+	if target == "" {
+		return fmt.Errorf("no mapping found for state: %s", to)
+	}
+
+	slog.Info("jira transition requested",
 		"issue", issueKey,
-		"from", from,
-		"to", mappedTo,
+		"internal_from", from,
+		"internal_to", to,
+		"mapped_target", target,
 	)
 
-	// 2. Fetch available transitions
-	var transitionsResp struct {
+	// - Fetch transitions
+	var resp struct {
 		Transitions []struct {
 			ID   string `json:"id"`
 			Name string `json:"name"`
@@ -179,53 +269,81 @@ func (j *JiraPlugin) OnTransitioned(
 		} `json:"transitions"`
 	}
 
-	if err := j.client.get(
+	err := j.client.get(
 		ctx,
 		fmt.Sprintf("/rest/api/3/issue/%s/transitions", issueKey),
-		&transitionsResp,
-	); err != nil {
-		return fmt.Errorf("jira: failed to fetch transitions: %w", err)
+		&resp,
+	)
+	if err != nil {
+		slog.Error("failed to fetch jira transitions",
+			"issue", issueKey,
+			"error", err,
+		)
+		return err
 	}
 
-	// 3. Resolve transition ID for target status
+	// - Find transition
 	var transitionID string
-	for _, tr := range transitionsResp.Transitions {
-		if tr.To.Name == mappedTo {
+	for _, tr := range resp.Transitions {
+		if tr.To.Name == target {
 			transitionID = tr.ID
 			break
 		}
 	}
 
+	// - - CRITICAL FIX: SOFT FAIL INSTEAD OF HARD FAIL
 	if transitionID == "" {
-		slog.Warn(
-			"jira transition not found for status",
+		slog.Warn("jira transition not found — soft fail",
 			"issue", issueKey,
-			"target_status", mappedTo,
+			"target", target,
 		)
-		return nil // soft-fail: Jira workflow mismatch should not block IM workflow
+		return nil
 	}
 
-	// 4. Execute transition
-	payload := map[string]interface{}{
-		"transition": map[string]string{
-			"id": transitionID,
-		},
-	}
+	slog.Info("jira transition executing",
+		"issue", issueKey,
+		"transition_id", transitionID,
+	)
 
-	if err := j.client.post(
+	err = j.client.post(
 		ctx,
 		fmt.Sprintf("/rest/api/3/issue/%s/transitions", issueKey),
-		payload,
+		map[string]interface{}{
+			"transition": map[string]string{
+				"id": transitionID,
+			},
+		},
 		nil,
-	); err != nil {
-		return fmt.Errorf("jira: failed to transition issue: %w", err)
+	)
+
+	if err != nil {
+		slog.Error("jira transition failed",
+			"issue", issueKey,
+			"error", err,
+		)
+		return fmt.Errorf("jira transition failed: %w", err)
 	}
 
-	slog.Info(
-		"jira issue transitioned",
+	slog.Info("jira transition successful",
 		"issue", issueKey,
-		"to", mappedTo,
+		"to", target,
 	)
+
+	// - FIX: Persist state timings to database
+	if incident.StateTimings == nil {
+		incident.StateTimings = datatypes.JSONMap{}
+	}
+
+	incident.StateTimings[to] = time.Now()
+
+	// - SAVE: Persist incident with updated state timings
+	if err := j.DB.Model(incident).Update("state_timings", incident.StateTimings).Error; err != nil {
+		slog.Error("failed to persist state timings",
+			"issue", issueKey,
+			"error", err,
+		)
+		return fmt.Errorf("failed to persist state timings: %w", err)
+	}
 
 	return nil
 }

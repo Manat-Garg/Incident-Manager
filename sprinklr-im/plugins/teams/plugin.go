@@ -125,7 +125,7 @@ func (p *Plugin) AddParticipant(
 		return nil, errors.New("participant email required")
 	}
 
-	// ✅ Graph call
+	// - Graph call
 	if err := p.graphClient.AddParticipantToMeeting(ctx, meetingID, email); err != nil {
 		slog.ErrorContext(ctx, "Teams add participant Graph call failed",
 			"bridge_id", bridge.ID,
@@ -137,7 +137,7 @@ func (p *Plugin) AddParticipant(
 		return nil, err
 	}
 
-	// ✅ Build new metadata (NO MUTATION)
+	// - Build new metadata (NO MUTATION)
 	newMetadata := bridge.Metadata
 
 	participants := []string{}

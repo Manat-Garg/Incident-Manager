@@ -34,3 +34,10 @@ export interface StateTimingRecord {
 export interface StateTimingsResponse {
   state_timings: StateTimingRecord[];
 }
+
+/** Normalized timing entry for UI lifecycle calculations */
+export interface StateTiming {
+  key: string;
+  label: string;
+  recorded_at: string;
+}

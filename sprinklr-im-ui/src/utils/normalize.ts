@@ -1,5 +1,5 @@
 import type { ImportantUrlRecord } from "../types/incident";
-import type { StateTimingRecord, Timing } from "../types/timeline";
+import type { StateTimingRecord, StateTiming } from "../types/timeline";
 import type { Attachment } from "../types/attachment";
 
 /**
@@ -39,9 +39,8 @@ export function normalizeImportantUrls(
  * Returns Timing[] compatible with existing lifecycle calculations.
  */
 export function normalizeStateTimings(
-  records?: StateTimingRecord[],
-  existingTimings?: Timing[]
-): Timing[] {
+  records?: StateTimingRecord[]
+): StateTiming[] {
   if (records && records.length > 0) {
     return records.map((r) => ({
       key: r.state,
@@ -49,7 +48,7 @@ export function normalizeStateTimings(
       recorded_at: r.entered_at,
     }));
   }
-  return existingTimings ?? [];
+  return [];
 }
 
 /**

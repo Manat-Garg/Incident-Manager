@@ -44,11 +44,10 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "missing file in request"})
 		return
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	contentType := header.Header.Get("Content-Type")
 	if contentType == "" {
-		contentType = http.DetectContentType(nil)
 		ext := filepath.Ext(header.Filename)
 		switch ext {
 		case ".pdf":
@@ -193,7 +192,7 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "attachment not found"})
 		return
 	}
-	defer result.Reader.Close()
+	defer func() { _ = result.Reader.Close() }()
 
 	slog.InfoContext(c.Request.Context(),
 		"download attachment: streaming",

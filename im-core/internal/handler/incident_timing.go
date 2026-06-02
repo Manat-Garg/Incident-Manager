@@ -50,31 +50,6 @@ func validateTimingIncidentID(idStr string) (uuid.UUID, error) {
 	return id, nil
 }
 
-func validateStateName(state string) error {
-	if state == "" {
-		return fmt.Errorf("state name cannot be empty")
-	}
-	return nil
-}
-
-func validateTimingTimestamp(ts string) (time.Time, error) {
-	if ts == "" {
-		return time.Time{}, fmt.Errorf("timestamp cannot be empty")
-	}
-	t, err := time.Parse(time.RFC3339, ts)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid timestamp format: %s", ts)
-	}
-	return t, nil
-}
-
-func validateTimingChain(enteredAt time.Time, exitedAt *time.Time) error {
-	if exitedAt != nil && exitedAt.Before(enteredAt) {
-		return fmt.Errorf("exited_at cannot be before entered_at")
-	}
-	return nil
-}
-
 func normalizeStateTiming(st *models.StateTiming) map[string]interface{} {
 	result := map[string]interface{}{
 		"id":         st.ID.String(),
@@ -92,14 +67,6 @@ func normalizeStateTiming(st *models.StateTiming) map[string]interface{} {
 		result["duration_seconds"] = *st.DurationSeconds
 	}
 
-	return result
-}
-
-func normalizeStateTimings(timings []models.StateTiming) []map[string]interface{} {
-	result := make([]map[string]interface{}, 0, len(timings))
-	for i := range timings {
-		result = append(result, normalizeStateTiming(&timings[i]))
-	}
 	return result
 }
 

@@ -27,7 +27,7 @@ func (p *BlobProvider) Upload(ctx context.Context, key string, reader io.Reader,
 	}
 
 	if _, err := io.Copy(w, reader); err != nil {
-		w.Close()
+		_ = w.Close()
 		return err
 	}
 

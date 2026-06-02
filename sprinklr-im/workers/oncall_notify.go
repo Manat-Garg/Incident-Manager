@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	wfconfig "github.com/sprinklr/im-core/config"
+	imapi "github.com/sprinklr/im-core/api"
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/im-core/plugins"
 	"gorm.io/datatypes"
@@ -288,39 +288,13 @@ func isTerminalState(state string, terminal map[string]bool) bool {
 }
 
 func terminalStatesFromWorkflow() map[string]bool {
-	terminal := map[string]bool{}
-
-	wf := wfconfig.GetWorkflow()
-	if wf == nil {
-		terminal["resolved"] = true
-		terminal["closed"] = true
-		return terminal
-	}
-
-	for _, state := range wf.States {
-		if state.IsTerminal {
-			name := strings.ToLower(strings.TrimSpace(state.Name))
-			if name != "" {
-				terminal[name] = true
-			}
-		}
-	}
-
-	if len(terminal) == 0 {
-		terminal["resolved"] = true
-		terminal["closed"] = true
-	}
-
-	return terminal
+	return imapi.TerminalStateMap()
 }
 
 func terminalStatesFromMap(terminal map[string]bool) []string {
 	states := make([]string, 0, len(terminal))
 	for state := range terminal {
 		states = append(states, state)
-	}
-	if len(states) == 0 {
-		return []string{"resolved", "closed"}
 	}
 	return states
 }

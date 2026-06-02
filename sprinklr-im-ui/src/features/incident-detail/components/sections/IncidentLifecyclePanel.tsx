@@ -58,7 +58,11 @@ export default function IncidentLifecyclePanel({
     if (!lifecycleTimestamps) return;
     const initialDraft: Record<string, string> = {};
     for (const [k, v] of Object.entries(lifecycleTimestamps)) {
-      if (v) initialDraft[k] = v;
+      if (v) {
+        // Convert RFC3339 to datetime-local compatible format (strip timezone)
+        const localFormat = v.replace(/\.\d+Z$/, "").replace("Z", "");
+        initialDraft[k] = localFormat;
+      }
     }
     setDraft(initialDraft);
     setIsEditing(true);

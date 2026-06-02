@@ -8,6 +8,7 @@ import (
 	"github.com/joho/godotenv"
 
 	core "github.com/sprinklr/im-core/api"
+	"github.com/sprinklr/im-core/storage"
 	appAuth "github.com/sprinklr/sprinklr-im/internal/auth"
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
 
@@ -60,6 +61,16 @@ func main() {
 
 	// ✅ Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
+
+	// ✅ Initialize storage provider
+	storageCfg := storage.LoadConfigFromEnv()
+	if storageCfg.BucketName != "" {
+		storageProvider, err := storage.NewStorageProvider(storageCfg)
+		if err != nil {
+			log.Fatalf("failed to initialize storage provider: %v", err)
+		}
+		server.SetStorageProvider(storageProvider)
+	}
 
 	// ✅ Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {

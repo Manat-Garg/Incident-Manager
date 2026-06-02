@@ -1,4 +1,9 @@
 import type { Attachment } from "./attachment";
+import type { StateTimingRecord as StateTimingRecordBase } from "./timeline";
+import type { Note } from "./note";
+
+// Re-export for convenience
+export type { StateTimingRecordBase as StateTimingRecord };
 
 export type IncidentSeverity =
   | "SEV1"
@@ -18,6 +23,16 @@ export type BridgeMode =
   | "create"
   | "existing";
 
+/** Normalized Important URL record from backend */
+export interface ImportantUrlRecord {
+  id: string;
+  incident_id: string;
+  name?: string;
+  url: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -34,6 +49,12 @@ export interface Incident {
 
   /** Extended fields present on detail responses */
   importantUrls?: string[];
+  /** Normalized important URL records (preferred over string[]) */
+  importantUrlRecords?: ImportantUrlRecord[];
+  /** Normalized state timing records from backend */
+  stateTimingRecords?: StateTimingRecordBase[];
+  /** Notes associated with this incident */
+  notes?: Note[];
   displayId?: string;
   service?: string;
   team?: string;
@@ -169,6 +190,13 @@ export type IncidentDetailApi = Incident & {
   current_state?: string;
   service?: string;
   team?: string;
+
+  /** Normalized important URLs from backend */
+  important_urls?: ImportantUrlRecord[];
+  /** Normalized state timing records from backend */
+  state_timing_records?: StateTimingRecordBase[];
+  /** Notes from backend */
+  notes?: Note[];
 
   metadata?: {
     bridge?: {

@@ -1,7 +1,7 @@
 import { Incident } from "../../types/incident";
 import { updateIncident as patchIncident } from "../endpoints/incidents";
 import { transitionIncident } from "../endpoints/incidents";
-import { recordTiming } from "../endpoints/timings";
+import { upsertStateTiming } from "../endpoints/timings";
 import {
   UpdateIncidentStatusPayload,
   UpdateIncidentLifecyclePayload,
@@ -32,16 +32,16 @@ export async function updateIncidentStatus(
 
 /**
  * Record a lifecycle timing event for an incident.
+ * Uses dedicated POST /api/incidents/:id/state-timings endpoint (upsert).
  */
 export async function updateIncidentLifecycle(
   incidentId: string,
   payload: UpdateIncidentLifecyclePayload
 ): Promise<IncidentUpdateResult<void>> {
   try {
-    await recordTiming(incidentId, {
-      key: payload.key,
-      recorded_at: payload.recordedAt,
-      note: payload.note || "Recorded from incident detail UI",
+    await upsertStateTiming(incidentId, {
+      state: payload.key,
+      entered_at: payload.recordedAt,
     });
     return { success: true };
   } catch (error) {

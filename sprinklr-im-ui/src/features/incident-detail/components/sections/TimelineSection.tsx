@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { TimelineEntry } from "../../../../types/timeline";
 import TimelineEventGroup from "../timeline/TimelineEventGroup";
 import TimelineEventEntry from "../timeline/TimelineEventEntry";
+
+const PREVIEW_COUNT = 2;
 
 type TimelineSectionProps = {
   timelineEntries: TimelineEntry[];
@@ -21,6 +24,12 @@ export default function TimelineSection({
   onAddEntry,
   loading = false,
 }: TimelineSectionProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  const visibleEntries = expanded
+    ? timelineEntries
+    : timelineEntries.slice(-PREVIEW_COUNT);
+
   return (
     <div className="surface-card timeline-section">
       <div className="table-header">
@@ -37,7 +46,18 @@ export default function TimelineSection({
           No timeline entries yet.
         </div>
       ) : (
-        <TimelineEventGroup entries={timelineEntries} />
+        <>
+          <TimelineEventGroup entries={visibleEntries} />
+          {timelineEntries.length > PREVIEW_COUNT && (
+            <button
+              className="timeline-toggle-button"
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Show Less" : "Show More"}
+            </button>
+          )}
+        </>
       )}
 
       <div className="timeline-form-wrapper">

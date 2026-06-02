@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../features/incidents/hooks/useDashboard";
 import DashboardFilters from "../../features/incidents/components/DashboardFilters";
 import IncidentsTable from "../../features/incidents/components/IncidentsTable";
+import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 
 export default function IncidentsList() {
   const navigate = useNavigate();
@@ -19,6 +20,12 @@ export default function IncidentsList() {
 
   return (
     <div className="page-content incidents-list">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Incidents" },
+        ]}
+      />
       <header className="incidents-list-header">
         <div>
           <h1>All Incidents</h1>

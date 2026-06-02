@@ -11,6 +11,7 @@ import (
 	"github.com/sprinklr/im-core/internal/handler"
 	"github.com/sprinklr/im-core/internal/logger"
 	"github.com/sprinklr/im-core/internal/middleware"
+	"github.com/sprinklr/im-core/storage"
 	"github.com/sprinklr/im-core/plugins"
 
 	"github.com/gin-gonic/gin"
@@ -22,8 +23,8 @@ type Server struct {
 	db              *gorm.DB
 	workflowCfgPath string
 
-	// ✅ your auth injection
 	authMiddleware gin.HandlerFunc
+	storageProvider storage.StorageProvider
 }
 
 // ✅ avoid duplicated Claims definitions
@@ -79,6 +80,10 @@ func (s *Server) SetGroupPermissions(gp map[string][]string) {
 	authz.SetGroupPermissions(gp)
 }
 
+func (s *Server) SetStorageProvider(provider storage.StorageProvider) {
+	s.storageProvider = provider
+}
+
 /* ---------- INIT ---------- */
 
 func (s *Server) Initialize() error {
@@ -127,7 +132,8 @@ func (s *Server) Run() error {
 	router := handler.SetupRouter(
 		s.db,
 		s.registry,
-		s.authMiddleware, // ✅ important
+		s.authMiddleware,
+		s.storageProvider,
 	)
 
 	port := os.Getenv("PORT")

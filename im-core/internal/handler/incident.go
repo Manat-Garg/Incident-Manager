@@ -35,6 +35,48 @@ func NewIncidentHandler(db *gorm.DB, registry *engine.PluginRegistry) *IncidentH
 	}
 }
 
+// ----------------------------------------------------------------
+// Shared helpers
+// ----------------------------------------------------------------
+
+func generateIncidentDisplayID(db *gorm.DB) (string, error) {
+	var count int64
+
+	if err := db.Model(&models.Incident{}).Count(&count).Error; err != nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("INC-%06d", count+1), nil
+}
+
+// backfillImportantURLs populates ImportantURLs from metadata when DB records are absent.
+// This ensures backward compatibility during the migration period.
+func backfillImportantURLs(incident *models.Incident) {
+	if len(incident.ImportantURLs) > 0 {
+		return
+	}
+	if incident.Metadata == nil {
+		return
+	}
+	if urls, ok := incident.Metadata["important_urls"]; ok {
+		if urlSlice, ok := urls.([]interface{}); ok {
+			for _, u := range urlSlice {
+				if urlStr, ok := u.(string); ok {
+					incident.ImportantURLs = append(incident.ImportantURLs, models.ImportantURL{
+						ID:         uuid.Nil,
+						IncidentID: incident.ID,
+						URL:        urlStr,
+					})
+				}
+			}
+		}
+	}
+}
+
+// ----------------------------------------------------------------
+// DTOs
+// ----------------------------------------------------------------
+
 type createIncidentRequest struct {
 	Title       string `json:"title" binding:"required"`
 	Description string `json:"description"`
@@ -67,15 +109,18 @@ type createIncidentRequest struct {
 	Metadata      map[string]any   `json:"metadata"`
 }
 
-func generateIncidentDisplayID(db *gorm.DB) (string, error) {
-	var count int64
-
-	if err := db.Model(&models.Incident{}).Count(&count).Error; err != nil {
-		return "", err
-	}
-
-	return fmt.Sprintf("INC-%06d", count+1), nil
+type transitionRequest struct {
+	To string `json:"to" binding:"required"`
 }
+
+type addBridgeParticipantRequest struct {
+	Email string `json:"email" binding:"required,email"`
+	Name  string `json:"name"`
+}
+
+// ----------------------------------------------------------------
+// CREATE
+// ----------------------------------------------------------------
 
 func (h *IncidentHandler) Create(c *gin.Context) {
 	slog := logger.GetSLogger()
@@ -258,6 +303,34 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		"Create incident database insert completed",
 		"incident_id", incident.ID,
 	)
+
+	// ----------------------------------------------------------------
+	// Persist Important URLs (dedicated table + metadata for compatibility)
+	// ----------------------------------------------------------------
+
+	for _, urlStr := range req.ImportantURLs {
+		importantURL := models.ImportantURL{
+			ID:         uuid.New(),
+			IncidentID: incident.ID,
+			URL:        urlStr,
+			CreatedAt:  time.Now(),
+			UpdatedAt:  time.Now(),
+		}
+
+		if err := tx.Create(&importantURL).Error; err != nil {
+			tx.Rollback()
+			slog.ErrorContext(c.Request.Context(),
+				"Create incident important URL persistence failed",
+				"incident_id", incident.ID,
+				"error", err,
+			)
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "failed to save important urls",
+			})
+			return
+		}
+	}
+
 	// ----------------------------------------------------------------
 	// Create Ticket Job
 	// ----------------------------------------------------------------
@@ -294,7 +367,32 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		incident.StateTimings = datatypes.JSONMap{}
 	}
 
-	incident.StateTimings[incident.CurrentState] = time.Now().UTC()
+	now := time.Now().UTC()
+	incident.StateTimings[incident.CurrentState] = now
+
+	// Persist to dedicated StateTiming table
+	stateTiming := models.StateTiming{
+		ID:         uuid.New(),
+		IncidentID: incident.ID,
+		State:      incident.CurrentState,
+		EnteredAt:  now,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+
+	if err := tx.Create(&stateTiming).Error; err != nil {
+		tx.Rollback()
+		slog.ErrorContext(c.Request.Context(),
+			"Create incident state timing persistence failed",
+			"incident_id", incident.ID,
+			"state", incident.CurrentState,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "failed to save state timing",
+		})
+		return
+	}
 
 	if err := tx.Save(incident).Error; err != nil {
 		tx.Rollback()
@@ -468,6 +566,10 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 	)
 }
 
+// ----------------------------------------------------------------
+// UPDATE
+// ----------------------------------------------------------------
+
 func (h *IncidentHandler) Update(c *gin.Context) {
 
 	id := c.Param("id")
@@ -487,11 +589,12 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 
 	// - ALLOWLIST: only these fields can be patched
 	allowedFields := map[string]bool{
-		"title":       true,
-		"description": true,
-		"severity":    true,
-		"metadata":    true,
-		"attachments": true,
+		"title":         true,
+		"description":   true,
+		"severity":      true,
+		"metadata":      true,
+		"attachments":   true,
+		"important_urls": true,
 	}
 
 	// Filter patch to allowlisted fields only
@@ -542,6 +645,39 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		delete(filteredPatch, "attachments") // MUST be BEFORE Updates()
 	}
 
+	// HANDLE IMPORTANT URLS (within transaction)
+	if importantURLs, ok := filteredPatch["important_urls"]; ok {
+		// Delete existing important URLs for this incident
+		if err := tx.Where("incident_id = ?", incidentID).Delete(&models.ImportantURL{}).Error; err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete existing important urls"})
+			return
+		}
+
+		// Create new important URLs
+		if urlSlice, ok := importantURLs.([]interface{}); ok {
+			for _, u := range urlSlice {
+				if urlStr, ok := u.(string); ok {
+					importantURL := models.ImportantURL{
+						ID:         uuid.New(),
+						IncidentID: incidentID,
+						URL:        urlStr,
+						CreatedAt:  time.Now(),
+						UpdatedAt:  time.Now(),
+					}
+
+					if err := tx.Create(&importantURL).Error; err != nil {
+						tx.Rollback()
+						c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save important url"})
+						return
+					}
+				}
+			}
+		}
+
+		delete(filteredPatch, "important_urls") // MUST be BEFORE Updates()
+	}
+
 	// Perform update with allowlisted fields only
 	if err := tx.Model(&models.Incident{}).
 		Where("id = ?", incidentID).
@@ -562,6 +698,11 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 	var updated models.Incident
 	if err := h.db.Preload("Tickets").
 		Preload("Attachments").
+		Preload("ImportantURLs").
+		Preload("StateTimingRecords").
+		Preload("Notes", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC")
+		}).
 		First(&updated, "id = ?", incidentID).Error; err != nil {
 
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -622,8 +763,14 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		updated.ID.String(),
 	)
 
+	backfillImportantURLs(&updated)
+
 	c.JSON(http.StatusOK, updated)
 }
+
+// ----------------------------------------------------------------
+// LIST
+// ----------------------------------------------------------------
 
 func (h *IncidentHandler) List(c *gin.Context) {
 	var incidents []models.Incident
@@ -656,6 +803,38 @@ func (h *IncidentHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"incidents": incidents})
 }
 
+type noteResponse struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Author    string `json:"author"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+	Edited    bool   `json:"edited"`
+}
+
+func normalizeNote(n models.Note) noteResponse {
+	return noteResponse{
+		ID:        n.ID.String(),
+		Text:      n.Text,
+		Author:    n.Author,
+		CreatedAt: n.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt: n.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		Edited:    !n.CreatedAt.Equal(n.UpdatedAt),
+	}
+}
+
+func normalizeNotes(notes []models.Note) []noteResponse {
+	result := make([]noteResponse, 0, len(notes))
+	for _, n := range notes {
+		result = append(result, normalizeNote(n))
+	}
+	return result
+}
+
+// ----------------------------------------------------------------
+// GET BY ID
+// ----------------------------------------------------------------
+
 func (h *IncidentHandler) GetByID(c *gin.Context) {
 	idParam := c.Param("id")
 
@@ -670,6 +849,12 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 	var incident models.Incident
 	if err := h.db.
 		Preload("Tickets").
+		Preload("Attachments").
+		Preload("ImportantURLs").
+		Preload("StateTimingRecords").
+		Preload("Notes", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC")
+		}).
 		First(&incident, "id = ?", incidentID).
 		Error; err != nil {
 
@@ -686,12 +871,68 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, incident)
+	backfillImportantURLs(&incident)
+
+	response := gin.H{
+		"id":                 incident.ID,
+		"display_id":         incident.DisplayID,
+		"title":              incident.Title,
+		"description":        incident.Description,
+		"severity":           incident.Severity,
+		"current_state":      incident.CurrentState,
+		"workflow_name":      incident.WorkflowName,
+		"service":            incident.Service,
+		"team":               incident.Team,
+		"customer_id":        incident.CustomerID,
+		"metadata":           incident.Metadata,
+		"state_timings":      incident.StateTimings,
+		"oncall_notified_at": incident.OnCallNotifiedAt,
+		"created_by":         incident.CreatedBy,
+		"created_at":         incident.CreatedAt,
+		"updated_at":         incident.UpdatedAt,
+		"tickets":            incident.Tickets,
+		"attachments":        incident.Attachments,
+		"important_urls":     incident.ImportantURLs,
+		"state_timing_records": incident.StateTimingRecords,
+		"notes":              normalizeNotes(incident.Notes),
+	}
+
+	c.JSON(http.StatusOK, response)
 }
 
-type addBridgeParticipantRequest struct {
-	Email string `json:"email" binding:"required,email"`
-	Name  string `json:"name"`
+// ----------------------------------------------------------------
+// BRIDGE
+// ----------------------------------------------------------------
+
+func (h *IncidentHandler) GetBridge(c *gin.Context) {
+	idParam := c.Param("id")
+
+	incidentID, err := uuid.Parse(idParam)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "invalid incident ID",
+		})
+		return
+	}
+
+	var bridge models.Bridge
+	if err := h.db.
+		First(&bridge, "incident_id = ?", incidentID).Error; err != nil {
+
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"error": "bridge not found for incident",
+			})
+			return
+		}
+
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, bridge)
 }
 
 func (h *IncidentHandler) AddBridgeParticipant(c *gin.Context) {
@@ -745,6 +986,10 @@ func (h *IncidentHandler) AddBridgeParticipant(c *gin.Context) {
 	c.JSON(http.StatusOK, bridge)
 }
 
+// ----------------------------------------------------------------
+// TRANSITION
+// ----------------------------------------------------------------
+
 func (h *IncidentHandler) isValidTransition(from, to string) bool {
 
 	for _, t := range h.wf.Transitions {
@@ -793,29 +1038,6 @@ func (h *IncidentHandler) validateRules(
 	return nil
 }
 
-/* func (h *IncidentHandler) applyTiming(
-	incident *models.Incident,
-	from, to string,
-) {
-
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	for _, t := range h.wf.Transitions {
-		if t.From == from && t.To == to && t.TimingKey != "" {
-
-			if incident.Metadata == nil {
-				incident.Metadata = datatypes.JSONMap{}
-			}
-
-			incident.Metadata[t.TimingKey] = now
-		}
-	}
-} */
-
-type transitionRequest struct {
-	To string `json:"to" binding:"required"`
-}
-
 func (h *IncidentHandler) Transition(c *gin.Context) {
 
 	id := c.Param("id")
@@ -834,7 +1056,13 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 
 	// - Fetch incident
 	var incident models.Incident
-	if err := h.db.Preload("Tickets").First(&incident, "id = ?", incidentID).Error; err != nil {
+	if err := h.db.Preload("Tickets").
+		Preload("ImportantURLs").
+		Preload("StateTimingRecords").
+		Preload("Notes", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC")
+		}).
+		First(&incident, "id = ?", incidentID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "incident not found"})
 		return
 	}
@@ -860,7 +1088,47 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	if incident.StateTimings == nil {
 		incident.StateTimings = datatypes.JSONMap{}
 	}
-	incident.StateTimings[to] = time.Now().UTC()
+	now := time.Now().UTC()
+	incident.StateTimings[to] = now
+
+	// Close out the previous state timing
+	var previousTiming models.StateTiming
+	if err := h.db.Where("incident_id = ? AND state = ? AND exited_at IS NULL", incident.ID, from).
+		Order("entered_at DESC").
+		First(&previousTiming).Error; err == nil {
+		exitTime := now
+		previousTiming.ExitedAt = &exitTime
+		duration := exitTime.Sub(previousTiming.EnteredAt).Seconds()
+		previousTiming.DurationSeconds = &duration
+		previousTiming.UpdatedAt = time.Now()
+		if err := h.db.Save(&previousTiming).Error; err != nil {
+			slog.ErrorContext(c.Request.Context(),
+				"Transition previous state timing update failed",
+				"incident_id", incident.ID,
+				"state", from,
+				"error", err,
+			)
+		}
+	}
+
+	// Create new state timing record
+	stateTiming := models.StateTiming{
+		ID:         uuid.New(),
+		IncidentID: incident.ID,
+		State:      to,
+		EnteredAt:  now,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+
+	if err := h.db.Create(&stateTiming).Error; err != nil {
+		slog.ErrorContext(c.Request.Context(),
+			"Transition state timing persistence failed",
+			"incident_id", incident.ID,
+			"state", to,
+			"error", err,
+		)
+	}
 
 	// - Update state
 	incident.CurrentState = to
@@ -920,40 +1188,14 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		incident.ID.String(),
 	)
 
+	backfillImportantURLs(&incident)
+
 	c.JSON(http.StatusOK, incident)
 }
 
-// GetBridge retrieves the bridge for a specific incident
-func (h *IncidentHandler) GetBridge(c *gin.Context) {
-	idParam := c.Param("id")
-
-	incidentID, err := uuid.Parse(idParam)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "invalid incident ID",
-		})
-		return
-	}
-
-	var bridge models.Bridge
-	if err := h.db.
-		First(&bridge, "incident_id = ?", incidentID).Error; err != nil {
-
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{
-				"error": "bridge not found for incident",
-			})
-			return
-		}
-
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, bridge)
-}
+// ----------------------------------------------------------------
+// TIMELINE
+// ----------------------------------------------------------------
 
 func (h *IncidentHandler) GetTimeline(c *gin.Context) {
 	id := c.Param("id")
@@ -977,6 +1219,10 @@ func (h *IncidentHandler) GetTimeline(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{"timeline": timeline})
 }
+
+// ----------------------------------------------------------------
+// ATTACHMENT DOWNLOAD
+// ----------------------------------------------------------------
 
 func (h *IncidentHandler) DownloadAttachment(c *gin.Context) {
 	id := c.Param("id")

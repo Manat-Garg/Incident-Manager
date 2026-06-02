@@ -17,7 +17,9 @@ function deriveTitle(entry: TimelineEntry): string {
   const type = entry.entry_type.toLowerCase();
   const typeLabels: Record<string, string> = {
     created: "Incident Created",
+    create: "Incident Created",
     status_change: "Status Changed",
+    state_change: "Status Changed",
     severity_change: "Severity Changed",
     assignment: "Assignment Updated",
     bridge_added: "Bridge Added",

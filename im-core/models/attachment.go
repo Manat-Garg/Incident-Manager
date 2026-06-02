@@ -7,12 +7,18 @@ import (
 )
 
 type Attachment struct {
-	ID         uuid.UUID `gorm:"primaryKey"`
-	IncidentID uuid.UUID
+	ID          uuid.UUID `gorm:"type:uuid;primaryKey"`
+	IncidentID  uuid.UUID `gorm:"type:uuid;not null;index"`
+	FileName    string    `gorm:"not null"`
+	ObjectKey   string    `gorm:"not null;uniqueIndex"`
+	ContentType string
+	FileSize    int64
+	UploadedBy  uuid.UUID `gorm:"type:uuid"`
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 
-	Name string
-	Path string // local file path or S3 key
-	URL  string // optional external URL
-
-	CreatedAt time.Time
+	// Legacy fields (deprecated, kept for backward compatibility)
+	Name string `gorm:"-"`
+	Path string `gorm:"-"`
+	URL  string `gorm:"-"`
 }

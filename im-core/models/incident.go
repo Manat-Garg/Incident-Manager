@@ -45,5 +45,8 @@ type Incident struct {
 	Tickets []Ticket `gorm:"foreignKey:IncidentID" json:"tickets"`
 
 	// - NEW relationships
-	Attachments []Attachment `gorm:"foreignKey:IncidentID" json:"attachments"`
+	Attachments        []Attachment   `gorm:"foreignKey:IncidentID" json:"attachments"`
+	ImportantURLs      []ImportantURL `gorm:"foreignKey:IncidentID" json:"important_urls"`
+	StateTimingRecords []StateTiming  `gorm:"foreignKey:IncidentID" json:"state_timing_records"`
+	Notes              []Note         `gorm:"foreignKey:IncidentID" json:"notes"`
 }

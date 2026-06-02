@@ -1,6 +1,9 @@
-import { Incident, IncidentDetailApi } from "../../../types/incident";
+import { Incident, IncidentDetailApi, ImportantUrlRecord } from "../../../types/incident";
+import type { StateTimingRecord } from "../../../types/timeline";
+import type { Note } from "../../../types/note";
 import { formatStartedAt } from "../../../utils/dates";
 import { normalizeAffectedUsers } from "../../../utils/formatters";
+import { normalizeImportantUrls, normalizeAttachments } from "../../../utils/normalize";
 
 export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident {
   const raw = api as unknown as Record<string, unknown>;
@@ -14,6 +17,21 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     rawMeta.affectedUsers as number | string | undefined
   );
 
+  // Normalize important URLs: prefer new records, fallback to metadata
+  const importantUrlRecords = api.important_urls as ImportantUrlRecord[] | undefined;
+  const importantUrls = normalizeImportantUrls(
+    importantUrlRecords,
+    undefined,
+    api.metadata?.important_urls
+  );
+
+  // Normalize attachments: prefer structured, fallback to metadata
+  const legacyAttachments = (rawMeta.extended_details as Record<string, unknown> | undefined)?.attachments as Array<{ name?: string; url?: string }> | undefined;
+  const attachments = normalizeAttachments([], legacyAttachments);
+
+  const stateTimingRecords = api.state_timing_records as StateTimingRecord[] | undefined;
+  const notes = api.notes as Note[] | undefined;
+
   return {
     id: api.id,
     title: api.title,
@@ -24,8 +42,11 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     created_at: api.created_at,
     updated_at: api.updated_at,
     bridgeUrl: api.metadata?.bridge?.name || "",
-    importantUrls: api.metadata?.important_urls || [],
-    attachments: [],
+    importantUrls,
+    importantUrlRecords: importantUrlRecords ?? [],
+    stateTimingRecords: stateTimingRecords ?? [],
+    notes: notes ?? [],
+    attachments,
     jiraUrl: api.tickets?.[0]?.external_url || "",
     participants: [],
     displayId: api.display_id,

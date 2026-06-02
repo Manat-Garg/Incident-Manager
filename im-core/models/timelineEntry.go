@@ -15,9 +15,13 @@ type TimelineEntry struct {
 	Type string // - state_change, note, attachment, update
 
 	Author  string
+	Title   string
 	Message string
+
+	Editable bool `gorm:"default:false"`
 
 	Metadata datatypes.JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
 
 	CreatedAt time.Time
+	UpdatedAt time.Time
 }

@@ -1,8 +1,13 @@
 import { request, requestBlob } from "../client";
 import type { Attachment } from "../../types/attachment";
 
+type ListAttachmentsResponse = {
+  attachments: Attachment[];
+};
+
 export async function listAttachments(incidentId: string): Promise<Attachment[]> {
-  return request<Attachment[]>(`/api/incidents/${incidentId}/attachments`, { method: "GET" });
+  const response = await request<ListAttachmentsResponse>(`/api/incidents/${incidentId}/attachments`, { method: "GET" });
+  return response.attachments;
 }
 
 export async function uploadAttachment(incidentId: string, file: File): Promise<Attachment> {

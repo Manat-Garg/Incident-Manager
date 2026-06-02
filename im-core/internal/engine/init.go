@@ -18,9 +18,9 @@ func Init(db *gorm.DB) error {
 		&models.IntegrationJob{},
 		&models.AuditLog{},
 		&models.Attachment{},
-		// in future:
-		// &models.IncidentAuditLog{},
-		// &models.IncidentTiming{},
+		&models.ImportantURL{},
+		&models.StateTiming{},
+		&models.Note{},
 	)
 	return database.Migrate(db)
 }

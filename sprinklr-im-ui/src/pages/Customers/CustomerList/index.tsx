@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import Breadcrumbs from "../../../components/navigation/Breadcrumbs";
 
 export default function CustomerList() {
   const navigate = useNavigate();
@@ -32,6 +33,12 @@ export default function CustomerList() {
 
   return (
     <div className="page-content customers-dashboard">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Customers" },
+        ]}
+      />
       <div className="customers-hero">
         <div>
           <h2>Customers Dashboard</h2>

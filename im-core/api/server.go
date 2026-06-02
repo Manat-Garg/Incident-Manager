@@ -65,6 +65,10 @@ func (s *Server) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
 	return s.registry.RegisterNotifierPlugin(p)
 }
 
+func (s *Server) RegisterGovernanceRule(p plugins.GovernanceRule) error {
+	return s.registry.RegisterGovernanceRule(p)
+}
+
 func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }

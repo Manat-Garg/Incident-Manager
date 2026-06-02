@@ -13,13 +13,15 @@ type PluginRegistry struct {
 	ticketingPlugin plugins.TicketingPlugin
 	notifierPlugin  plugins.NotifierPlugin
 	bridgePlugins   map[string]plugins.BridgePlugin
+	governanceRules map[string]plugins.GovernanceRule
 	mu              sync.RWMutex
 }
 
 // NewPluginRegistry creates a new plugin registry.
 func NewPluginRegistry() *PluginRegistry {
 	return &PluginRegistry{
-		bridgePlugins: map[string]plugins.BridgePlugin{},
+		bridgePlugins:   map[string]plugins.BridgePlugin{},
+		governanceRules: map[string]plugins.GovernanceRule{},
 	}
 }
 
@@ -80,6 +82,41 @@ func (pr *PluginRegistry) RegisterBridgePlugin(plugin plugins.BridgePlugin) erro
 
 	pr.bridgePlugins[name] = plugin
 	return nil
+}
+
+// RegisterGovernanceRule registers a governance rule by name.
+func (pr *PluginRegistry) RegisterGovernanceRule(rule plugins.GovernanceRule) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	name := rule.Name()
+	if name == "" {
+		return fmt.Errorf("governance rule name is required")
+	}
+
+	if _, exists := pr.governanceRules[name]; exists {
+		return fmt.Errorf("governance rule already registered: %s", name)
+	}
+
+	pr.governanceRules[name] = rule
+	return nil
+}
+
+// GetGovernanceRule retrieves a governance rule by name.
+func (pr *PluginRegistry) GetGovernanceRule(name string) (plugins.GovernanceRule, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if name == "" {
+		return nil, fmt.Errorf("governance rule name is required")
+	}
+
+	rule, exists := pr.governanceRules[name]
+	if !exists {
+		return nil, fmt.Errorf("governance rule not registered: %s", name)
+	}
+
+	return rule, nil
 }
 
 // GetBridgePlugin retrieves a bridge plugin by provider name.

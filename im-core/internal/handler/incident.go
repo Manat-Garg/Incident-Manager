@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -784,7 +785,25 @@ func (h *IncidentHandler) validateRules(
 					}
 
 				case "plugin":
-					// optional extension
+					if rule.Name == "" {
+						return fmt.Errorf("governance rule name is required")
+					}
+
+					pluginRule, err := h.pluginRegistry.GetGovernanceRule(rule.Name)
+					if err != nil {
+						return err
+					}
+
+					passed, reason, err := pluginRule.Check(context.Background(), &incident)
+					if err != nil {
+						return err
+					}
+					if !passed {
+						if reason == "" {
+							reason = "governance rule failed"
+						}
+						return fmt.Errorf("%s", reason)
+					}
 				}
 			}
 		}

@@ -12,6 +12,7 @@ import (
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
 
 	"github.com/sprinklr/sprinklr-im/db"
+	"github.com/sprinklr/sprinklr-im/plugins/governance"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
 )
 
@@ -70,6 +71,10 @@ func main() {
 		teams.NewPlugin(teams.LoadConfigFromEnv()),
 	); err != nil {
 		log.Fatalf("failed to register Teams plugin: %v", err)
+	}
+
+	if err := server.RegisterGovernanceRule(governance.NewCustomRule()); err != nil {
+		log.Fatalf("failed to register governance rule: %v", err)
 	}
 
 	// ✅ Run server (this internally calls Initialize())

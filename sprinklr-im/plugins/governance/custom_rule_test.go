@@ -44,22 +44,6 @@ func TestCustomRule_NilMetadata(t *testing.T) {
 	}
 }
 
-func TestCustomRule_BypassFlag(t *testing.T) {
-	r := NewCustomRule()
-	inc := &models.Incident{
-		Metadata: map[string]any{
-			"custom_rule_passed": true,
-		},
-	}
-	passed, reason, err := r.Check(context.Background(), inc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !passed {
-		t.Fatalf("expected pass with bypass flag, got reason: %s", reason)
-	}
-}
-
 func TestCustomRule_AllChecksMissing(t *testing.T) {
 	r := NewCustomRule()
 	inc := &models.Incident{

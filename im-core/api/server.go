@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 
 	wfconfig "github.com/sprinklr/im-core/config"
@@ -122,6 +123,15 @@ func (s *Server) InitializeEngine() error {
 }
 
 /* ---------- RUN ---------- */
+
+// BuildHandler initializes the server and returns the HTTP handler without
+// starting a listener. Intended for use in integration tests.
+func (s *Server) BuildHandler() (http.Handler, error) {
+	if err := s.Initialize(); err != nil {
+		return nil, err
+	}
+	return handler.SetupRouter(s.db, s.registry, s.authMiddleware), nil
+}
 
 func (s *Server) Run() error {
 	if err := s.Initialize(); err != nil {

@@ -758,6 +758,7 @@ func (h *IncidentHandler) isValidTransition(from, to string) bool {
 }
 
 func (h *IncidentHandler) validateRules(
+	ctx context.Context,
 	incident models.Incident,
 	from, to string,
 ) error {
@@ -870,7 +871,7 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	}
 
 	// - Rule validation
-	if err := h.validateRules(incident, from, to); err != nil {
+	if err := h.validateRules(c.Request.Context(), incident, from, to); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

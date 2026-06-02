@@ -32,10 +32,6 @@ func (r *CustomRule) Check(_ context.Context, incident *models.Incident) (bool, 
 		return false, "governance metadata missing", nil
 	}
 
-	if getBool(incident.Metadata, "custom_rule_passed") {
-		return true, "", nil
-	}
-
 	missing := []string{}
 
 	if !getBool(incident.Metadata, "rca_approved") {

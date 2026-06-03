@@ -7,6 +7,7 @@ import { Incident } from "../../types/incident";
 
 import BasicDetailsSection from "../../features/incident-detail/components/sections/BasicDetailsSection";
 import IncidentLifecyclePanel from "../../features/incident-detail/components/sections/IncidentLifecyclePanel";
+import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
@@ -18,6 +19,15 @@ import NotesSection from "../../features/incident-detail/components/sections/Not
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
+
+function deriveTitleFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 
 /**
  * --------------------------------------------------------------------------
@@ -56,11 +66,8 @@ export default function IncidentDetail() {
     timelineDescription,
     setTimelineDescription,
     isRcaApproved,
-    showCloseCsoModal,
-    setShowCloseCsoModal,
     activeIncidentId,
     handleAddParticipant,
-    handleCloseCsoConfirm,
     handleAddTimelineEntry,
     handleCreateNote,
     handleApproveRCA,
@@ -77,6 +84,7 @@ export default function IncidentDetail() {
     attachmentsLoading,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
+  console.log(incident)
   const handleSaveBasicDetails = async (
     patch: Partial<Incident>,
     metaPatch: Partial<OperationalMetadata>
@@ -122,9 +130,13 @@ export default function IncidentDetail() {
     }
   };
 
-  const handleSaveUrls = async (urls: string[]) => {
+  const handleSaveUrls = async (urls: import("../../features/incident-detail/components/sections/ImportantUrlsSection").LinkItem[]) => {
     try {
-      await handleUpdateIncident({ importantUrls: urls });
+      const urlItems = urls.map((item) => ({
+        url: item.url,
+        title: item.title || deriveTitleFromUrl(item.url),
+      }));
+      await handleUpdateIncident({ importantUrls: urlItems });
       addToast("Links updated successfully.", "success");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to update links.";
@@ -150,19 +162,28 @@ export default function IncidentDetail() {
         ]}
       />
 
+      <IncidentQuickActions
+        incident={incident}
+        bridges={bridges}
+        onJoinBridge={handleJoinBridge}
+        jiraTicketUrl={incident?.jiraUrl}
+        jiraTicketId={incident?.jiraUrl ? `Ticket #${incident.id}` : undefined}
+      />
+
       <BasicDetailsSection
         incident={incident}
         metadata={metadata}
         workflowConfig={workflowConfig}
         onSave={handleSaveBasicDetails}
-        onOpenStatusModal={() => setShowStatusModal(true)}
       />
 
       <IncidentLifecyclePanel
+        incident={incident}
         lifecycleTimestamps={lifecycleTimestamps}
         derivedMetrics={derivedMetrics}
         workflowConfig={workflowConfig}
         onUpdateTimestamp={handleUpdateLifecycleTimestamp}
+        onOpenStatusModal={() => setShowStatusModal(true)}
         loading={loading}
       />
 

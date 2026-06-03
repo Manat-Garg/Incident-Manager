@@ -24,7 +24,7 @@ import { Participant } from "../../../types/participant";
 import { TimelineEntry } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
 import { mapIncidentDetailApiToIncident } from "../../incidents/mappers/apiToView";
-import { normalizeImportantUrls } from "../../../utils/normalize";
+import { normalizeImportantUrls, NormalizedImportantUrl } from "../../../utils/normalize";
 import {
   extractLifecycleTimestamps,
   computeLifecycleMetrics,
@@ -73,9 +73,16 @@ function buildIncidentPatch(
   }
 
   if (patch.importantUrls !== undefined) {
-    const currentUrls = current.importantUrls ?? [];
-    if (JSON.stringify(currentUrls) !== JSON.stringify(patch.importantUrls)) {
-      payload.importantUrls = patch.importantUrls;
+    const currentUrlStrings = (current.importantUrls ?? []).map((u) => u.url);
+    const newItems = Array.isArray(patch.importantUrls)
+      ? patch.importantUrls.map((u) => {
+          if (typeof u === "string") return { url: u, title: "" };
+          return { url: u.url, title: u.title || "" };
+        })
+      : [];
+    const newUrlStrings = newItems.map((u) => u.url);
+    if (JSON.stringify(currentUrlStrings) !== JSON.stringify(newUrlStrings)) {
+      payload.important_urls = newItems;
     }
   }
 

@@ -149,12 +149,6 @@ export default function App() {
               </Link>
             ))}
           </nav>
-          {canCreateIncident && (
-            <CreateCSOButton
-              onClick={() => navigate("/incident/new")}
-              className="primary-pill"
-            />
-          )}
         </aside>
 
         <main className="app-main">

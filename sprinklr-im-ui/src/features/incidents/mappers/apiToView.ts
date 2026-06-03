@@ -17,13 +17,19 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     rawMeta.affectedUsers as number | string | undefined
   );
 
-  // Normalize important URLs: prefer new records, fallback to metadata
+  // Normalize important URLs: prefer new records, fallback to metadata objects, then legacy strings
   const importantUrlRecords = api.important_urls as ImportantUrlRecord[] | undefined;
-  const importantUrls = normalizeImportantUrls(
-    importantUrlRecords,
-    undefined,
-    api.metadata?.important_urls
-  );
+  const metaUrls = api.metadata?.important_urls as Array<{ url?: string; title?: string }> | string[] | undefined;
+  let urlObjects: Array<{ url?: string; title?: string }> | undefined;
+  let legacyUrls: string[] | undefined;
+  if (Array.isArray(metaUrls) && metaUrls.length > 0) {
+    if (typeof metaUrls[0] === "string") {
+      legacyUrls = metaUrls as string[];
+    } else {
+      urlObjects = metaUrls as Array<{ url?: string; title?: string }>;
+    }
+  }
+  const importantUrls = normalizeImportantUrls(importantUrlRecords, urlObjects, legacyUrls);
 
   // Normalize attachments: prefer structured, fallback to metadata
   const legacyAttachments = (rawMeta.extended_details as Record<string, unknown> | undefined)?.attachments as Array<{ name?: string; url?: string }> | undefined;

@@ -25,8 +25,8 @@ func NewAttachmentService(db *gorm.DB, storage storage.StorageProvider) *Attachm
 	}
 }
 
-func generateObjectKey(incidentID uuid.UUID, attachmentID uuid.UUID, filename string) string {
-	return fmt.Sprintf("incidents/%s/%s-%s", incidentID, attachmentID, filename)
+func generateObjectKey(incidentID uuid.UUID, attachmentID uuid.UUID) string {
+	return fmt.Sprintf("incidents/%s/%s", incidentID, attachmentID)
 }
 
 type UploadAttachmentInput struct {
@@ -44,7 +44,7 @@ func (s *AttachmentService) UploadAttachment(ctx context.Context, input UploadAt
 	}
 
 	attachmentID := uuid.New()
-	objectKey := generateObjectKey(input.IncidentID, attachmentID, input.FileName)
+	objectKey := generateObjectKey(input.IncidentID, attachmentID)
 
 	slog.InfoContext(ctx,
 		"service: uploading to storage",
@@ -161,6 +161,15 @@ func (s *AttachmentService) DeleteAttachment(ctx context.Context, id uuid.UUID) 
 		"object_key", attachment.ObjectKey,
 	)
 
+	if err := s.db.WithContext(ctx).Delete(&models.Attachment{}, "id = ?", id).Error; err != nil {
+		slog.ErrorContext(ctx,
+			"service: metadata delete failed",
+			"attachment_id", id,
+			"error", err,
+		)
+		return fmt.Errorf("failed to delete attachment metadata: %w", err)
+	}
+
 	if err := s.storage.Delete(ctx, attachment.ObjectKey); err != nil {
 		slog.ErrorContext(ctx,
 			"service: storage delete failed",
@@ -174,15 +183,6 @@ func (s *AttachmentService) DeleteAttachment(ctx context.Context, id uuid.UUID) 
 		"service: storage delete complete, removing metadata",
 		"object_key", attachment.ObjectKey,
 	)
-
-	if err := s.db.WithContext(ctx).Delete(&models.Attachment{}, "id = ?", id).Error; err != nil {
-		slog.ErrorContext(ctx,
-			"service: metadata delete failed",
-			"attachment_id", id,
-			"error", err,
-		)
-		return fmt.Errorf("failed to delete attachment metadata: %w", err)
-	}
 
 	slog.InfoContext(ctx,
 		"service: attachment fully deleted",

@@ -10,7 +10,7 @@ import (
 type TimelineEntry struct {
 	ID uuid.UUID `gorm:"primaryKey"`
 
-	IncidentID uuid.UUID
+	IncidentID uuid.UUID `gorm:"index;constraint:OnDelete:CASCADE,OnUpdate:CASCADE"`
 
 	Type string // - state_change, note, attachment, update
 

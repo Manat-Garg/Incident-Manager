@@ -1091,9 +1091,18 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	now := time.Now().UTC()
 	incident.StateTimings[to] = now
 
+	// Wrap all mutations in a single transaction so that incident state,
+	// state timing records, timeline entries, and integration jobs are
+	// updated atomically. A rollback reverts everything.
+	tx := h.db.Begin()
+	if tx.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to begin transaction"})
+		return
+	}
+
 	// Close out the previous state timing
 	var previousTiming models.StateTiming
-	if err := h.db.Where("incident_id = ? AND state = ? AND exited_at IS NULL", incident.ID, from).
+	if err := tx.Where("incident_id = ? AND state = ? AND exited_at IS NULL", incident.ID, from).
 		Order("entered_at DESC").
 		First(&previousTiming).Error; err == nil {
 		exitTime := now
@@ -1101,13 +1110,16 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		duration := exitTime.Sub(previousTiming.EnteredAt).Seconds()
 		previousTiming.DurationSeconds = &duration
 		previousTiming.UpdatedAt = time.Now()
-		if err := h.db.Save(&previousTiming).Error; err != nil {
+		if err := tx.Save(&previousTiming).Error; err != nil {
+			tx.Rollback()
 			slog.ErrorContext(c.Request.Context(),
 				"Transition previous state timing update failed",
 				"incident_id", incident.ID,
 				"state", from,
 				"error", err,
 			)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update previous state timing"})
+			return
 		}
 	}
 
@@ -1121,24 +1133,33 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		UpdatedAt:  time.Now(),
 	}
 
-	if err := h.db.Create(&stateTiming).Error; err != nil {
+	if err := tx.Create(&stateTiming).Error; err != nil {
+		tx.Rollback()
 		slog.ErrorContext(c.Request.Context(),
 			"Transition state timing persistence failed",
 			"incident_id", incident.ID,
 			"state", to,
 			"error", err,
 		)
-	}
-
-	// - Update state
-	incident.CurrentState = to
-
-	if err := h.db.Save(&incident).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create state timing record"})
 		return
 	}
 
-	// - - - ADD TIMELINE ENTRY
+	// Update incident state
+	incident.CurrentState = to
+
+	if err := tx.Save(&incident).Error; err != nil {
+		tx.Rollback()
+		slog.ErrorContext(c.Request.Context(),
+			"Transition incident state update failed",
+			"incident_id", incident.ID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update incident state"})
+		return
+	}
+
+	// Create timeline entry
 	timeline := models.TimelineEntry{
 		ID:         uuid.New(),
 		IncidentID: incident.ID,
@@ -1151,14 +1172,18 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		CreatedAt: time.Now(),
 	}
 
-	if err := h.db.Create(&timeline).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "failed to create timeline entry",
-		})
+	if err := tx.Create(&timeline).Error; err != nil {
+		tx.Rollback()
+		slog.ErrorContext(c.Request.Context(),
+			"Transition timeline entry creation failed",
+			"incident_id", incident.ID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create timeline entry"})
 		return
 	}
 
-	// - Create async Jira job
+	// Create async Jira transition job
 	transitionJob := models.IntegrationJob{
 		ID:         uuid.New(),
 		IncidentID: incident.ID,
@@ -1171,22 +1196,36 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		},
 	}
 
-	if err := h.db.Create(&transitionJob).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "failed to create transition job",
-		})
+	if err := tx.Create(&transitionJob).Error; err != nil {
+		tx.Rollback()
+		slog.ErrorContext(c.Request.Context(),
+			"Transition integration job creation failed",
+			"incident_id", incident.ID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create transition job"})
 		return
 	}
 
-	// - Audit
+	// Audit log (participates in same transaction)
 	audit.Log(
-		h.db,
+		tx,
 		c.GetString("user_oid"),
 		c.GetString("user_email"),
 		"INCIDENT_TRANSITIONED",
 		"incident",
 		incident.ID.String(),
 	)
+
+	if err := tx.Commit().Error; err != nil {
+		slog.ErrorContext(c.Request.Context(),
+			"Transition commit failed",
+			"incident_id", incident.ID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit transition"})
+		return
+	}
 
 	backfillImportantURLs(&incident)
 

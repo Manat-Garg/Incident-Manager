@@ -182,7 +182,17 @@ func (h *IncidentTimelineHandler) CreateEntry(c *gin.Context) {
 		return
 	}
 
-	if err := fetchIncidentExists(h.db, incidentID.String()); err != nil {
+	// Wrap the existence check and insert in a single transaction.
+	// The foreign key constraint on IncidentID provides a final safety
+	// net against concurrent incident deletions.
+	tx := h.db.Begin()
+	if tx.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to begin transaction"})
+		return
+	}
+
+	if err := fetchIncidentExists(tx, incidentID.String()); err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusNotFound, gin.H{"error": "incident not found"})
 		return
 	}
@@ -206,13 +216,24 @@ func (h *IncidentTimelineHandler) CreateEntry(c *gin.Context) {
 		}
 	}
 
-	if err := h.db.Create(&entry).Error; err != nil {
+	if err := tx.Create(&entry).Error; err != nil {
+		tx.Rollback()
 		slog.ErrorContext(c.Request.Context(),
 			"Create timeline entry failed",
 			"incident_id", incidentID,
 			"error", err,
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create timeline entry"})
+		return
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		slog.ErrorContext(c.Request.Context(),
+			"Create timeline entry commit failed",
+			"incident_id", incidentID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit timeline entry"})
 		return
 	}
 
@@ -275,12 +296,6 @@ func (h *IncidentTimelineHandler) UpdateEntry(c *gin.Context) {
 			return
 		}
 		updates["type"] = req.EntryType
-	}
-
-	if req.Timestamp != "" {
-		if ts, err := validateTimelineTimestamp(req.Timestamp); err == nil {
-			updates["created_at"] = ts
-		}
 	}
 
 	if req.Metadata != nil {

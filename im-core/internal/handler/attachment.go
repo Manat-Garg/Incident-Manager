@@ -3,13 +3,18 @@ package handler
 import (
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
+	"net/url"
 	"path/filepath"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/internal/service"
 )
+
+var maxUploadSize = int64(10 << 20) // 10 MB
 
 type AttachmentHandler struct {
 	attachmentService *service.AttachmentService
@@ -34,7 +39,24 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
+	c.Request.Body = http.MaxBytesReader(
+		c.Writer,
+		c.Request.Body,
+		maxUploadSize,
+	)
 	file, header, err := c.Request.FormFile("file")
+
+	if header.Size > maxUploadSize {
+		slog.ErrorContext(c.Request.Context(),
+			"upload attachment: file too large",
+			"incident_id", incidentID,
+			"file_name", header.Filename,
+			"file_size", header.Size,
+		)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "file too large"})
+		return
+	}
+
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(),
 			"upload attachment: missing file",
@@ -46,8 +68,26 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 	}
 	defer func() { _ = file.Close() }()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
+	// Security: Never trust client-supplied Content-Type.
+	// Use server-side content sniffing as the authoritative source.
+	// http.DetectContentType reads at most 512 bytes from the file.
+	// multipart.File implements io.ReadSeeker, so we seek back after sniffing.
+	sniffBuf := make([]byte, 512)
+	n, _ := io.ReadFull(file, sniffBuf)
+	contentType := http.DetectContentType(sniffBuf[:n])
+	if _, seekErr := file.Seek(0, io.SeekStart); seekErr != nil {
+		slog.ErrorContext(c.Request.Context(),
+			"upload attachment: failed to reset file reader after sniffing",
+			"incident_id", incidentID,
+			"error", seekErr,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process file"})
+		return
+	}
+
+	// If sniffing returns the generic binary type, fall back to
+	// extension-based detection. This is safer than trusting the client.
+	if contentType == "application/octet-stream" {
 		ext := filepath.Ext(header.Filename)
 		switch ext {
 		case ".pdf":
@@ -58,8 +98,6 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 			contentType = "image/png"
 		case ".txt":
 			contentType = "text/plain"
-		default:
-			contentType = "application/octet-stream"
 		}
 	}
 
@@ -202,17 +240,43 @@ func (h *AttachmentHandler) DownloadAttachment(c *gin.Context) {
 		"object_key", result.Attachment.ObjectKey,
 	)
 
-	c.Header("Content-Disposition", "attachment; filename=\""+result.FileName+"\"")
+	// Security: Build Content-Disposition using mime.FormatMediaType to
+	// prevent header injection. This properly escapes quotes, semicolons,
+	// and other dangerous characters per RFC 2045 / RFC 6266.
+	//
+	// We provide both "filename" (ASCII-safe fallback) and "filename*"
+	// (UTF-8, RFC 5987) so all browsers handle unicode correctly.
+	safeName := filepath.Base(result.FileName)
+	cdParams := map[string]string{
+		"filename": safeName,
+	}
+	// Add filename* (RFC 5987) when the name contains non-ASCII characters.
+	// Browsers that support RFC 6266 will prefer filename* over filename.
+	quoted := strconv.QuoteToASCII(safeName)
+	if quoted[1:len(quoted)-1] != safeName {
+		cdParams["filename*"] = "UTF-8''" + url.PathEscape(safeName)
+	}
+	cdValue := mime.FormatMediaType("attachment", cdParams)
+	if cdValue == "" {
+		// FormatMediaType returns empty string on malformed params.
+		// Fall back to a safe ASCII-only header.
+		cdValue = "attachment; filename=\"attachment\""
+	}
+
+	c.Header("Content-Disposition", cdValue)
 	c.Header("Content-Type", result.ContentType)
-	c.Header("Content-Length", "")
+	c.Header("Content-Length", strconv.FormatInt(result.Attachment.FileSize, 10))
 
 	if _, err := io.Copy(c.Writer, result.Reader); err != nil {
+		// Streaming has already begun, so headers and partial body
+		// may have been sent to the client. We cannot return a JSON
+		// error response at this point — the HTTP response is already
+		// in progress. Log the failure and abort the connection.
 		slog.ErrorContext(c.Request.Context(),
-			"download attachment: stream failed",
+			"download attachment: stream failed (response already committed)",
 			"attachment_id", attachmentID,
 			"error", err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to stream file"})
 		return
 	}
 

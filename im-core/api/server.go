@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"log"
 	"os"
 
 	wfconfig "github.com/sprinklr/im-core/config"
@@ -11,8 +12,8 @@ import (
 	"github.com/sprinklr/im-core/internal/handler"
 	"github.com/sprinklr/im-core/internal/logger"
 	"github.com/sprinklr/im-core/internal/middleware"
-	"github.com/sprinklr/im-core/storage"
 	"github.com/sprinklr/im-core/plugins"
+	"github.com/sprinklr/im-core/storage"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -23,7 +24,7 @@ type Server struct {
 	db              *gorm.DB
 	workflowCfgPath string
 
-	authMiddleware gin.HandlerFunc
+	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
 }
 
@@ -40,6 +41,18 @@ func NewServer(db *gorm.DB, wfCfgPath string) *Server {
 		db:              db,
 		registry:        registry,
 		workflowCfgPath: wfCfgPath,
+	}
+}
+
+/* ---------- Storage --------------- */
+func (server *Server) NewStorage() {
+	storageCfg := storage.LoadConfigFromEnv()
+	if storageCfg.BucketName != "" {
+		storageProvider, err := storage.NewStorageProvider(storageCfg)
+		if err != nil {
+			log.Fatalf("failed to initialize storage provider: %v", err)
+		}
+		server.SetStorageProvider(storageProvider)
 	}
 }
 

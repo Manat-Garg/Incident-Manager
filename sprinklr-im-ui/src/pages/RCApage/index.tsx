@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import RCASection from "../../features/rca/components/RCASection";
+import PageLayout from "../../components/layout/PageLayout";
 
 const timeline = [
   { time: "1:00 PM", label: "Investigation", detail: "Search results returning incorrect data" },
@@ -74,26 +75,37 @@ export default function RCAPage() {
   };
 
   return (
-    <div className="page-content rca-page">
-      <div className="rca-topbar">
-        <div className="rca-title">
-          <span className="rca-badge">{activeIncidentId}</span>
-          <h2>Root Cause Analysis</h2>
-          <span className="badge orange">P2</span>
-          <span className="rca-pill">AI-Generated Draft</span>
-        </div>
-        <div className="rca-actions">
-          <button className="topbar-button primary" type="button">Full RCA</button>
-          <button className="topbar-button" type="button">Summary</button>
-          <button className="topbar-button" type="button">Copy</button>
-          <button className="topbar-button primary" type="button">Share with Stakeholders</button>
-        </div>
-      </div>
-
+    <PageLayout
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Incidents", href: "/incidents" },
+        { label: activeIncidentId, href: `/incident/${activeIncidentId}` },
+        { label: "RCA" },
+      ]}
+      header={{
+        title: "Root Cause Analysis",
+        subtitle: `${activeIncidentId} · P2`,
+        metadata: (
+          <>
+            <span className="badge orange">P2</span>
+            <span className="rca-pill">AI-Generated Draft</span>
+          </>
+        ),
+        actions: (
+          <>
+            <button className="topbar-button primary" type="button">Full RCA</button>
+            <button className="topbar-button" type="button">Summary</button>
+            <button className="topbar-button" type="button">Copy</button>
+            <button className="topbar-button primary" type="button">Share with Stakeholders</button>
+          </>
+        ),
+      }}
+      className="rca-page"
+    >
       <div className="rca-hero">
         <div>
           <div className="rca-hero-meta">{activeIncidentId} · P2</div>
-          <h3>Search Index Corruption</h3>
+          <h2>Search Index Corruption</h2>
           <div className="rca-hero-tags">
             <span>Service: Search Service</span>
             <span>Team: Search</span>
@@ -230,7 +242,7 @@ export default function RCAPage() {
           <div className="muted-text">3 stakeholders will receive the RCA report via email</div>
         </div>
         <div className="rca-footer-actions">
-          <button className="topbar-button" type="button" onClick={() => navigate(`/incident/${activeIncidentId}`)}>
+            <button className="topbar-button" type="button" onClick={() => navigate(`/incident/${activeIncidentId}`)}>
             Back to Incident
           </button>
           <button className="topbar-button primary" type="button">
@@ -238,6 +250,6 @@ export default function RCAPage() {
           </button>
         </div>
       </div>
-    </div>
+    </PageLayout>
   );
 }

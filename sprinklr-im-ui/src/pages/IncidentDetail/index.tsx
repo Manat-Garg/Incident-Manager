@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 import { useToast } from "../../hooks/useToast";
@@ -29,27 +29,20 @@ function deriveTitleFromUrl(url: string): string {
   }
 }
 
-/**
- * --------------------------------------------------------------------------
- * Incident Detail Page — Update Synchronization
- * --------------------------------------------------------------------------
- * This page coordinates incident edits and ensures every change is persisted
- * via PATCH /api/incidents/:id. The backend response is treated as the
- * single source of truth for local state.
- *
- * PAYLOAD STRATEGY
- * ----------------
- * - Only changed fields are sent to the backend.
- * - Full incident objects are never transmitted.
- * - After a successful PATCH, local state is replaced with the backend
- *   response — no manual field merging occurs.
- */
-
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [summaryEditing, setSummaryEditing] = useState(false);
+  const [summaryContent, setSummaryContent] = useState("");
+  const [summaryLastSummarized, setSummaryLastSummarized] = useState<string | null>(null);
+  const [summaryLastEdited, setSummaryLastEdited] = useState<string | null>(null);
+  const [rcaEditing, setRcaEditing] = useState(false);
+  const [rcaContent, setRcaContent] = useState("");
+  const [rcaLastUpdated, setRcaLastUpdated] = useState<string | null>(null);
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -145,6 +138,26 @@ export default function IncidentDetail() {
     }
   };
 
+  const handleSummarize = () => {
+    // TODO: Wire to actual summary generation API
+    setSummaryContent("Summary generation is not yet connected to the backend.");
+    setSummaryLastSummarized(new Date().toLocaleString());
+  };
+
+  const handleSaveSummary = () => {
+    // TODO: Wire to actual summary save API
+    setSummaryLastEdited(new Date().toLocaleString());
+    setSummaryEditing(false);
+    addToast("Summary saved.", "success");
+  };
+
+  const handleSaveRca = () => {
+    // TODO: Wire to actual RCA save API
+    setRcaLastUpdated(new Date().toLocaleString());
+    setRcaEditing(false);
+    addToast("RCA saved.", "success");
+  };
+
   return (
     <div className="page-content incident-detail">
       {loading && !incident ? (
@@ -162,96 +175,236 @@ export default function IncidentDetail() {
         ]}
       />
 
-      <IncidentQuickActions
-        incident={incident}
-        bridges={bridges}
-        onJoinBridge={handleJoinBridge}
-        jiraTicketUrl={incident?.jiraUrl}
-        jiraTicketId={incident?.jiraUrl ? `Ticket #${incident.id}` : undefined}
-      />
-
-      <BasicDetailsSection
-        incident={incident}
-        metadata={metadata}
-        workflowConfig={workflowConfig}
-        onSave={handleSaveBasicDetails}
-      />
-
-      <IncidentLifecyclePanel
-        incident={incident}
-        lifecycleTimestamps={lifecycleTimestamps}
-        derivedMetrics={derivedMetrics}
-        workflowConfig={workflowConfig}
-        onUpdateTimestamp={handleUpdateLifecycleTimestamp}
-        onOpenStatusModal={() => setShowStatusModal(true)}
-        loading={loading}
-      />
-
-      <div className="split-grid">
-        <div className="card-grid">
-          <TimelineSection
-            timelineEntries={timelineEntries}
-            timelineTitle={timelineTitle}
-            timelineDescription={timelineDescription}
-            onTimelineTitleChange={setTimelineTitle}
-            onTimelineDescriptionChange={setTimelineDescription}
-            onAddEntry={handleAddTimelineEntry}
-            loading={loading}
-          />
-          <BridgesPanel
-            bridges={bridges}
-            onAddBridge={handleAddBridge}
-            onJoinBridge={handleJoinBridge}
-            loading={loading}
-            bridgeLoading={bridgeLoading}
-          />
-          <NotesSection
-            notes={incident?.notes ?? []}
-            onCreateNote={handleCreateNote}
-            loading={loading}
-          />
-          <JiraExtendedDetailsSection
-            incident={incident}
-            metadata={metadata}
-            onUpdateMetadata={handleUpdateMetadataBatch}
-          />
-          <RCASection
-            isRcaApproved={isRcaApproved}
-            onApproveRCA={handleApproveRCA}
-            onOpenRca={handleOpenRca}
-          />
-        </div>
-
-        <div className="card-grid">
-          <TeamSection
-            participants={participants}
-            participantName={participantName}
-            onParticipantNameChange={setParticipantName}
-            onAddParticipant={handleAddParticipant}
-          />
-          <ImportantUrlsSection
-            urls={incident?.importantUrls ?? []}
-            onSave={handleSaveUrls}
-          />
-          <AttachmentsSection
-            incidentId={activeIncidentId}
-            attachments={incident?.attachments ?? []}
-            loading={attachmentsLoading}
-            onRefresh={refreshAttachments}
-          />
-        </div>
+      <div className="incident-page-title">
+        <h2 className="incident-page-title-text">Incident Details</h2>
+        <p className="incident-page-title-subtitle">View, manage and investigate an incident</p>
       </div>
 
-      {showStatusModal ? (
-        <StatusTransitionModal
-          incident={incident}
-          workflowConfig={workflowConfig}
-          onSubmit={handleStatusSubmit}
-          onCancel={() => setShowStatusModal(false)}
-        />
-      ) : null}
+      <nav className="incident-tabs">
+        {[
+          { key: "overview", label: "Overview" },
+          { key: "summary", label: "Summary" },
+          { key: "rca", label: "RCA" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`incident-tab-link${activeTab === tab.key ? " active" : ""}`}
+            onClick={() => setSearchParams({ tab: tab.key }, { replace: true })}
+          >
+            <span className="incident-tab-label">{tab.label}</span>
+          </button>
+        ))}
+      </nav>
 
-      <ToastContainer toasts={toasts} onDismiss={removeToast} />
+      {activeTab === "overview" && (
+        <>
+
+          <IncidentQuickActions
+            incident={incident}
+            bridges={bridges}
+            onJoinBridge={handleJoinBridge}
+            jiraTicketUrl={incident?.jiraUrl}
+            jiraTicketId={incident?.jiraUrl ? `Ticket #${incident.id}` : undefined}
+          />
+
+          <BasicDetailsSection
+            incident={incident}
+            metadata={metadata}
+            workflowConfig={workflowConfig}
+            onSave={handleSaveBasicDetails}
+          />
+
+          <IncidentLifecyclePanel
+            incident={incident}
+            lifecycleTimestamps={lifecycleTimestamps}
+            derivedMetrics={derivedMetrics}
+            workflowConfig={workflowConfig}
+            onUpdateTimestamp={handleUpdateLifecycleTimestamp}
+            onOpenStatusModal={() => setShowStatusModal(true)}
+            loading={loading}
+          />
+
+          <div className="split-grid">
+            <div className="card-grid">
+              <TimelineSection
+                timelineEntries={timelineEntries}
+                timelineTitle={timelineTitle}
+                timelineDescription={timelineDescription}
+                onTimelineTitleChange={setTimelineTitle}
+                onTimelineDescriptionChange={setTimelineDescription}
+                onAddEntry={handleAddTimelineEntry}
+                loading={loading}
+              />
+              <BridgesPanel
+                bridges={bridges}
+                onAddBridge={handleAddBridge}
+                onJoinBridge={handleJoinBridge}
+                loading={loading}
+                bridgeLoading={bridgeLoading}
+              />
+              <NotesSection
+                notes={incident?.notes ?? []}
+                onCreateNote={handleCreateNote}
+                loading={loading}
+              />
+              <JiraExtendedDetailsSection
+                incident={incident}
+                metadata={metadata}
+                onUpdateMetadata={handleUpdateMetadataBatch}
+              />
+              <RCASection
+                isRcaApproved={isRcaApproved}
+                onApproveRCA={handleApproveRCA}
+                onOpenRca={handleOpenRca}
+              />
+            </div>
+
+            <div className="card-grid">
+              <TeamSection
+                participants={participants}
+                participantName={participantName}
+                onParticipantNameChange={setParticipantName}
+                onAddParticipant={handleAddParticipant}
+              />
+              <ImportantUrlsSection
+                urls={incident?.importantUrls ?? []}
+                onSave={handleSaveUrls}
+              />
+              <AttachmentsSection
+                incidentId={activeIncidentId}
+                attachments={incident?.attachments ?? []}
+                loading={attachmentsLoading}
+                onRefresh={refreshAttachments}
+              />
+            </div>
+          </div>
+
+          {showStatusModal ? (
+            <StatusTransitionModal
+              incident={incident}
+              workflowConfig={workflowConfig}
+              onSubmit={handleStatusSubmit}
+              onCancel={() => setShowStatusModal(false)}
+            />
+          ) : null}
+
+          <ToastContainer toasts={toasts} onDismiss={removeToast} />
+        </>
+      )}
+
+      {activeTab === "summary" && (
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Summary</h2>
+              <div className="document-tab-meta">
+                {summaryLastSummarized && (
+                  <span>Last Summarized: {summaryLastSummarized}</span>
+                )}
+                {summaryLastEdited && (
+                  <span>Last Edited: {summaryLastEdited}</span>
+                )}
+              </div>
+            </div>
+            <div className="document-tab-actions">
+              {!summaryContent && (
+                <button className="topbar-button primary" type="button" onClick={handleSummarize}>
+                  Summarize
+                </button>
+              )}
+              {summaryContent && !summaryEditing && (
+                <button className="topbar-button" type="button" onClick={() => setSummaryEditing(true)}>
+                  Edit
+                </button>
+              )}
+              {summaryEditing && (
+                <>
+                  <button className="topbar-button primary" type="button" onClick={handleSaveSummary}>
+                    Save
+                  </button>
+                  <button className="topbar-button" type="button" onClick={() => setSummaryEditing(false)}>
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {summaryContent ? (
+            summaryEditing ? (
+              <textarea
+                className="document-tab-editor"
+                value={summaryContent}
+                onChange={(e) => setSummaryContent(e.target.value)}
+                rows={12}
+              />
+            ) : (
+              <div className="document-tab-content">{summaryContent}</div>
+            )
+          ) : (
+            <div className="document-tab-empty">
+              <p className="muted-text">No summary has been generated yet.</p>
+              <p className="muted-text">Click "Summarize" to generate an incident summary.</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === "rca" && (
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Root Cause Analysis</h2>
+              <div className="document-tab-meta">
+                {rcaLastUpdated && (
+                  <span>Last Updated: {rcaLastUpdated}</span>
+                )}
+              </div>
+            </div>
+            <div className="document-tab-actions">
+              {!rcaEditing && rcaContent && (
+                <button className="topbar-button" type="button" onClick={() => setRcaEditing(true)}>
+                  Edit
+                </button>
+              )}
+              {rcaEditing && (
+                <>
+                  <button className="topbar-button primary" type="button" onClick={handleSaveRca}>
+                    Save
+                  </button>
+                  <button className="topbar-button" type="button" onClick={() => setRcaEditing(false)}>
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {rcaContent ? (
+            rcaEditing ? (
+              <textarea
+                className="document-tab-editor"
+                value={rcaContent}
+                onChange={(e) => setRcaContent(e.target.value)}
+                rows={12}
+              />
+            ) : (
+              <div className="document-tab-content">{rcaContent}</div>
+            )
+          ) : (
+            <div className="document-tab-empty">
+              <p className="muted-text">No RCA document has been written yet.</p>
+              <p className="muted-text">Click "Edit" to start documenting the root cause analysis.</p>
+              {!rcaEditing && (
+                <button className="topbar-button" type="button" onClick={() => setRcaEditing(true)}>
+                  Edit
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

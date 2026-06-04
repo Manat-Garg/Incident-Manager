@@ -4,7 +4,7 @@ import DashboardHealthMetrics from "../../features/incidents/components/Dashboar
 import DashboardFilters from "../../features/incidents/components/DashboardFilters";
 import IncidentOverviewCards from "../../features/incidents/components/IncidentOverviewCards";
 import DashboardActivity from "../../features/incidents/components/DashboardActivity";
-import Breadcrumbs from "../../components/navigation/Breadcrumbs";
+import PageLayout from "../../components/layout/PageLayout";
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -30,20 +30,14 @@ export default function Dashboard() {
   const recentIncidents = sortedIncidents.slice(0, 5);
 
   return (
-    <div className="page-content dashboard command-center">
-      <Breadcrumbs items={[{ label: "Home" }]} />
-      <header className="dashboard-header">
-        <div>
-          <h1>Dashboard</h1>
-          <p>Operational overview · Real-time incident health</p>
-        </div>
-        {/* TODO : wire to API */}
-        <span className="dashboard-refresh">
-          Last updated{" "}
-          {new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-        </span>
-      </header>
-
+    <PageLayout
+      breadcrumbs={[{ label: "Home", href: "/" }, { label: "Dashboard" }]}
+      header={{
+        title: "Dashboard",
+        subtitle: "Operational overview · Real-time incident health",
+      }}
+      className="dashboard command-center"
+    >
       <DashboardHealthMetrics summary={summary} incidents={incidents} />
 
       <DashboardFilters
@@ -59,7 +53,7 @@ export default function Dashboard() {
         <section className="dashboard-overview">
           <div className="section-header">
             <div>
-              <h3>Ongoing Incidents</h3>
+              <h2>Ongoing Incidents</h2>
               <div className="muted-text">
                 {isLoadingIncidents
                   ? "Loading incidents..."
@@ -78,11 +72,11 @@ export default function Dashboard() {
 
         <aside className="dashboard-activity-panel">
           <div className="section-header">
-            <h3>Recent Activity</h3>
+            <h2>Recent Activity</h2>
           </div>
           <DashboardActivity incidents={recentIncidents} />
         </aside>
       </div>
-    </div>
+    </PageLayout>
   );
 }

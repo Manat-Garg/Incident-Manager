@@ -40,6 +40,10 @@ import RCAPage from "../pages/RCApage/index";
 import AdvancedAnalytics from "../pages/AdvancedAnalytics/index";
 import Unauthorized from "../pages/Unauthorized/index";
 
+/* Icons */
+import { LayoutDashboard, Siren, Users, Radio, TrendingUp, FilePlus, FileSearch, BarChart3, ShieldAlert } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+
 /* Permission constants */
 import {
   INCIDENT_LIST,
@@ -48,28 +52,14 @@ import {
 } from "../rbac/permissions";
 
 export interface RouteConfig {
-  /** URL path (react-router compatible). */
   path: string;
-
-  /** Human-readable label used in sidebar navigation. */
   label?: string;
-
-  /** React component to render when the route matches. */
+  icon?: LucideIcon;
   Component: ComponentType;
-
-  /** A single permission required to access this route. */
   requires?: Permission;
-
-  /** At least one of these permissions must be present. */
   requiresAny?: Permission[];
-
-  /** All of these permissions must be present. */
   requiresAll?: Permission[];
-
-  /** Whether this route should appear in the sidebar nav. */
   showInNav?: boolean;
-
-  /** Prefix used to determine active nav state (e.g. "/incident" covers "/incidents" and "/incident/:id"). */
   matchPrefix?: string;
 }
 
@@ -82,12 +72,14 @@ export const routeConfigs: RouteConfig[] = [
   {
     path: "/",
     label: "Dashboard",
+    icon: LayoutDashboard,
     Component: Dashboard,
     showInNav: true,
   },
   {
     path: "/incidents",
     label: "Incidents",
+    icon: Siren,
     Component: IncidentsList,
     requires: INCIDENT_LIST,
     showInNav: true,
@@ -96,18 +88,21 @@ export const routeConfigs: RouteConfig[] = [
   {
     path: "/incident/new",
     label: "Create Incident",
+    icon: FilePlus,
     Component: CSOPage,
     requires: INCIDENT_CREATE,
     showInNav: false,
   },
   {
     path: "/incident/:incidentID",
+    icon: FileSearch,
     Component: IncidentDetail,
     requires: INCIDENT_LIST,
     showInNav: false,
   },
   {
     path: "/incident/:incidentID/rca",
+    icon: FileSearch,
     Component: RCAPage,
     requires: INCIDENT_READ,
     showInNav: false,
@@ -115,6 +110,7 @@ export const routeConfigs: RouteConfig[] = [
   {
     path: "/customers",
     label: "Customers",
+    icon: Users,
     Component: CustomerList,
     showInNav: true,
     matchPrefix: "/customer",
@@ -125,14 +121,23 @@ export const routeConfigs: RouteConfig[] = [
     showInNav: false,
   },
   {
+    path: "/bridge",
+    label: "Bridge",
+    icon: Radio,
+    Component: () => null,
+    showInNav: false,
+  },
+  {
     path: "/insights",
     label: "Insights",
+    icon: TrendingUp,
     Component: AdvancedAnalytics,
     showInNav: false,
   },
   {
     path: "/unauthorized",
     label: "Unauthorized",
+    icon: ShieldAlert,
     Component: Unauthorized,
     showInNav: false,
   },

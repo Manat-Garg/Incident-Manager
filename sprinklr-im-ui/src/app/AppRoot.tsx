@@ -55,7 +55,7 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
-  const [accentTheme, setAccentTheme] = useState("cobalt");
+  const [accentTheme, setAccentTheme] = useState("default");
   const [isQuickModalOpen, setIsQuickModalOpen] = useState(false);
 
   /**
@@ -85,21 +85,12 @@ export default function App() {
           <div className="brand-block topbar-brand">
             <div className="brand-mark">IM</div>
             <div>
-              <div className="brand-title">INCIDENT</div>
-              <div className="brand-subtitle">MANAGER</div>
+              <div className="brand-title">Incident Manager</div>
+              <div className="brand-subtitle">Incident Operations</div>
             </div>
-          </div>
-          <div className="topbar-page-info">
-            <h1>Incident Manager</h1>
-            <p>Real-time operations overview · Sprinklr Platform</p>
           </div>
         </div>
         <div className="topbar-actions">
-          <div className="last-updated">
-            {/* TODO : wire to API */}
-            <span>Last updated</span>
-            <strong>Mar 31, 11:42 AM</strong>
-          </div>
           <div className="theme-controls">
             <button
               className={`theme-switch ${themeMode === "dark" ? "is-dark" : ""}`}
@@ -116,7 +107,7 @@ export default function App() {
               onChange={(event) => setAccentTheme(event.target.value)}
               aria-label="Select theme"
             >
-              <option value="cobalt">Cobalt</option>
+              <option value="default">Default</option>
               <option value="saffron">Saffron</option>
               <option value="verdant">Verdant</option>
               <option value="petal">Petal</option>
@@ -139,15 +130,19 @@ export default function App() {
             67 Active Incidents
           </button>
           <nav className="nav-stack">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`nav-item ${isNavActive(item, location.pathname) ? "active" : ""}`}
-              >
-                {item.label}
-              </Link>
-            ))}
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  className={`nav-item ${isNavActive(item, location.pathname) ? "active" : ""}`}
+                >
+                  {Icon && <Icon className="nav-item-icon" size={18} strokeWidth={1.8} />}
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
         </aside>
 

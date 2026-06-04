@@ -6,6 +6,7 @@ import { severityTone } from "../../utils/lifecycle";
 import { statusTone } from "../../utils/workflow";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
+import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
 
 type BasicDetailsSectionProps = {
   incident: Incident | null;
@@ -25,9 +26,9 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const [draftIncident, setDraftIncident] = useState<Partial<Incident>>({});
   const [draftMeta, setDraftMeta] = useState<Partial<OperationalMetadata>>({});
+  const { serviceOptions, teamOptions } = useFormOptions();
 
   const enterEdit = useCallback(() => {
     setDraftIncident({
@@ -139,23 +140,31 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
           </div>
           <div className="basic-details-meta-item">
             <label>Service</label>
-            <input
-              className="search-input"
-              value={draftMeta.service ?? metadata.service}
+            <select
+              className="filter-select"
+              value={draftMeta.service ?? metadata.service ?? ""}
               onChange={(e) => setDraftMeta((p) => ({ ...p, service: e.target.value }))}
-              placeholder="Unknown"
               disabled={isSaving}
-            />
+            >
+              <option value="">Select affected service...</option>
+              {serviceOptions.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
           </div>
           <div className="basic-details-meta-item">
             <label>Team</label>
-            <input
-              className="search-input"
-              value={draftMeta.team ?? metadata.team}
+            <select
+              className="filter-select"
+              value={draftMeta.team ?? metadata.team ?? ""}
               onChange={(e) => setDraftMeta((p) => ({ ...p, team: e.target.value }))}
-              placeholder="Unassigned"
               disabled={isSaving}
-            />
+            >
+              <option value="">Select owning team...</option>
+              {teamOptions.map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
           </div>
         </div>
 

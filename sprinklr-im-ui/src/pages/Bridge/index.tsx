@@ -1,22 +1,26 @@
+import PageLayout from "../../components/layout/PageLayout";
+
 export default function BridgePage() {
   return (
-    <div className="page-content">
-      <header className="page-header">
-        <div>
-          <h1>Bridge</h1>
-          <p>Bridge operations are not wired in this UI yet.</p>
-        </div>
-      </header>
-
+    <PageLayout
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Bridge" },
+      ]}
+      header={{
+        title: "Bridge",
+        subtitle: "Bridge operations are not wired in this UI yet.",
+      }}
+    >
       <div className="card-grid">
         <section className="story-card">
-          <h3>Coming Soon</h3>
+          <h2>Coming Soon</h2>
           <p className="muted-text">
             This page is a safe placeholder so the app renders a visible screen
             until the bridge workflow is implemented.
           </p>
         </section>
       </div>
-    </div>
+    </PageLayout>
   );
 }

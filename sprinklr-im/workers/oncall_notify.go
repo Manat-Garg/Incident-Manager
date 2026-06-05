@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	imapi "github.com/sprinklr/im-core/api"
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/im-core/plugins"
 	"gorm.io/datatypes"
@@ -25,6 +26,7 @@ type OnCallNotifier struct {
 	notifier plugins.NotifierPlugin
 	interval time.Duration
 	lookback time.Duration
+	terminal map[string]bool
 }
 
 type onCallResolver interface {
@@ -39,6 +41,7 @@ func NewOnCallNotifier(db *gorm.DB, notifier plugins.NotifierPlugin) *OnCallNoti
 		notifier: notifier,
 		interval: time.Duration(intervalSeconds) * time.Second,
 		lookback: time.Duration(lookbackMinutes) * time.Minute,
+		terminal: terminalStatesFromWorkflow(),
 	}
 }
 
@@ -108,7 +111,7 @@ func (w *OnCallNotifier) processResolutions(ctx context.Context) {
 	}
 
 	since := time.Now().Add(-w.lookback)
-	terminalStates := []string{"resolved", "closed"}
+	terminalStates := terminalStatesFromMap(w.terminal)
 
 	var incidents []models.Incident
 	if err := w.db.
@@ -122,7 +125,7 @@ func (w *OnCallNotifier) processResolutions(ctx context.Context) {
 
 	for i := range incidents {
 		incident := &incidents[i]
-		if !isTerminalState(incident.CurrentState) {
+		if !isTerminalState(incident.CurrentState, w.terminal) {
 			continue
 		}
 
@@ -279,9 +282,21 @@ func resolveState(metadata map[string]any) (string, int) {
 	return status, attempts
 }
 
-func isTerminalState(state string) bool {
+func isTerminalState(state string, terminal map[string]bool) bool {
 	normalized := strings.ToLower(strings.TrimSpace(state))
-	return normalized == "resolved" || normalized == "closed"
+	return terminal[normalized]
+}
+
+func terminalStatesFromWorkflow() map[string]bool {
+	return imapi.TerminalStateMap()
+}
+
+func terminalStatesFromMap(terminal map[string]bool) []string {
+	states := make([]string, 0, len(terminal))
+	for state := range terminal {
+		states = append(states, state)
+	}
+	return states
 }
 
 func readIntEnv(key string, fallback int) int {

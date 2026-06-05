@@ -59,6 +59,12 @@ const initialMetadata: OperationalMetadata = {
   sourceOfRequests: [],
 };
 
+const INTEGRATION_POLL_INTERVAL_MS = 3000;
+
+function hasPendingIntegrationJobs(incident: Incident | null): boolean {
+  return (incident?.integrationJobs ?? []).some((job) => job.status === "pending" || job.status === "running");
+}
+
 function buildIncidentPatch(
   current: Incident,
   patch: Partial<Incident>
@@ -263,6 +269,38 @@ export function useIncidentDetail(
   useEffect(() => {
     fetchIncident();
   }, [fetchIncident]);
+
+  const refreshIncidentSnapshot = useCallback(async () => {
+    if (!incidentId) return;
+
+    const incidentData = await getIncidentById(incidentId);
+    const api = incidentData as IncidentDetailApi;
+    const mapped = mapIncidentDetailApiToIncident(api);
+
+    setIncident((prev) => {
+      if (!prev) return mapped;
+      return {
+        ...prev,
+        ...mapped,
+        attachments: prev.attachments?.length ? prev.attachments : mapped.attachments,
+        notes: mapped.notes ?? prev.notes,
+      };
+    });
+    setMetadata(extractMetadata(api));
+    setBridges(extractBridges(api));
+  }, [incidentId]);
+
+  useEffect(() => {
+    if (!hasPendingIntegrationJobs(incident)) return;
+
+    const timer = window.setInterval(() => {
+      refreshIncidentSnapshot().catch((err) => {
+        console.error("Failed to refresh integration status:", err);
+      });
+    }, INTEGRATION_POLL_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [incident, refreshIncidentSnapshot]);
 
   const refreshIncident = useCallback(async () => {
     await fetchIncident();

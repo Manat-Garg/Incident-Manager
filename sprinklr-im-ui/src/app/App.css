@@ -8035,3 +8035,79 @@ body,
 .document-tab-empty .topbar-button {
   margin-top: 8px;
 }
+
+/* ── User Profile Badge ── */
+.user-profile-badge {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: default;
+  flex-shrink: 0;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.user-profile-badge:hover {
+  background: var(--primary-strong);
+  transform: scale(1.05);
+}
+
+.user-profile-badge:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.user-profile-badge-avatar {
+  line-height: 1;
+  user-select: none;
+}
+
+/* Tooltip surface — matches app design system */
+.user-profile-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  transform: translateY(4px);
+  background: var(--surface);
+  color: var(--text-strong);
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-family: var(--font-body);
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 100;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--surface-border);
+}
+
+.user-profile-badge:hover .user-profile-tooltip,
+.user-profile-badge:focus-visible .user-profile-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+[data-theme="dark"] .user-profile-badge {
+  background: var(--primary-strong);
+}
+
+[data-theme="dark"] .user-profile-badge:hover {
+  background: var(--primary);
+}
+
+[data-theme="dark"] .user-profile-tooltip {
+  background: var(--surface);
+  border-color: var(--surface-border);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+}

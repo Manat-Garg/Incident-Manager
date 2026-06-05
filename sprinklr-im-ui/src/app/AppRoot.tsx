@@ -37,6 +37,7 @@ import { can } from "../rbac/evaluators";
 import { INCIDENT_CREATE } from "../rbac/permissions";
 import CreateCSOButton from "../features/quick-incident/components/CreateCSOButton";
 import QuickIncidentModal from "../features/quick-incident/components/QuickIncidentModal";
+import UserProfileBadge from "../components/ui/UserProfileBadge";
 
 function isNavActive(item: RouteConfig, pathname: string): boolean {
   if (pathname === item.path) return true;
@@ -116,6 +117,7 @@ export default function App() {
           {canCreateIncident && (
             <CreateCSOButton onClick={() => setIsQuickModalOpen(true)} />
           )}
+          <UserProfileBadge />
         </div>
       </header>
 

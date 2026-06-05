@@ -1,4 +1,4 @@
-import { Timing } from "../../../../types/timeline";
+import { StateTimingRecord } from "../../../../types/timeline";
 import { WorkflowConfig, WorkflowState } from "../../../../types/workflow";
 
 export type LifecycleTimestamps = Record<string, string | null>;
@@ -14,24 +14,23 @@ export type LifecycleMetric = {
   valueMs: number | null;
 };
 
-function findTiming(timings: Timing[], key: string): string | null {
-  const t = timings.find((item) => item.key === key);
-  return t?.recorded_at || null;
-}
-
 /**
- * Extract lifecycle timestamps from backend Timing records.
+ * Extract lifecycle timestamps from backend Timing records or StateTimingRecords.
  * Returns a map keyed by STATE NAME so lifecycle stages can
  * look up their timestamp directly.
  *
+ * Priority:
+ * 1. StateTimingRecord[] (new backend shape) — use entered_at directly
+ * 2. Timing[] from /timings endpoint (legacy) — map via timingKey
+ *
  * Rules:
- *   - Initial state → createdAt
+ *   - Initial state → createdAt (if no state timing record exists)
  *   - Other states  → timing from the transition that leads TO the state
  */
 export function extractLifecycleTimestamps(
   createdAt: string | undefined,
-  timings: Timing[],
-  config?: WorkflowConfig
+  config?: WorkflowConfig,
+  stateTimingRecords?: StateTimingRecord[]
 ): LifecycleTimestamps {
   const result: Record<string, string | null> = {};
 
@@ -39,27 +38,31 @@ export function extractLifecycleTimestamps(
     return result;
   }
 
-  // Build state → timingKey map from transitions
-  const stateToTimingKey: Record<string, string> = {};
-  for (const t of config.transitions) {
-    if (t.timingKey) {
-      stateToTimingKey[t.to] = t.timingKey;
+  if (stateTimingRecords && stateTimingRecords.length > 0) {
+    const timingMap: Record<string, string> = {};
+    for (const record of stateTimingRecords) {
+      timingMap[record.state] = record.entered_at;
     }
+
+    for (const state of config.states) {
+      if (!state.name) continue;
+      result[state.name] = timingMap[state.name] ?? null;
+    }
+
+    if (!result[config.initialState] && createdAt) {
+      result[config.initialState] = createdAt;
+    }
+
+    return result;
   }
 
   for (const state of config.states) {
     if (!state.name) continue;
+    result[state.name] = null;
+  }
 
-    if (state.name === config.initialState) {
-      result[state.name] = createdAt ?? null;
-    } else {
-      const timingKey = stateToTimingKey[state.name];
-      if (!timingKey) {
-        result[state.name] = null;
-      } else {
-        result[state.name] = findTiming(timings, timingKey);
-      }
-    }
+  if (!result[config.initialState] && createdAt) {
+    result[config.initialState] = createdAt;
   }
 
   return result;

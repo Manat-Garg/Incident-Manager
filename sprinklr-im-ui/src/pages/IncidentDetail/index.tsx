@@ -14,10 +14,10 @@ import BridgesPanel from "../../features/incident-detail/components/bridge/Bridg
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
-import ActionsSection from "../../features/incident-detail/components/sections/ActionsSection";
-import CloseCsoModal from "../../features/incident-detail/components/modals/CloseCsoModal";
+import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
+import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 
 /**
  * --------------------------------------------------------------------------
@@ -62,6 +62,7 @@ export default function IncidentDetail() {
     handleAddParticipant,
     handleCloseCsoConfirm,
     handleAddTimelineEntry,
+    handleCreateNote,
     handleApproveRCA,
     handleUpdateIncident,
     handleUpdateMetadata,
@@ -72,6 +73,8 @@ export default function IncidentDetail() {
     lifecycleTimestamps,
     derivedMetrics,
     metadata,
+    refreshAttachments,
+    attachmentsLoading,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const handleSaveBasicDetails = async (
@@ -130,17 +133,6 @@ export default function IncidentDetail() {
     }
   };
 
-  const handleSaveAttachments = async (attachments: import("../../types/attachment").Attachment[]) => {
-    try {
-      await handleUpdateIncident({ attachments });
-      addToast("Attachments updated successfully.", "success");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to update attachments.";
-      addToast(message, "error");
-      throw err;
-    }
-  };
-
   return (
     <div className="page-content incident-detail">
       {loading && !incident ? (
@@ -149,6 +141,14 @@ export default function IncidentDetail() {
           <div className="muted-text">Loading incident data...</div>
         </div>
       ) : null}
+
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Incidents", href: "/incidents" },
+          { label: loading ? "Loading..." : (incident?.displayId ?? incidentID ?? "Unknown") },
+        ]}
+      />
 
       <BasicDetailsSection
         incident={incident}
@@ -184,6 +184,11 @@ export default function IncidentDetail() {
             loading={loading}
             bridgeLoading={bridgeLoading}
           />
+          <NotesSection
+            notes={incident?.notes ?? []}
+            onCreateNote={handleCreateNote}
+            loading={loading}
+          />
           <JiraExtendedDetailsSection
             incident={incident}
             metadata={metadata}
@@ -210,22 +215,11 @@ export default function IncidentDetail() {
           <AttachmentsSection
             incidentId={activeIncidentId}
             attachments={incident?.attachments ?? []}
-            onAttachmentsChange={handleSaveAttachments}
-          />
-          <ActionsSection
-            onCloseCso={() => setShowCloseCsoModal(true)}
+            loading={attachmentsLoading}
+            onRefresh={refreshAttachments}
           />
         </div>
       </div>
-
-      {showCloseCsoModal ? (
-        <CloseCsoModal
-          activeIncidentId={activeIncidentId}
-          incident={incident}
-          onCancel={() => setShowCloseCsoModal(false)}
-          onConfirm={handleCloseCsoConfirm}
-        />
-      ) : null}
 
       {showStatusModal ? (
         <StatusTransitionModal

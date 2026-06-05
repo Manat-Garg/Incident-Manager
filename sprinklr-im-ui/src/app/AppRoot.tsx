@@ -121,14 +121,6 @@ export default function App() {
 
       <div className="app-body">
         <aside className="app-sidebar">
-          <button
-            className="pill alert-pill"
-            type="button"
-            onClick={() => navigate("/incidents")}
-          >
-            {/* TODO : wire to API */}
-            67 Active Incidents
-          </button>
           <nav className="nav-stack">
             {navItems.map((item) => {
               const Icon = item.icon;

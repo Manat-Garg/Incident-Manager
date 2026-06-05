@@ -13,6 +13,7 @@ import (
 
 	"github.com/sprinklr/sprinklr-im/db"
 	"github.com/sprinklr/sprinklr-im/plugins/governance"
+	pagerduty "github.com/sprinklr/sprinklr-im/plugins/pagerduty"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
 )
 
@@ -80,6 +81,12 @@ func main() {
 
 	if err := server.RegisterGovernanceRule(governance.NewCustomRule()); err != nil {
 		log.Fatalf("failed to register governance rule: %v", err)
+	}
+
+	if err := server.RegisterNotifierPlugin(
+		pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv()),
+	); err != nil {
+		log.Fatalf("failed to register PagerDuty plugin: %v", err)
 	}
 
 	// ✅ Run server (this internally calls Initialize())

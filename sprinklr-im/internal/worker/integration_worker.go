@@ -11,6 +11,7 @@ import (
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/im-core/plugins"
 
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -26,6 +27,10 @@ const (
 type IntegrationWorker struct {
 	db       *gorm.DB
 	registry plugins.PluginRegistry
+}
+
+type onCallResolver interface {
+	ResolveOnCall(ctx context.Context, incident *models.Incident) (*plugins.NotificationResult, error)
 }
 
 func NewIntegrationWorker(
@@ -261,6 +266,12 @@ func (w *IntegrationWorker) handleJob(
 	case "ticket.transition":
 		err = w.handleTicketTransition(jobCtx, job)
 
+	case "notification.trigger":
+		err = w.handleNotificationTrigger(jobCtx, job)
+
+	case "notification.resolve":
+		err = w.handleNotificationResolve(jobCtx, job)
+
 	default:
 		err = fmt.Errorf(
 			"unknown job type: %s",
@@ -457,4 +468,113 @@ func (w *IntegrationWorker) handleTicketUpdate(
 	}
 
 	return plugin.OnUpdated(ctx, &incident)
+}
+
+func (w *IntegrationWorker) handleNotificationTrigger(
+	ctx context.Context,
+	job *models.IntegrationJob,
+) error {
+	var incident models.Incident
+
+	if err := w.db.
+		First(&incident, "id = ?", job.IncidentID).
+		Error; err != nil {
+		return err
+	}
+
+	plugin, err := w.registry.GetNotifierPlugin()
+	if err != nil {
+		return err
+	}
+
+	if job.Provider != "" && job.Provider != plugin.Name() {
+		return fmt.Errorf("notification provider mismatch: job=%s registered=%s", job.Provider, plugin.Name())
+	}
+
+	result, err := plugin.NotifyOnCall(ctx, &incident)
+	if err != nil {
+		return err
+	}
+
+	return w.updateOnCallMetadata(&incident, map[string]any{
+		"status":      "sent",
+		"provider":    plugin.Name(),
+		"message":     result.Message,
+		"dedup_key":   result.DedupKey,
+		"notified_at": time.Now().UTC().Format(time.RFC3339),
+		"error":       "",
+	}, true)
+}
+
+func (w *IntegrationWorker) handleNotificationResolve(
+	ctx context.Context,
+	job *models.IntegrationJob,
+) error {
+	var incident models.Incident
+
+	if err := w.db.
+		First(&incident, "id = ?", job.IncidentID).
+		Error; err != nil {
+		return err
+	}
+
+	plugin, err := w.registry.GetNotifierPlugin()
+	if err != nil {
+		return err
+	}
+
+	if job.Provider != "" && job.Provider != plugin.Name() {
+		return fmt.Errorf("notification provider mismatch: job=%s registered=%s", job.Provider, plugin.Name())
+	}
+
+	resolver, ok := plugin.(onCallResolver)
+	if !ok {
+		return fmt.Errorf("notification provider %s does not support resolve", plugin.Name())
+	}
+
+	result, err := resolver.ResolveOnCall(ctx, &incident)
+	if err != nil {
+		return err
+	}
+
+	return w.updateOnCallMetadata(&incident, map[string]any{
+		"resolve_status":    "sent",
+		"resolve_message":   result.Message,
+		"resolve_dedup_key": result.DedupKey,
+		"resolved_at":       time.Now().UTC().Format(time.RFC3339),
+		"resolve_error":     "",
+	}, false)
+}
+
+func (w *IntegrationWorker) updateOnCallMetadata(
+	incident *models.Incident,
+	values map[string]any,
+	markNotified bool,
+) error {
+	metadata := incident.Metadata
+	if metadata == nil {
+		metadata = datatypes.JSONMap{}
+	}
+
+	oncall, _ := metadata["oncall_notify"].(map[string]any)
+	if oncall == nil {
+		oncall = map[string]any{}
+	}
+
+	for key, value := range values {
+		oncall[key] = value
+	}
+
+	metadata["oncall_notify"] = oncall
+
+	updates := map[string]any{
+		"metadata": metadata,
+	}
+
+	if markNotified {
+		notifiedAt := time.Now().UTC()
+		updates["on_call_notified_at"] = &notifiedAt
+	}
+
+	return w.db.Model(incident).Updates(updates).Error
 }

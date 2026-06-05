@@ -42,7 +42,9 @@ type Incident struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	Tickets []Ticket `gorm:"foreignKey:IncidentID" json:"tickets"`
+	Tickets         []Ticket         `gorm:"foreignKey:IncidentID" json:"tickets"`
+	Bridges         []Bridge         `gorm:"foreignKey:IncidentID" json:"bridges"`
+	IntegrationJobs []IntegrationJob `gorm:"foreignKey:IncidentID" json:"integration_jobs"`
 
 	// - NEW relationships
 	Attachments        []Attachment   `gorm:"foreignKey:IncidentID" json:"attachments"`

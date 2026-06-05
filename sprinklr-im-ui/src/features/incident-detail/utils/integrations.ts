@@ -3,13 +3,17 @@ import { JiraIntegration, RCAIntegration } from "../types/integrations";
 
 export function mapIncidentToJira(incident: Incident | null): JiraIntegration {
   if (!incident || !incident.jiraUrl) {
+    const jiraJobs = incident?.integrationJobs?.filter((job) => job.provider === "jira") ?? [];
+    const failedJob = jiraJobs.find((job) => job.status === "failed");
+    const pendingJob = jiraJobs.find((job) => job.status === "pending" || job.status === "running");
+
     return {
       ticketId: "",
       ticketUrl: "",
-      status: "—",
+      status: failedJob ? failedJob.last_error || "Sync failed" : pendingJob ? "Queued" : "—",
       assignee: "—",
       priority: "—",
-      syncStatus: "not_linked",
+      syncStatus: failedJob ? "failed" : pendingJob ? "pending" : "not_linked",
     };
   }
 

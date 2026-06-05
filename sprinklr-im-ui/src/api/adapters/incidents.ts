@@ -1,17 +1,19 @@
 import { CreateIncidentInput, CreateIncidentRequest } from "../../types/incident";
 
 export function toCreateIncidentRequest(input: CreateIncidentInput): CreateIncidentRequest {
-  const bridge =
+  const bridges =
     input.bridge && input.bridge.mode !== "none"
-      ? {
-          provider: input.bridge.provider || "teams",
-          mode: input.bridge.mode,
-          bridge_id:
-            input.bridge.mode === "existing"
-              ? input.bridge.bridge_id
-              : undefined,
-          name: input.bridge.name,
-        }
+      ? [
+          {
+            provider: input.bridge.provider || "teams",
+            mode: input.bridge.mode,
+            bridge_id:
+              input.bridge.mode === "existing"
+                ? input.bridge.bridge_id
+                : undefined,
+            name: input.bridge.name,
+          },
+        ]
       : undefined;
 
   return {
@@ -22,7 +24,7 @@ export function toCreateIncidentRequest(input: CreateIncidentInput): CreateIncid
     workflow: input.workflow ?? { name: "default" },
     customer: input.customer,
     assignment: input.assignment,
-    bridge,
+    bridges,
     important_urls: input.important_urls?.filter(Boolean),
     extended_details: input.extended_details,
     time_to_detect: input.time_to_detect,

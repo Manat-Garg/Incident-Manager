@@ -75,7 +75,7 @@ function buildIncidentPatch(
   if (patch.importantUrls !== undefined) {
     const currentUrls = current.importantUrls ?? [];
     if (JSON.stringify(currentUrls) !== JSON.stringify(patch.importantUrls)) {
-      payload.importantUrls = patch.importantUrls;
+      payload.important_urls = patch.importantUrls;
     }
   }
 
@@ -107,6 +107,7 @@ function mergeApiResponse(current: Incident | null, raw: unknown): Incident | nu
   if (Array.isArray(api.important_urls)) next.importantUrlRecords = api.important_urls as ImportantUrlRecord[];
   if (Array.isArray(api.state_timing_records)) next.stateTimingRecords = api.state_timing_records as StateTimingRecord[];
   if (Array.isArray(api.notes)) next.notes = api.notes as Note[];
+  if (Array.isArray(api.integration_jobs)) next.integrationJobs = api.integration_jobs as Incident["integrationJobs"];
 
   if (typeof api.jiraUrl === "string") next.jiraUrl = api.jiraUrl;
   if (Array.isArray(api.participants)) next.participants = api.participants as IncidentParticipantRef[];

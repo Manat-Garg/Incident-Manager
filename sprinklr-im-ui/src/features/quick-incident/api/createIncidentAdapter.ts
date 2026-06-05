@@ -11,5 +11,10 @@ export function toCreateIncidentInput(form: QuickIncidentFormData): CreateIncide
     assignment: {
       team_id: form.team.trim(),
     },
+    bridge: {
+      provider: "teams",
+      mode: "create",
+      name: `${form.title.trim()} Bridge`,
+    },
   };
 }

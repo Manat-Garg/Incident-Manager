@@ -15,7 +15,6 @@ import (
 	intworker "github.com/sprinklr/sprinklr-im/internal/worker"
 	pagerduty "github.com/sprinklr/sprinklr-im/plugins/pagerduty"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
-	sprinklrWorkers "github.com/sprinklr/sprinklr-im/workers"
 )
 
 func main() {
@@ -74,10 +73,7 @@ func main() {
 
 	log.Println("worker starting...")
 
-	// ✅ PagerDuty notifier runs independently
-	go sprinklrWorkers.NewOnCallNotifier(database, pdPlugin).Start(ctx)
-
-	// ✅ Start Jira integration worker directly (previous behavior)
+	// Start Jira, Teams, and PagerDuty integration jobs through one resilient worker.
 	integrationWorker := intworker.NewIntegrationWorker(database, server.Registry())
 	integrationWorker.Start(ctx)
 }

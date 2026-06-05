@@ -133,6 +133,18 @@ export default function IncidentDetail() {
     }
   };
 
+  const bridgeJob = incident?.integrationJobs
+    ?.filter((job) => job.type === "bridge.create")
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const bridgeSyncStatus =
+    bridges.length > 0
+      ? "synced"
+      : bridgeJob?.status === "failed"
+        ? "failed"
+        : bridgeJob?.status === "pending" || bridgeJob?.status === "running"
+          ? "pending"
+          : "not_linked";
+
   return (
     <div className="page-content incident-detail">
       {loading && !incident ? (
@@ -183,6 +195,8 @@ export default function IncidentDetail() {
             onJoinBridge={handleJoinBridge}
             loading={loading}
             bridgeLoading={bridgeLoading}
+            bridgeSyncStatus={bridgeSyncStatus}
+            bridgeSyncError={bridgeJob?.last_error}
           />
           <NotesSection
             notes={incident?.notes ?? []}

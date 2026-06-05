@@ -10,6 +10,8 @@ type BridgesPanelProps = {
   onJoinBridge?: (bridge: Bridge) => void;
   loading?: boolean;
   bridgeLoading?: boolean;
+  bridgeSyncStatus?: "pending" | "failed" | "synced" | "not_linked";
+  bridgeSyncError?: string;
 };
 
 export default function BridgesPanel({
@@ -18,6 +20,8 @@ export default function BridgesPanel({
   onJoinBridge,
   loading = false,
   bridgeLoading = false,
+  bridgeSyncStatus = "not_linked",
+  bridgeSyncError,
 }: BridgesPanelProps) {
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
@@ -51,6 +55,17 @@ export default function BridgesPanel({
       {loading && bridges.length === 0 ? (
         <div className="muted-text section-empty-state">
           Loading bridges...
+        </div>
+      ) : bridges.length === 0 && bridgeSyncStatus === "pending" ? (
+        <div className="integration-empty">
+          <span className="muted-text">Creating Teams bridge...</span>
+          <span className="badge orange">Pending</span>
+        </div>
+      ) : bridges.length === 0 && bridgeSyncStatus === "failed" ? (
+        <div className="integration-empty">
+          <span className="muted-text">Bridge creation failed.</span>
+          {bridgeSyncError ? <span className="muted-text">{bridgeSyncError}</span> : null}
+          <span className="badge red">Failed</span>
         </div>
       ) : bridges.length === 0 ? (
         <div className="integration-empty">

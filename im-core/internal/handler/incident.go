@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -757,6 +758,7 @@ func (h *IncidentHandler) isValidTransition(from, to string) bool {
 }
 
 func (h *IncidentHandler) validateRules(
+	ctx context.Context,
 	incident models.Incident,
 	from, to string,
 ) error {
@@ -784,7 +786,25 @@ func (h *IncidentHandler) validateRules(
 					}
 
 				case "plugin":
-					// optional extension
+					if rule.Name == "" {
+						return fmt.Errorf("governance rule name is required")
+					}
+
+					pluginRule, err := h.pluginRegistry.GetGovernanceRule(rule.Name)
+					if err != nil {
+						return err
+					}
+
+					passed, reason, err := pluginRule.Check(context.Background(), &incident)
+					if err != nil {
+						return err
+					}
+					if !passed {
+						if reason == "" {
+							reason = "governance rule failed"
+						}
+						return fmt.Errorf("%s", reason)
+					}
 				}
 			}
 		}
@@ -851,7 +871,7 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	}
 
 	// - Rule validation
-	if err := h.validateRules(incident, from, to); err != nil {
+	if err := h.validateRules(c.Request.Context(), incident, from, to); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

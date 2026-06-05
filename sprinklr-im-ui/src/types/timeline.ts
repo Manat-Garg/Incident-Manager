@@ -18,18 +18,26 @@ export interface TimelineResponse {
   entries: TimelineEntry[];
 }
 
-export interface SetTimingRequest {
-  key: string;
-  recorded_at: string;
-  note?: string;
+/** Normalized state timing record from backend */
+export interface StateTimingRecord {
+  id: string;
+  incident_id: string;
+  state: string;
+  entered_at: string;
+  exited_at?: string;
+  duration_seconds?: number;
+  created_at: string;
+  updated_at: string;
 }
 
-export interface Timing {
+/** Response shape for state timing records */
+export interface StateTimingsResponse {
+  state_timings: StateTimingRecord[];
+}
+
+/** Normalized timing entry for UI lifecycle calculations */
+export interface StateTiming {
   key: string;
   label: string;
   recorded_at: string;
-}
-
-export interface TimingsResponse {
-  timings: Timing[];
 }

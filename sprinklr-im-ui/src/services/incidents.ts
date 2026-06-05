@@ -43,8 +43,8 @@ export {
 } from "../api/endpoints/timeline";
 
 export {
-  recordTiming,
-  getTimings,
+  getStateTimings,
+  upsertStateTiming,
 } from "../api/endpoints/timings";
 
 export {

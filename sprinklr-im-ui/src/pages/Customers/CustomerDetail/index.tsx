@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from "react-router-dom";
 import CustomerMetrics from "../../../features/customers/components/CustomerMetrics";
+import Breadcrumbs from "../../../components/navigation/Breadcrumbs";
 
 const incidents = [
   {
@@ -38,11 +39,17 @@ export default function CustomerDetail() {
 
   return (
     <div className="page-content customer-detail">
+      <Breadcrumbs
+        items={[
+          { label: "Home", href: "/" },
+          { label: "Customers", href: "/customers" },
+          { label: name },
+        ]}
+      />
       <div className="customer-detail-header">
         <button className="ghost-icon" type="button" onClick={() => navigate("/customers")}>
           x
         </button>
-        <div className="breadcrumb">Customers · {name}</div>
       </div>
 
       <div className="customer-title">

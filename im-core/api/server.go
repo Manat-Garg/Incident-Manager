@@ -13,6 +13,7 @@ import (
 	"github.com/sprinklr/im-core/internal/logger"
 	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/plugins"
+	"github.com/sprinklr/im-core/storage"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -23,8 +24,8 @@ type Server struct {
 	db              *gorm.DB
 	workflowCfgPath string
 
-	// ✅ your auth injection
-	authMiddleware gin.HandlerFunc
+	authMiddleware  gin.HandlerFunc
+	storageProvider storage.StorageProvider
 }
 
 // ✅ avoid duplicated Claims definitions
@@ -41,6 +42,19 @@ func NewServer(db *gorm.DB, wfCfgPath string) *Server {
 		registry:        registry,
 		workflowCfgPath: wfCfgPath,
 	}
+}
+
+/* ---------- Storage --------------- */
+func (server *Server) NewStorage() error {
+	storageCfg := storage.LoadConfigFromEnv()
+	if storageCfg.BucketName != "" {
+		storageProvider, err := storage.NewStorageProvider(storageCfg)
+		if err != nil {
+			return fmt.Errorf("failed to initialize storage provider: %w", err)
+		}
+		server.SetStorageProvider(storageProvider)
+	}
+	return nil
 }
 
 /* ---------- Plugin Registration ---------- */
@@ -82,6 +96,10 @@ func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {
 
 func (s *Server) SetGroupPermissions(gp map[string][]string) {
 	authz.SetGroupPermissions(gp)
+}
+
+func (s *Server) SetStorageProvider(provider storage.StorageProvider) {
+	s.storageProvider = provider
 }
 
 /* ---------- INIT ---------- */
@@ -130,7 +148,7 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 	if err := s.Initialize(); err != nil {
 		return nil, err
 	}
-	return handler.SetupRouter(s.db, s.registry, s.authMiddleware), nil
+	return handler.SetupRouter(s.db, s.registry, s.authMiddleware, s.storageProvider), nil
 }
 
 func (s *Server) Run() error {
@@ -141,7 +159,8 @@ func (s *Server) Run() error {
 	router := handler.SetupRouter(
 		s.db,
 		s.registry,
-		s.authMiddleware, // ✅ important
+		s.authMiddleware,
+		s.storageProvider,
 	)
 
 	port := os.Getenv("PORT")

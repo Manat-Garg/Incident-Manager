@@ -2,13 +2,13 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { getIncidentById } from "../../../api/endpoints/incidents";
 import { addParticipants, listParticipants } from "../../../api/endpoints/participants";
 import { addTimelineEntry, getTimeline } from "../../../api/endpoints/timeline";
-import { getTimings } from "../../../api/endpoints/timings";
+import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timings";
 import { updateOrApproveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
+import { createNote } from "../../../api/endpoints/notes";
 import {
   updateIncident,
   updateIncidentStatus,
-  updateIncidentLifecycle,
 } from "../../../api/incidents";
 import { createBridge } from "../../../api/endpoints/bridges";
 import {
@@ -16,15 +16,18 @@ import {
   IncidentDetailApi,
   IncidentSeverity,
   IncidentParticipantRef,
+  ImportantUrlRecord,
 } from "../../../types/incident";
+import type { StateTimingRecord } from "../../../types/timeline";
 import { Bridge, BridgeInput } from "../../../types/bridge";
 import { Participant } from "../../../types/participant";
-import { TimelineEntry, Timing } from "../../../types/timeline";
+import { TimelineEntry } from "../../../types/timeline";
+import type { Note } from "../../../types/note";
 import { mapIncidentDetailApiToIncident } from "../../incidents/mappers/apiToView";
+import { normalizeImportantUrls } from "../../../utils/normalize";
 import {
   extractLifecycleTimestamps,
   computeLifecycleMetrics,
-  getTimingKeyForState,
 } from "../utils/lifecycle";
 import { WorkflowConfig } from "../../../types/workflow";
 
@@ -76,12 +79,6 @@ function buildIncidentPatch(
     }
   }
 
-  if (patch.attachments !== undefined) {
-    if (JSON.stringify(current.attachments) !== JSON.stringify(patch.attachments)) {
-      payload.attachments = patch.attachments;
-    }
-  }
-
   return Object.keys(payload).length > 0 ? payload : null;
 }
 
@@ -101,8 +98,16 @@ function mergeApiResponse(current: Incident | null, raw: unknown): Incident | nu
   if (typeof api.created_at === "string") next.created_at = api.created_at;
   if (typeof api.updated_at === "string") next.updated_at = api.updated_at;
   if (typeof api.bridgeUrl === "string") next.bridgeUrl = api.bridgeUrl;
-  if (Array.isArray(api.importantUrls)) next.importantUrls = api.importantUrls as string[];
-  // Attachments are loaded separately via listAttachments(); do not merge here.
+
+  const records = api.important_urls as ImportantUrlRecord[] | undefined;
+  const metaUrls = (api.metadata as Record<string, unknown> | undefined)?.important_urls as string[] | undefined;
+  if (records || metaUrls || Array.isArray(api.importantUrls)) {
+    next.importantUrls = normalizeImportantUrls(records, undefined, metaUrls ?? (api.importantUrls as string[] | undefined));
+  }
+  if (Array.isArray(api.important_urls)) next.importantUrlRecords = api.important_urls as ImportantUrlRecord[];
+  if (Array.isArray(api.state_timing_records)) next.stateTimingRecords = api.state_timing_records as StateTimingRecord[];
+  if (Array.isArray(api.notes)) next.notes = api.notes as Note[];
+
   if (typeof api.jiraUrl === "string") next.jiraUrl = api.jiraUrl;
   if (Array.isArray(api.participants)) next.participants = api.participants as IncidentParticipantRef[];
   if (typeof api.display_id === "string") next.displayId = api.display_id;
@@ -174,7 +179,6 @@ export function useIncidentDetail(
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [bridges, setBridges] = useState<Bridge[]>([]);
   const [timelineEntries, setTimelineEntries] = useState<TimelineEntry[]>([]);
-  const [timings, setTimings] = useState<Timing[]>([]);
   const [loading, setLoading] = useState(true);
   const [bridgeLoading, setBridgeLoading] = useState(false);
   const [participantName, setParticipantName] = useState("");
@@ -183,92 +187,106 @@ export function useIncidentDetail(
   const [isRcaApproved, setIsRcaApproved] = useState<boolean | null>(null);
   const [showCloseCsoModal, setShowCloseCsoModal] = useState(false);
   const [metadata, setMetadata] = useState<OperationalMetadata>(initialMetadata);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(true);
 
   const activeIncidentId = incident?.id ?? incidentId ?? "";
 
-  // --------------------------------------------------------------------------
-  // Derived lifecycle state — single source of truth
-  // --------------------------------------------------------------------------
-  // lifecycleTimestamps is DERIVED from:
-  //   1. incident.created_at  (initial state timestamp)
-  //   2. timings[]            (backend timing records)
-  //   3. workflowConfig       (state → timingKey mappings)
-  //
-  // derivedMetrics is DERIVED from:
-  //   1. lifecycleTimestamps
-  //   2. workflowConfig       (timingLabels for display)
-  //
-  // Neither is stored in useState. They recompute automatically whenever
-  // timings or workflowConfig change. This eliminates stale state bugs.
-  // --------------------------------------------------------------------------
-
   const lifecycleTimestamps = useMemo(() => {
     if (!incident) return null;
-    return extractLifecycleTimestamps(incident.created_at, timings, workflowConfig);
-  }, [incident, timings, workflowConfig]);
+    return extractLifecycleTimestamps(incident.created_at, workflowConfig, incident.stateTimingRecords);
+  }, [incident, workflowConfig]);
 
   const derivedMetrics = useMemo(() => {
     if (!lifecycleTimestamps) return null;
     return computeLifecycleMetrics(lifecycleTimestamps, workflowConfig);
   }, [lifecycleTimestamps, workflowConfig]);
 
-  useEffect(() => {
-    async function fetchIncidentData() {
-      setLoading(true);
-      setIncident(null);
-      setParticipants([]);
-      setBridges([]);
-      setTimelineEntries([]);
-      setTimings([]);
-      setMetadata(initialMetadata);
-      setIsRcaApproved(null);
+  const fetchIncident = useCallback(async () => {
+    setLoading(true);
+    setIncident(null);
+    setParticipants([]);
+    setBridges([]);
+    setTimelineEntries([]);
+    setMetadata(initialMetadata);
+    setIsRcaApproved(null);
+    setAttachmentsLoading(true);
 
-      try {
-        if (!incidentId) {
-          setLoading(false);
-          return;
-        }
-
-        const incidentData = await getIncidentById(incidentId);
-        const api = incidentData as IncidentDetailApi;
-        const mapped = mapIncidentDetailApiToIncident(api);
-        setIncident(mapped);
-        setMetadata(extractMetadata(api));
-        setBridges(extractBridges(api));
-
-        const [nextParticipants, nextTimeline, nextTimings, nextAttachments] = await Promise.all([
-          listParticipants(mapped.id),
-          getTimeline(mapped.id),
-          getTimings(mapped.id),
-          listAttachments(mapped.id),
-        ]);
-
-        setParticipants(nextParticipants);
-        setTimelineEntries(nextTimeline);
-        setTimings(nextTimings);
-        setIncident((prev) => prev ? { ...prev, attachments: nextAttachments } : prev);
-      } catch (err) {
-        console.error("Failed to load incident detail:", err);
-      } finally {
+    try {
+      if (!incidentId) {
         setLoading(false);
+        return;
       }
-    }
 
-    fetchIncidentData();
+      const incidentData = await getIncidentById(incidentId);
+      const api = incidentData as IncidentDetailApi;
+      const mapped = mapIncidentDetailApiToIncident(api);
+      setIncident(mapped);
+      setMetadata(extractMetadata(api));
+      setBridges(extractBridges(api));
+
+      await Promise.allSettled([
+        (async () => {
+          try {
+            const nextParticipants = await listParticipants(mapped.id);
+            setParticipants(nextParticipants);
+          } catch (err) {
+            console.error("Failed to load participants:", err);
+          }
+        })(),
+        (async () => {
+          try {
+            const nextTimeline = await getTimeline(mapped.id);
+            setTimelineEntries(nextTimeline);
+          } catch (err) {
+            console.error("Failed to load timeline:", err);
+          }
+        })(),
+        (async () => {
+          try {
+            const nextAttachments = await listAttachments(mapped.id);
+            setIncident((prev) => prev ? { ...prev, attachments: nextAttachments } : prev);
+          } catch (err) {
+            console.error("Failed to load attachments:", err);
+          } finally {
+            setAttachmentsLoading(false);
+          }
+        })(),
+      ]);
+    } catch (err) {
+      console.error("Failed to load incident detail:", err);
+    } finally {
+      setLoading(false);
+    }
   }, [incidentId]);
+
+  useEffect(() => {
+    fetchIncident();
+  }, [fetchIncident]);
+
+  const refreshIncident = useCallback(async () => {
+    await fetchIncident();
+  }, [fetchIncident]);
+
+  const refreshAttachments = useCallback(async () => {
+    if (!incident) return;
+    setAttachmentsLoading(true);
+    try {
+      const nextAttachments = await listAttachments(incident.id);
+      setIncident((prev) => prev ? { ...prev, attachments: nextAttachments } : prev);
+    } catch (err) {
+      console.error("Failed to refresh attachments:", err);
+    } finally {
+      setAttachmentsLoading(false);
+    }
+  }, [incident]);
 
   async function handleRecordTiming(key: string) {
     if (!incident) return;
-    const result = await updateIncidentLifecycle(incident.id, {
-      key,
-      recordedAt: new Date().toISOString(),
+    await upsertStateTiming(incident.id, {
+      state: key,
+      entered_at: new Date().toISOString(),
     });
-    if (result.success) {
-      // Refetch timings — lifecycleTimestamps and derivedMetrics will
-      // recompute automatically via useMemo.
-      const nextTimings = await getTimings(incident.id);
-      setTimings(nextTimings);
-    }
+    await refreshIncident();
   }
 
   async function handleAddParticipant() {
@@ -282,8 +300,7 @@ export function useIncidentDetail(
       await addParticipants(incident.id, {
         participants: [{ participant_id: id || `user_${Date.now()}`, name: participantName.trim() }],
       });
-      const nextParticipants = await listParticipants(incident.id);
-      setParticipants(nextParticipants);
+      await refreshIncident();
       setParticipantName("");
     } catch (error) {
       console.error("Error adding participant:", error);
@@ -309,11 +326,11 @@ export function useIncidentDetail(
         return;
       }
       await updateIncidentStatus(incident.id, { state: lastState.name });
+      await refreshIncident();
     } catch (error) {
       console.error("Error closing incident:", error);
     }
   }
-
 
   async function handleAddTimelineEntry() {
     if (!incident || !timelineDescription.trim()) return;
@@ -324,8 +341,7 @@ export function useIncidentDetail(
         timestamp: new Date().toISOString(),
         metadata: { title: timelineTitle.trim() || undefined },
       });
-      const nextTimeline = await getTimeline(incident.id);
-      setTimelineEntries(nextTimeline);
+      await refreshIncident();
       setTimelineTitle("");
       setTimelineDescription("");
     } catch (error) {
@@ -334,17 +350,28 @@ export function useIncidentDetail(
     }
   }
 
+  async function handleCreateNote(text: string) {
+    if (!incident || !text.trim()) return;
+    try {
+      await createNote(incident.id, { text: text.trim() });
+      await refreshIncident();
+    } catch (error) {
+      console.error("Error creating note:", error);
+      onError?.("Failed to create note.");
+    }
+  }
+
   async function handleApproveRCA() {
     if (!incident) return;
     try {
       const updatedRca = await updateOrApproveRCA(incident.id, { approved: true });
       setIsRcaApproved(Boolean(updatedRca.approved_at));
+      await refreshIncident();
     } catch (error) {
       console.error("Error approving RCA for incident:", error);
       onError?.("Failed to approve RCA.");
     }
   }
-
 
   async function handleUpdateIncident(patch: Partial<Incident>) {
     if (!incident) throw new Error("No active incident");
@@ -376,32 +403,6 @@ export function useIncidentDetail(
     setMetadata(extractMetadata(api));
   }
 
-  const refreshIncident = useCallback(async () => {
-    if (!incidentId) return;
-    try {
-      const incidentData = await getIncidentById(incidentId);
-      const api = incidentData as IncidentDetailApi;
-      const mapped = mapIncidentDetailApiToIncident(api);
-      const nextAttachments = await listAttachments(mapped.id);
-      setIncident({ ...mapped, attachments: nextAttachments });
-      setMetadata(extractMetadata(api));
-      setBridges(extractBridges(api));
-
-      const [nextParticipants, nextTimeline, nextTimings] = await Promise.all([
-        listParticipants(mapped.id),
-        getTimeline(mapped.id),
-        getTimings(mapped.id),
-      ]);
-
-      setParticipants(nextParticipants);
-      setTimelineEntries(nextTimeline);
-      setTimings(nextTimings);
-    } catch (error) {
-      console.error("Error refreshing incident:", error);
-      onError?.("Failed to refresh incident data.");
-    }
-  }, [incidentId]);
-
   async function handleStatusTransition(newState: string, note?: string) {
     if (!incident || incident.state === newState) return;
 
@@ -422,7 +423,6 @@ export function useIncidentDetail(
       setBridgeLoading(true);
       try {
         await createBridge(incident.id, input);
-        // Refresh incident to reconcile bridges from source of truth.
         await refreshIncident();
       } catch (err) {
         console.error("Failed to create bridge:", err);
@@ -442,19 +442,14 @@ export function useIncidentDetail(
     async (stateName: string, timestamp: string | null) => {
       if (!incident || !timestamp) return;
 
-      const timingKey = getTimingKeyForState(stateName, workflowConfig);
+      const rfc3339 = timestamp.endsWith("Z") ? timestamp : timestamp + "Z";
 
-      const result = await updateIncidentLifecycle(incident.id, {
-        key: timingKey,
-        recordedAt: timestamp,
+      await upsertStateTiming(incident.id, {
+        state: stateName,
+        entered_at: rfc3339,
       });
 
-      if (result.success) {
-        // Refetch timings — do NOT mutate lifecycleTimestamps locally.
-        // The useMemo derivation will recompute automatically.
-        const nextTimings = await getTimings(incident.id);
-        setTimings(nextTimings);
-      }
+      await refreshIncident();
     },
     [incident, workflowConfig]
   );
@@ -464,7 +459,6 @@ export function useIncidentDetail(
     participants,
     bridges,
     timelineEntries,
-    timings,
     loading,
     bridgeLoading,
     participantName,
@@ -481,6 +475,7 @@ export function useIncidentDetail(
     handleAddParticipant,
     handleCloseCsoConfirm,
     handleAddTimelineEntry,
+    handleCreateNote,
     handleApproveRCA,
     handleUpdateIncident,
     handleUpdateMetadata,
@@ -491,6 +486,8 @@ export function useIncidentDetail(
     lifecycleTimestamps,
     derivedMetrics,
     metadata,
+    refreshAttachments,
+    attachmentsLoading,
   };
 }
 

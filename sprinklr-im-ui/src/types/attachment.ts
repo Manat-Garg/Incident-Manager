@@ -6,4 +6,8 @@ export interface Attachment {
   uploaded_at: string;
   uploaded_by?: string;
   url?: string;
+  /** Optional fields from backend response */
+  name?: string;
+  path?: string;
+  incident_id?: string;
 }

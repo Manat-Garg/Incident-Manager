@@ -1,280 +1,285 @@
-import { useEffect, useCallback, useRef, useState, useMemo } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useCan } from "../../../../rbac/hooks";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { Attachment } from "../../../../types/attachment";
 import { uploadAttachment, deleteAttachment, downloadAttachment } from "../../../../api/endpoints/attachments";
-import EditableSectionShell from "../../../../components/shared/EditableSectionShell";
-
-export type UploadState = "idle" | "uploading" | "uploaded" | "failed";
-
-export type AttachmentRow = Attachment & {
-  uploadState?: UploadState;
-  uploadError?: string;
-};
 
 type AttachmentsSectionProps = {
   incidentId: string;
   attachments: Attachment[];
-  onAttachmentsChange: (attachments: Attachment[]) => void;
+  loading: boolean;
+  onRefresh: () => void;
 };
 
-function getFileIcon(filename: string): string {
+type ActionState = {
+  type: "download" | "delete";
+  attachmentId: string;
+};
+
+function getFileTypeLabel(filename: string): string {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  if (["pdf"].includes(ext)) return "📄";
-  if (["png", "jpg", "jpeg", "gif", "svg", "webp"].includes(ext)) return "🖼️";
-  if (["csv"].includes(ext)) return "📊";
-  if (["json", "xml", "yaml", "yml"].includes(ext)) return "📋";
-  if (["txt", "log", "md"].includes(ext)) return "📝";
-  return "📎";
+  const typeMap: Record<string, string> = {
+    pdf: "PDF",
+    png: "IMG",
+    jpg: "IMG",
+    jpeg: "IMG",
+    gif: "IMG",
+    svg: "IMG",
+    webp: "IMG",
+    csv: "CSV",
+    json: "JSON",
+    xml: "XML",
+    yaml: "YML",
+    yml: "YML",
+    txt: "TXT",
+    log: "LOG",
+    md: "MD",
+    zip: "ZIP",
+    tar: "TAR",
+    gz: "GZ",
+    doc: "DOC",
+    docx: "DOC",
+    xls: "XLS",
+    xlsx: "XLS",
+    ppt: "PPT",
+    pptx: "PPT",
+  };
+  return typeMap[ext] ?? "FILE";
+}
+
+function formatFileSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(1024));
+  const value = bytes / Math.pow(1024, i);
+  return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+function formatDate(dateStr: string): string {
+  if (!dateStr) return "";
+  try {
+    return new Date(dateStr).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  } catch {
+    return "";
+  }
+}
+
+function buildTooltip(attachment: Attachment): string {
+  const parts = [attachment.file_name];
+  if (attachment.size > 0) {
+    parts.push(formatFileSize(attachment.size));
+  }
+  if (attachment.uploaded_at) {
+    parts.push(formatDate(attachment.uploaded_at));
+  }
+  return parts.join("  ·  ");
 }
 
 export default function AttachmentsSection({
   incidentId,
   attachments,
-  onAttachmentsChange,
+  loading,
+  onRefresh,
 }: AttachmentsSectionProps) {
   const canEdit = useCan(INCIDENT_UPDATE);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isEditing, setIsEditing] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [items, setItems] = useState<AttachmentRow[]>(attachments);
-  const [fileError, setFileError] = useState<string | null>(null);
+  const [uploadingFiles, setUploadingFiles] = useState<Set<string>>(new Set());
+  const [actionState, setActionState] = useState<ActionState | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!isEditing) {
-      setItems(attachments);
-    }
-  }, [attachments, isEditing]);
+  const isActionInProgress = useCallback(
+    (attachmentId: string, type: "download" | "delete") => {
+      return actionState?.attachmentId === attachmentId && actionState?.type === type;
+    },
+    [actionState]
+  );
 
-  const hasChanges = useMemo(() => {
-    if (items.length !== attachments.length) return true;
-    return items.some((item, i) => item.id !== attachments[i]?.id);
-  }, [items, attachments]);
-
-  const enterEditMode = useCallback(() => {
-    setItems(attachments);
-    setIsEditing(true);
-    setFileError(null);
-  }, [attachments]);
-
-  const handleDownload = useCallback(async (attachment: Attachment) => {
-    try {
-      const blob = await downloadAttachment(attachment.id);
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = attachment.file_name;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-    } catch {
-      // Error handled by caller
-    }
-  }, []);
+  const handleDownload = useCallback(
+    async (attachment: Attachment) => {
+      setActionState({ type: "download", attachmentId: attachment.id });
+      try {
+        const blob = await downloadAttachment(attachment.id);
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = attachment.file_name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+      } catch {
+        setError("Failed to download file. Please try again.");
+      } finally {
+        setActionState(null);
+      }
+    },
+    []
+  );
 
   const handleUpload = useCallback(
     async (file: File) => {
-      const tempId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const pendingItem: AttachmentRow = {
-        id: tempId,
-        file_name: file.name,
-        size: file.size,
-        content_type: file.type || "application/octet-stream",
-        uploaded_at: new Date().toISOString(),
-        uploadState: "uploading",
-      };
-      setItems((prev) => [...prev, pendingItem]);
-
+      setUploadingFiles((prev) => new Set(prev).add(file.name));
       try {
-        const uploaded = await uploadAttachment(incidentId, file);
-        setItems((prev) =>
-          prev.map((item) =>
-            item.id === tempId
-              ? { ...uploaded, uploadState: "uploaded" as UploadState }
-              : item
-          )
-        );
+        await uploadAttachment(incidentId, file);
+        await onRefresh();
       } catch (err) {
         const message = err instanceof Error ? err.message : "Upload failed";
-        setItems((prev) =>
-          prev.map((item) =>
-            item.id === tempId
-              ? { ...item, uploadState: "failed" as UploadState, uploadError: message }
-              : item
-          )
-        );
-        setFileError(message);
+        setError(`Failed to upload "${file.name}": ${message}`);
+      } finally {
+        setUploadingFiles((prev) => {
+          const next = new Set(prev);
+          next.delete(file.name);
+          return next;
+        });
       }
     },
-    [incidentId]
+    [incidentId, onRefresh]
   );
 
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
-      setFileError(null);
+      setError(null);
       const files = e.target.files;
       if (!files || files.length === 0) return;
-      Array.from(files).forEach((file) => handleUpload(file));
+      Array.from(files).forEach((file) => {
+        if (!uploadingFiles.has(file.name)) {
+          handleUpload(file);
+        }
+      });
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
     },
-    [handleUpload]
+    [handleUpload, uploadingFiles]
   );
 
   const handleRemove = useCallback(
-    async (index: number) => {
-      const item = items[index];
-      if (!item) return;
-
-      if (item.uploadState === "uploading") {
-        // Cannot remove while uploading; just hide from UI for now
-        setItems((prev) => prev.filter((_, i) => i !== index));
-        return;
-      }
-
-      if (item.uploadState === "failed" || item.id.startsWith("pending-")) {
-        setItems((prev) => prev.filter((_, i) => i !== index));
-        return;
-      }
-
+    async (attachment: Attachment) => {
+      setActionState({ type: "delete", attachmentId: attachment.id });
       try {
-        await deleteAttachment(item.id);
-        setItems((prev) => prev.filter((_, i) => i !== index));
+        await deleteAttachment(attachment.id);
+        await onRefresh();
       } catch (err) {
         const message = err instanceof Error ? err.message : "Delete failed";
-        setFileError(message);
+        setError(`Failed to delete "${attachment.file_name}": ${message}`);
+      } finally {
+        setActionState(null);
       }
     },
-    [items]
+    [onRefresh]
   );
 
-  const handleSave = useCallback(async () => {
-    const uploadingCount = items.filter((i) => i.uploadState === "uploading").length;
-    if (uploadingCount > 0) {
-      setFileError(`Wait for ${uploadingCount} upload(s) to complete before saving.`);
-      return;
-    }
+  const hasUploading = uploadingFiles.size > 0;
 
-    const failedCount = items.filter((i) => i.uploadState === "failed").length;
-    if (failedCount > 0) {
-      setFileError(`Remove ${failedCount} failed upload(s) before saving.`);
-      return;
-    }
-
-    setIsSaving(true);
-    try {
-      const cleanAttachments = items
-        .filter((i) => !i.id.startsWith("pending-"))
-        .map(({ uploadState, uploadError, ...rest }) => rest);
-      await onAttachmentsChange(cleanAttachments);
-      setIsEditing(false);
-      setFileError(null);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Save failed";
-      setFileError(message);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [items, onAttachmentsChange]);
-
-  const handleCancel = useCallback(() => {
-    // Remove any pending/failed uploads that were created during this edit session
-    const uploadedOnly = items.filter(
-      (i) => !i.id.startsWith("pending-")
+  if (loading) {
+    return (
+      <div className="surface-card editable-section">
+        <div className="table-header">
+          <div className="table-header-title-group">
+            <h3 className="editable-section-title">Attachments</h3>
+          </div>
+        </div>
+        <div className="muted-text section-empty-state-compact">Loading attachments...</div>
+      </div>
     );
-    // If we removed items that were already on the server, we don't auto-delete them
-    // The user must explicitly remove them.
-    setItems(uploadedOnly.length === attachments.length ? attachments : uploadedOnly);
-    setIsEditing(false);
-    setFileError(null);
-  }, [items, attachments]);
+  }
 
   return (
-    <EditableSectionShell
-      title="Files"
-      count={attachments.length}
-      isEditing={isEditing}
-      isSaving={isSaving}
-      hasChanges={hasChanges}
-      onEdit={canEdit ? enterEditMode : undefined}
-      onSave={handleSave}
-      onCancel={handleCancel}
-    >
-      {attachments.length === 0 && !isEditing ? (
+    <div className="surface-card editable-section">
+      <div className="table-header">
+        <div className="table-header-title-group">
+          <h3 className="editable-section-title">Attachments</h3>
+          {attachments.length > 0 && (
+            <span className="badge blue">{attachments.length}</span>
+          )}
+        </div>
+        {canEdit && (
+          <button
+            className="topbar-button"
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={hasUploading}
+          >
+            Upload
+          </button>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="editable-file-input"
+          onChange={handleFileSelect}
+          disabled={hasUploading}
+          style={{ display: "none" }}
+        />
+      </div>
+
+      {error && (
+        <div className="editable-error" style={{ margin: "8px 0 0" }}>
+          {error}
+          <button
+            className="topbar-button ghost"
+            type="button"
+            onClick={() => setError(null)}
+            style={{ marginLeft: 8, padding: "2px 8px", fontSize: 11 }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {attachments.length === 0 && !hasUploading ? (
         <div className="muted-text section-empty-state-compact">
-          No files attached.
+          No attachments yet. Upload a file to get started.
         </div>
       ) : (
         <ul className="attachments-list">
-          {(isEditing ? items : attachments).map((item, index) => {
-            const icon = getFileIcon(item.file_name);
-            const row = isEditing ? items[index] : null;
-            const isUploading = row?.uploadState === "uploading";
-            const isFailed = row?.uploadState === "failed";
+          {attachments.map((attachment) => {
+            const downloading = isActionInProgress(attachment.id, "download");
+            const deleting = isActionInProgress(attachment.id, "delete");
             return (
-              <li key={item.id} className="attachment-item">
-                <span className="attachment-icon">{icon}</span>
-                <span className="attachment-name" title={item.file_name}>
-                  {item.file_name}
-                  {isUploading && (
-                    <span className="attachment-pending"> (uploading…)</span>
-                  )}
-                  {isFailed && (
-                    <span className="attachment-pending" style={{ color: "var(--danger)" }}>
-                      {" "}(failed{row?.uploadError ? `: ${row.uploadError}` : ""})
-                    </span>
-                  )}
+              <li key={attachment.id} className="attachment-item">
+                <span className="attachment-type-badge">{getFileTypeLabel(attachment.file_name)}</span>
+                <span className="attachment-name" data-tooltip={buildTooltip(attachment)}>
+                  {attachment.file_name}
                 </span>
-                {isEditing ? (
+                <button
+                  className="attachment-action-btn"
+                  type="button"
+                  onClick={() => handleDownload(attachment)}
+                  disabled={downloading || deleting}
+                  title="Download"
+                >
+                  {downloading ? "..." : "Download"}
+                </button>
+                {canEdit && (
                   <button
-                    className="attachment-download"
+                    className="attachment-action-btn attachment-action-btn-danger"
                     type="button"
-                    onClick={() => handleRemove(index)}
-                    disabled={isSaving || isUploading}
+                    onClick={() => handleRemove(attachment)}
+                    disabled={downloading || deleting}
+                    title="Delete"
                   >
-                    {isUploading ? "…" : "Remove"}
-                  </button>
-                ) : (
-                  <button
-                    className="attachment-download"
-                    type="button"
-                    onClick={() => handleDownload(item)}
-                  >
-                    Download
+                    {deleting ? "..." : "Delete"}
                   </button>
                 )}
               </li>
             );
           })}
+          {Array.from(uploadingFiles).map((fileName) => (
+            <li key={`uploading-${fileName}`} className="attachment-item attachment-item-uploading">
+              <span className="attachment-type-badge">FILE</span>
+              <span className="attachment-name" data-tooltip={fileName}>
+                {fileName}
+              </span>
+              <span className="attachment-meta">Uploading...</span>
+            </li>
+          ))}
         </ul>
       )}
-
-      {isEditing && (
-        <div className="editable-add-form">
-          <div className="editable-add-actions">
-            <button
-              className="topbar-button"
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isSaving}
-            >
-              📎 Upload File
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="editable-file-input"
-              onChange={handleFileSelect}
-              disabled={isSaving}
-            />
-          </div>
-
-          {fileError ? <div className="editable-error">{fileError}</div> : null}
-        </div>
-      )}
-    </EditableSectionShell>
+    </div>
   );
 }

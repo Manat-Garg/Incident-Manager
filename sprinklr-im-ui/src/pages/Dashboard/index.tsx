@@ -4,6 +4,7 @@ import DashboardHealthMetrics from "../../features/incidents/components/Dashboar
 import DashboardFilters from "../../features/incidents/components/DashboardFilters";
 import IncidentOverviewCards from "../../features/incidents/components/IncidentOverviewCards";
 import DashboardActivity from "../../features/incidents/components/DashboardActivity";
+import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export default function Dashboard() {
 
   return (
     <div className="page-content dashboard command-center">
+      <Breadcrumbs items={[{ label: "Home" }]} />
       <header className="dashboard-header">
         <div>
           <h1>Dashboard</h1>

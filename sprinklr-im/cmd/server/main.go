@@ -18,7 +18,7 @@ import (
 
 func main() {
 
-	// ✅ Load env (better version with priority)
+	// Load env (better version with priority)
 	// Load local environment files: prefer .env.local (optional), then load .env.
 	// Do not fail when .env.local is missing (common for developers).
 	_ = godotenv.Load(".env.local")
@@ -26,27 +26,27 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// ✅ DB connection (use teammate naming)
+	// DB connection (use teammate naming)
 	dbConn := db.ConnectDB()
 
 	// Load RBAC/group permissions from env (after .env has been loaded).
 	appAuthz.LoadFromEnv()
 
-	// ✅ Workflow config
+	// Workflow config
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
-	// ✅ IMPORTANT: Initialize OIDC once (your fix)
+	// IMPORTANT: Initialize OIDC once (your fix)
 	if err := appAuth.InitOIDCProvider(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 
-	// ✅ Create server
+	// Create server
 	server := core.NewServer(dbConn, wfCfgPath)
 
-	// ✅ Inject AUTH middleware (your key feature)
+	// Inject AUTH middleware (your key feature)
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {
 		claims, err := appAuth.ParseEntraClaims(token)
 		if err != nil {
@@ -59,10 +59,15 @@ func main() {
 		}, nil
 	}))
 
-	// ✅ Inject RBAC (your feature)
+	// Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
 
-	// ✅ Register plugins
+	// Initialize storage provider
+	if err := server.NewStorage(); err != nil {
+		log.Fatal(err)
+	}
+
+	// Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal(err)
 	}

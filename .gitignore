@@ -33,6 +33,7 @@ creds.txt
 node_modules
 .env.local
 AGENTS.md
+.opencode
 
 /sprinklr-im/server
 /sprinklr-im/worker

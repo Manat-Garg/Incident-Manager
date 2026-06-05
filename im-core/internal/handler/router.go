@@ -3,12 +3,14 @@ package handler
 import (
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/middleware"
+	"github.com/sprinklr/im-core/internal/service"
+	"github.com/sprinklr/im-core/storage"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc) *gin.Engine {
+func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider) *gin.Engine {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.GET("/healthz", HealthCheck)
@@ -19,6 +21,12 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	api.GET("/workflow", getWorkflow)
 
 	incidentHandler := NewIncidentHandler(db, registry)
+	timelineHandler := NewIncidentTimelineHandler(db)
+	timingHandler := NewIncidentTimingHandler(db)
+	noteHandler := NewIncidentNoteHandler(db)
+
+	attachmentService := service.NewAttachmentService(db, storageProvider)
+	attachmentHandler := NewAttachmentHandler(attachmentService)
 
 	api.GET("/me", Me)
 
@@ -63,12 +71,62 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 
 	api.GET("/incidents/:id/timeline",
 		middleware.RequirePermission("incident.read"),
-		incidentHandler.GetTimeline,
+		timelineHandler.ListEntries,
+	)
+
+	api.POST("/incidents/:id/timeline",
+		middleware.RequirePermission("incident.update"),
+		timelineHandler.CreateEntry,
+	)
+
+	api.PUT("/incidents/:id/timeline/:timelineId",
+		middleware.RequirePermission("incident.update"),
+		timelineHandler.UpdateEntry,
+	)
+
+	api.DELETE("/incidents/:id/timeline/:timelineId",
+		middleware.RequirePermission("incident.update"),
+		timelineHandler.DeleteEntry,
+	)
+
+	api.GET("/incidents/:id/state-timings",
+		middleware.RequirePermission("incident.read"),
+		timingHandler.GetStateTimings,
+	)
+
+	api.POST("/incidents/:id/state-timings",
+		middleware.RequirePermission("incident.update"),
+		timingHandler.UpsertStateTiming,
+	)
+
+	api.GET("/incidents/:id/notes",
+		middleware.RequirePermission("incident.read"),
+		noteHandler.ListNotes,
+	)
+
+	api.POST("/incidents/:id/notes",
+		middleware.RequirePermission("incident.update"),
+		noteHandler.CreateNote,
+	)
+
+	api.POST("/incidents/:id/attachments",
+		middleware.RequirePermission("incident.update"),
+		attachmentHandler.UploadAttachment,
+	)
+
+	api.GET("/incidents/:id/attachments",
+		middleware.RequirePermission("incident.read"),
+		attachmentHandler.ListAttachments,
 	)
 
 	api.GET("/attachments/:id/download",
 		middleware.RequirePermission("incident.read"),
-		incidentHandler.DownloadAttachment,
+		attachmentHandler.DownloadAttachment,
+	)
+
+	api.DELETE("/attachments/:id",
+		middleware.RequirePermission("incident.update"),
+		attachmentHandler.DeleteAttachment,
 	)
 
 	return router

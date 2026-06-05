@@ -45,6 +45,15 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 		maxUploadSize,
 	)
 	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		slog.ErrorContext(c.Request.Context(),
+			"upload attachment: missing file",
+			"incident_id", incidentID,
+			"error", err,
+		)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "missing file in request"})
+		return
+	}
 
 	if header.Size > maxUploadSize {
 		slog.ErrorContext(c.Request.Context(),
@@ -54,16 +63,6 @@ func (h *AttachmentHandler) UploadAttachment(c *gin.Context) {
 			"file_size", header.Size,
 		)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "file too large"})
-		return
-	}
-
-	if err != nil {
-		slog.ErrorContext(c.Request.Context(),
-			"upload attachment: missing file",
-			"incident_id", incidentID,
-			"error", err,
-		)
-		c.JSON(http.StatusBadRequest, gin.H{"error": "missing file in request"})
 		return
 	}
 	defer func() { _ = file.Close() }()

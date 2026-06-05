@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -611,11 +612,11 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 
 	// - ALLOWLIST: only these fields can be patched
 	allowedFields := map[string]bool{
-		"title":         true,
-		"description":   true,
-		"severity":      true,
-		"metadata":      true,
-		"attachments":   true,
+		"title":          true,
+		"description":    true,
+		"severity":       true,
+		"metadata":       true,
+		"attachments":    true,
 		"important_urls": true,
 	}
 
@@ -905,27 +906,27 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 	backfillImportantURLs(&incident)
 
 	response := gin.H{
-		"id":                 incident.ID,
-		"display_id":         incident.DisplayID,
-		"title":              incident.Title,
-		"description":        incident.Description,
-		"severity":           incident.Severity,
-		"current_state":      incident.CurrentState,
-		"workflow_name":      incident.WorkflowName,
-		"service":            incident.Service,
-		"team":               incident.Team,
-		"customer_id":        incident.CustomerID,
-		"metadata":           incident.Metadata,
-		"state_timings":      incident.StateTimings,
-		"oncall_notified_at": incident.OnCallNotifiedAt,
-		"created_by":         incident.CreatedBy,
-		"created_at":         incident.CreatedAt,
-		"updated_at":         incident.UpdatedAt,
-		"tickets":            incident.Tickets,
-		"attachments":        incident.Attachments,
-		"important_urls":     incident.ImportantURLs,
+		"id":                   incident.ID,
+		"display_id":           incident.DisplayID,
+		"title":                incident.Title,
+		"description":          incident.Description,
+		"severity":             incident.Severity,
+		"current_state":        incident.CurrentState,
+		"workflow_name":        incident.WorkflowName,
+		"service":              incident.Service,
+		"team":                 incident.Team,
+		"customer_id":          incident.CustomerID,
+		"metadata":             incident.Metadata,
+		"state_timings":        incident.StateTimings,
+		"oncall_notified_at":   incident.OnCallNotifiedAt,
+		"created_by":           incident.CreatedBy,
+		"created_at":           incident.CreatedAt,
+		"updated_at":           incident.UpdatedAt,
+		"tickets":              incident.Tickets,
+		"attachments":          incident.Attachments,
+		"important_urls":       incident.ImportantURLs,
 		"state_timing_records": incident.StateTimingRecords,
-		"notes":              normalizeNotes(incident.Notes),
+		"notes":                normalizeNotes(incident.Notes),
 	}
 
 	c.JSON(http.StatusOK, response)
@@ -1033,6 +1034,7 @@ func (h *IncidentHandler) isValidTransition(from, to string) bool {
 }
 
 func (h *IncidentHandler) validateRules(
+	ctx context.Context,
 	incident models.Incident,
 	from, to string,
 ) error {
@@ -1060,7 +1062,25 @@ func (h *IncidentHandler) validateRules(
 					}
 
 				case "plugin":
-					// optional extension
+					if rule.Name == "" {
+						return fmt.Errorf("governance rule name is required")
+					}
+
+					pluginRule, err := h.pluginRegistry.GetGovernanceRule(rule.Name)
+					if err != nil {
+						return err
+					}
+
+					passed, reason, err := pluginRule.Check(context.Background(), &incident)
+					if err != nil {
+						return err
+					}
+					if !passed {
+						if reason == "" {
+							reason = "governance rule failed"
+						}
+						return fmt.Errorf("%s", reason)
+					}
 				}
 			}
 		}
@@ -1110,7 +1130,7 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	}
 
 	// - Rule validation
-	if err := h.validateRules(incident, from, to); err != nil {
+	if err := h.validateRules(c.Request.Context(), incident, from, to); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

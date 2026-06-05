@@ -76,9 +76,9 @@ function buildIncidentPatch(
     const currentUrlStrings = (current.importantUrls ?? []).map((u) => u.url);
     const newItems = Array.isArray(patch.importantUrls)
       ? patch.importantUrls.map((u) => {
-          if (typeof u === "string") return { url: u, title: "" };
-          return { url: u.url, title: u.title || "" };
-        })
+        if (typeof u === "string") return { url: u, title: "" };
+        return { url: u.url, title: u.title || "" };
+      })
       : [];
     const newUrlStrings = newItems.map((u) => u.url);
     if (JSON.stringify(currentUrlStrings) !== JSON.stringify(newUrlStrings)) {

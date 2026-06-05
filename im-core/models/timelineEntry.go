@@ -18,7 +18,7 @@ type TimelineEntry struct {
 	Title   string
 	Message string
 
-	Editable bool `gorm:"default:false"`
+	Editable bool
 
 	Metadata datatypes.JSONMap `gorm:"type:jsonb;default:'{}'" json:"metadata"`
 

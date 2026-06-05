@@ -7,12 +7,15 @@ import { statusTone } from "../../utils/workflow";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
+import QuickLinks from "./QuickLinks";
 
 type BasicDetailsSectionProps = {
   incident: Incident | null;
   metadata: OperationalMetadata;
   workflowConfig?: WorkflowConfig;
   onSave: (patch: Partial<Incident>, metadataPatch: Partial<OperationalMetadata>) => Promise<void>;
+  jiraUrl?: string;
+  bridgeUrl?: string;
 };
 
 const severityOptions: { label: string; value: IncidentSeverity }[] = [
@@ -22,7 +25,7 @@ const severityOptions: { label: string; value: IncidentSeverity }[] = [
   { label: "SEV4", value: "SEV4" },
 ];
 
-export default function BasicDetailsSection({ incident, metadata, workflowConfig, onSave }: BasicDetailsSectionProps) {
+export default function BasicDetailsSection({ incident, metadata, workflowConfig, onSave, jiraUrl, bridgeUrl }: BasicDetailsSectionProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,8 +198,11 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
       </div>
 
       <div className="basic-details-title-row">
-        <h2 className="basic-details-title">{incident.title}</h2>
-        <span className="basic-details-id">{incident.id}</span>
+        <div className="basic-details-title-group">
+          <h2 className="basic-details-title">{incident.title}</h2>
+          <span className="basic-details-id">{incident.id}</span>
+        </div>
+        <QuickLinks jiraUrl={jiraUrl} bridgeUrl={bridgeUrl} />
       </div>
 
       <p className="basic-details-description">

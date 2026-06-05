@@ -200,19 +200,13 @@ export default function IncidentDetail() {
       {activeTab === "overview" && (
         <>
 
-          <IncidentQuickActions
-            incident={incident}
-            bridges={bridges}
-            onJoinBridge={handleJoinBridge}
-            jiraTicketUrl={incident?.jiraUrl}
-            jiraTicketId={incident?.jiraUrl ? `Ticket #${incident.id}` : undefined}
-          />
-
           <BasicDetailsSection
             incident={incident}
             metadata={metadata}
             workflowConfig={workflowConfig}
             onSave={handleSaveBasicDetails}
+            jiraUrl={incident?.jiraUrl || undefined}
+            bridgeUrl={bridges.find((b) => b.active && b.url)?.url || incident?.bridgeUrl || undefined}
           />
 
           <IncidentLifecyclePanel

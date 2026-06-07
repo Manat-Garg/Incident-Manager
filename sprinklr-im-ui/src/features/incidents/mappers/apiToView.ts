@@ -1,4 +1,9 @@
-import { Incident, IncidentDetailApi, ImportantUrlRecord } from "../../../types/incident";
+import {
+  Incident,
+  IncidentDetailApi,
+  ImportantUrlRecord,
+  IntegrationJobRecord,
+} from "../../../types/incident";
 import type { StateTimingRecord } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
 import { formatStartedAt } from "../../../utils/dates";
@@ -37,6 +42,7 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
 
   const stateTimingRecords = api.state_timing_records as StateTimingRecord[] | undefined;
   const notes = api.notes as Note[] | undefined;
+  const integrationJobs = api.integration_jobs as IntegrationJobRecord[] | undefined;
 
   return {
     id: api.id,
@@ -59,7 +65,21 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     service: api.service ?? rawMeta.service as string | undefined,
     team: api.team ?? rawAssignment.team_id as string | undefined ?? rawMeta.team as string | undefined,
     affectedUsers,
+    integrationJobs: integrationJobs ?? [],
+    oncallStatus: integrationStatusFor(integrationJobs ?? [], "pagerduty", "notification.trigger"),
   };
+}
+
+function integrationStatusFor(
+  jobs: IntegrationJobRecord[],
+  provider: string,
+  typePrefix: string
+): Incident["oncallStatus"] {
+  const matching = jobs.filter((job) => job.provider === provider && job.type.startsWith(typePrefix));
+  if (matching.length === 0) return "not_linked";
+  if (matching.some((job) => job.status === "failed")) return "failed";
+  if (matching.some((job) => job.status === "pending" || job.status === "running")) return "pending";
+  return "synced";
 }
 
 export type DashboardIncident = {

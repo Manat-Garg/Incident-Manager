@@ -39,6 +39,21 @@ export interface ImportantUrlItem {
   title?: string;
   url: string;
 }
+export type IntegrationJobStatus = "pending" | "running" | "completed" | "failed";
+
+export interface IntegrationJobRecord {
+  id: string;
+  incident_id: string;
+  type: string;
+  provider: string;
+  status: IntegrationJobStatus;
+  attempts: number;
+  last_error?: string;
+  next_retry_at?: string | null;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface Incident {
   id: string;
@@ -66,6 +81,8 @@ export interface Incident {
   service?: string;
   team?: string;
   affectedUsers?: string;
+  integrationJobs?: IntegrationJobRecord[];
+  oncallStatus?: "pending" | "running" | "synced" | "failed" | "not_linked";
 }
 
 export interface WorkflowRef {
@@ -113,12 +130,12 @@ export interface CreateIncidentRequest {
     incident_commander?: string;
   };
 
-  bridge?: {
+  bridges?: {
     provider?: string;
     mode: string;
     bridge_id?: string;
     name?: string;
-  };
+  }[];
 
   important_urls?: string[];
 
@@ -204,6 +221,7 @@ export type IncidentDetailApi = Incident & {
   state_timing_records?: StateTimingRecordBase[];
   /** Notes from backend */
   notes?: Note[];
+  integration_jobs?: IntegrationJobRecord[];
 
   metadata?: {
     bridge?: {

@@ -61,36 +61,76 @@ const initialOptions: FormOptions = {
 let cachedOptions: FormOptions | null = null;
 let loadPromise: Promise<FormOptions> | null = null;
 
+async function loadOption<T>(
+  loader: () => Promise<T>,
+  fallback: T,
+  label: string
+): Promise<{ value: T; error: Error | null }> {
+  try {
+    const value = await loader();
+    return { value, error: null };
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(`[useFormOptions] Failed to load ${label}:`, err);
+    return {
+      value: fallback,
+      error: err instanceof Error ? err : new Error(String(err)),
+    };
+  }
+}
+
 async function loadOptions(): Promise<FormOptions> {
   if (cachedOptions) return cachedOptions;
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
     const [
-      services,
-      teams,
-      customers,
-      environments,
-      regions,
-      sources,
-      causes,
-      solutions,
-      components,
-      bridges,
+      servicesResult,
+      teamsResult,
+      customersResult,
+      environmentsResult,
+      regionsResult,
+      sourcesResult,
+      causesResult,
+      solutionsResult,
+      componentsResult,
+      bridgesResult,
     ] = await Promise.all([
-      getServices(),
-      getTeams(),
-      getCustomers(),
-      getEnvironments(),
-      getRegions(),
-      getSources(),
-      getCauses(),
-      getSolutions(),
-      getComponents(),
-      getBridges(),
+      loadOption(getServices, fallbackServiceOptions, "services"),
+      loadOption(getTeams, fallbackTeamOptions, "teams"),
+      loadOption(getCustomers, [], "customers"),
+      loadOption(getEnvironments, fallbackEnvironmentOptions, "environments"),
+      loadOption(getRegions, fallbackRegionOptions, "regions"),
+      loadOption(getSources, fallbackSourceOptions, "sources"),
+      loadOption(getCauses, fallbackCauseOptions, "causes"),
+      loadOption(getSolutions, fallbackSolutionOptions, "solutions"),
+      loadOption(getComponents, fallbackComponentOptions, "components"),
+      loadOption(getBridges, fallbackExistingBridges, "bridges"),
     ]);
 
+    const services = servicesResult.value;
+    const teams = teamsResult.value;
+    const customers = customersResult.value;
+    const environments = environmentsResult.value;
+    const regions = regionsResult.value;
+    const sources = sourcesResult.value;
+    const causes = causesResult.value;
+    const solutions = solutionsResult.value;
+    const components = componentsResult.value;
+    const bridges = bridgesResult.value;
     const customerNames = customers.map((c) => c.name);
+    const firstError = [
+      servicesResult.error,
+      teamsResult.error,
+      customersResult.error,
+      environmentsResult.error,
+      regionsResult.error,
+      sourcesResult.error,
+      causesResult.error,
+      solutionsResult.error,
+      componentsResult.error,
+      bridgesResult.error,
+    ].find(Boolean) ?? null;
 
     cachedOptions = {
       serviceOptions: services?.length ? services : fallbackServiceOptions,
@@ -108,7 +148,7 @@ async function loadOptions(): Promise<FormOptions> {
       sourceOptions: sources?.length ? sources : fallbackSourceOptions,
       componentOptions: components?.length ? components : fallbackComponentOptions,
       isLoading: false,
-      error: null,
+      error: firstError,
     };
 
     return cachedOptions;

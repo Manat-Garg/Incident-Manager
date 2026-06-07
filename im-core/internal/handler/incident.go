@@ -90,6 +90,165 @@ func backfillImportantURLs(incident *models.Incident) {
 	}
 }
 
+var extendedDetailMetadataKeys = map[string]bool{
+	"additional_notes":      true,
+	"assignee":              true,
+	"attachments":           true,
+	"causes":                true,
+	"components":            true,
+	"customers":             true,
+	"functional_solutions":  true,
+	"impacted_environments": true,
+	"regions":               true,
+	"source_of_requests":    true,
+}
+
+func copyJSONMap(source datatypes.JSONMap) datatypes.JSONMap {
+	result := datatypes.JSONMap{}
+	for key, value := range source {
+		result[key] = value
+	}
+	return result
+}
+
+func mapValue(value any) map[string]any {
+	if value == nil {
+		return nil
+	}
+	if result, ok := value.(map[string]any); ok {
+		return result
+	}
+	if result, ok := value.(datatypes.JSONMap); ok {
+		converted := map[string]any{}
+		for key, val := range result {
+			converted[key] = val
+		}
+		return converted
+	}
+	return nil
+}
+
+func mergeIncidentMetadata(existing datatypes.JSONMap, patch map[string]any) datatypes.JSONMap {
+	result := copyJSONMap(existing)
+
+	extendedDetails := mapValue(result["extended_details"])
+	if extendedDetails == nil {
+		extendedDetails = map[string]any{}
+	}
+
+	for key, value := range patch {
+		if key == "extended_details" {
+			for nestedKey, nestedValue := range mapValue(value) {
+				extendedDetails[nestedKey] = nestedValue
+			}
+			continue
+		}
+
+		if extendedDetailMetadataKeys[key] {
+			extendedDetails[key] = value
+			continue
+		}
+
+		result[key] = value
+	}
+
+	if len(extendedDetails) > 0 {
+		result["extended_details"] = extendedDetails
+	}
+
+	return result
+}
+
+func normalizeIntegrationJobs(jobs []models.IntegrationJob) []gin.H {
+	result := make([]gin.H, 0, len(jobs))
+	for _, job := range jobs {
+		result = append(result, gin.H{
+			"id":            job.ID,
+			"incident_id":   job.IncidentID,
+			"type":          job.Type,
+			"provider":      job.Provider,
+			"status":        job.Status,
+			"attempts":      job.Attempts,
+			"last_error":    job.LastError,
+			"next_retry_at": job.NextRetry,
+			"metadata":      job.Metadata,
+			"created_at":    job.CreatedAt,
+			"updated_at":    job.UpdatedAt,
+		})
+	}
+	return result
+}
+
+func normalizeBridges(bridges []models.Bridge) []gin.H {
+	result := make([]gin.H, 0, len(bridges))
+	for _, bridge := range bridges {
+		title := "Bridge Meeting"
+		if value, ok := bridge.Metadata["meeting_subject"].(string); ok && value != "" {
+			title = value
+		}
+		result = append(result, gin.H{
+			"id":          bridge.ID,
+			"provider":    bridge.Provider,
+			"external_id": bridge.ExternalID,
+			"title":       title,
+			"url":         bridge.URL,
+			"purpose":     "Incident coordination",
+			"active":      true,
+			"started_at":  bridge.CreatedAt,
+			"metadata":    bridge.Metadata,
+		})
+	}
+	return result
+}
+
+func (h *IncidentHandler) isTerminalState(state string) bool {
+	if h.wf == nil {
+		return false
+	}
+	for _, workflowState := range h.wf.States {
+		if workflowState.Name == state {
+			return workflowState.IsTerminal
+		}
+	}
+	return false
+}
+
+func (h *IncidentHandler) enqueueNotificationJob(
+	tx *gorm.DB,
+	incidentID uuid.UUID,
+	jobType string,
+	metadata datatypes.JSONMap,
+) (*models.IntegrationJob, error) {
+	if h.pluginRegistry == nil {
+		return nil, nil
+	}
+
+	notifier, err := h.pluginRegistry.GetNotifierPlugin()
+	if err != nil {
+		return nil, nil
+	}
+
+	provider := notifier.Name()
+	if provider == "" {
+		return nil, nil
+	}
+
+	job := models.IntegrationJob{
+		ID:         uuid.New(),
+		IncidentID: incidentID,
+		Type:       jobType,
+		Provider:   provider,
+		Status:     models.JobPending,
+		Metadata:   metadata,
+	}
+
+	if err := tx.Create(&job).Error; err != nil {
+		return nil, err
+	}
+
+	return &job, nil
+}
+
 // ----------------------------------------------------------------
 // DTOs
 // ----------------------------------------------------------------
@@ -114,16 +273,14 @@ type createIncidentRequest struct {
 		IncidentCommander string `json:"incident_commander"`
 	} `json:"assignment"`
 
-	Bridges []struct {
-		Provider string `json:"provider"`
-		Mode     string `json:"mode"`
-		BridgeID string `json:"bridge_id"`
-		Name     string `json:"name"`
-	} `json:"bridges"`
+	Bridges []bridgeRequest `json:"bridges"`
+	Bridge  *bridgeRequest  `json:"bridge"`
 
-	ImportantURLs []map[string]string `json:"important_urls"`
-	Attachments   []map[string]any    `json:"attachments"`
-	Metadata      map[string]any      `json:"metadata"`
+	ImportantURLs   []map[string]string `json:"important_urls"`
+	Attachments     []map[string]any    `json:"attachments"`
+	Metadata        map[string]any      `json:"metadata"`
+	ExtendedDetails map[string]any      `json:"extended_details"`
+	TimeToDetect    string              `json:"time_to_detect"`
 }
 
 type transitionRequest struct {
@@ -133,6 +290,22 @@ type transitionRequest struct {
 type addBridgeParticipantRequest struct {
 	Email string `json:"email" binding:"required,email"`
 	Name  string `json:"name"`
+}
+
+type bridgeRequest struct {
+	Provider string `json:"provider"`
+	Mode     string `json:"mode"`
+	BridgeID string `json:"bridge_id"`
+	Name     string `json:"name"`
+}
+
+func (req createIncidentRequest) requestedBridges() []bridgeRequest {
+	bridges := make([]bridgeRequest, 0, len(req.Bridges)+1)
+	bridges = append(bridges, req.Bridges...)
+	if req.Bridge != nil {
+		bridges = append(bridges, *req.Bridge)
+	}
+	return bridges
 }
 
 // ----------------------------------------------------------------
@@ -166,6 +339,8 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		return
 	}
 
+	bridgeRequests := req.requestedBridges()
+
 	slog.InfoContext(c.Request.Context(), "Create incident request parsed",
 		"title", req.Title,
 		"description", req.Description,
@@ -175,8 +350,8 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		"customer_id", req.Customer.CustomerID,
 		"assignment_team_id", req.Assignment.TeamID,
 		"assignment_incident_commander", req.Assignment.IncidentCommander,
-		"bridges_count", len(req.Bridges),
-		"bridges", req.Bridges,
+		"bridges_count", len(bridgeRequests),
+		"bridges", bridgeRequests,
 		"important_urls", req.ImportantURLs,
 		"attachments", req.Attachments,
 		"metadata", req.Metadata,
@@ -202,10 +377,18 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		metadata["important_urls"] = req.ImportantURLs
 	}
 
-	if len(req.Bridges) > 0 {
+	if len(req.ExtendedDetails) > 0 {
+		metadata["extended_details"] = req.ExtendedDetails
+	}
+
+	if req.TimeToDetect != "" {
+		metadata["time_to_detect"] = req.TimeToDetect
+	}
+
+	if len(bridgeRequests) > 0 {
 		var bridges []map[string]any
 
-		for _, b := range req.Bridges {
+		for _, b := range bridgeRequests {
 			if b.Mode == "" || b.Mode == "none" {
 				continue
 			}
@@ -476,7 +659,7 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 
 	var bridgeJob *models.IntegrationJob
 
-	for _, b := range req.Bridges {
+	for _, b := range bridgeRequests {
 
 		if b.Mode != "create" {
 			continue
@@ -512,6 +695,31 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 	}
 
 	// ----------------------------------------------------------------
+	// Create Notification Job
+	// ----------------------------------------------------------------
+
+	notificationJob, err := h.enqueueNotificationJob(
+		tx,
+		incident.ID,
+		"notification.trigger",
+		datatypes.JSONMap{
+			"event": "incident.created",
+		},
+	)
+	if err != nil {
+		tx.Rollback()
+		slog.ErrorContext(c.Request.Context(),
+			"Create incident notification job creation failed",
+			"incident_id", incident.ID,
+			"error", err,
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "failed to create notification job",
+		})
+		return
+	}
+
+	// ----------------------------------------------------------------
 	// Commit Transaction
 	// ----------------------------------------------------------------
 
@@ -540,29 +748,42 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 	// ----------------------------------------------------------------
 
 	response := gin.H{
-		"id":               incident.ID,
-		"display_id":       incident.DisplayID,
-		"title":            incident.Title,
-		"description":      incident.Description,
-		"severity":         incident.Severity,
-		"service":          incident.Service,
-		"team":             incident.Team,
-		"customer_id":      incident.CustomerID,
-		"workflow_name":    incident.WorkflowName,
-		"current_state":    incident.CurrentState,
-		"metadata":         incident.Metadata,
-		"created_by":       incident.CreatedBy,
-		"ticket_status":    "pending",
-		"ticket_job_id":    ticketJob.ID,
-		"bridge_status":    nil,
-		"bridge_job_id":    nil,
-		"integration_mode": "async",
+		"id":                  incident.ID,
+		"display_id":          incident.DisplayID,
+		"title":               incident.Title,
+		"description":         incident.Description,
+		"severity":            incident.Severity,
+		"service":             incident.Service,
+		"team":                incident.Team,
+		"customer_id":         incident.CustomerID,
+		"workflow_name":       incident.WorkflowName,
+		"current_state":       incident.CurrentState,
+		"metadata":            incident.Metadata,
+		"created_by":          incident.CreatedBy,
+		"ticket_status":       "pending",
+		"ticket_job_id":       ticketJob.ID,
+		"bridge_status":       nil,
+		"bridge_job_id":       nil,
+		"notification_status": nil,
+		"notification_job_id": nil,
+		"integration_mode":    "async",
 	}
 
 	if bridgeJob != nil {
 		response["bridge_status"] = "pending"
 		response["bridge_job_id"] = bridgeJob.ID
 	}
+
+	integrationJobs := []models.IntegrationJob{ticketJob}
+	if bridgeJob != nil {
+		integrationJobs = append(integrationJobs, *bridgeJob)
+	}
+	if notificationJob != nil {
+		response["notification_status"] = "pending"
+		response["notification_job_id"] = notificationJob.ID
+		integrationJobs = append(integrationJobs, *notificationJob)
+	}
+	response["integration_jobs"] = normalizeIntegrationJobs(integrationJobs)
 
 	// - NEW: audit log (NO role, NO permission, timestamp inside helper)
 	audit.Log(
@@ -610,11 +831,18 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		return
 	}
 
+	if importantURLs, ok := patch["importantUrls"]; ok {
+		patch["important_urls"] = importantURLs
+		delete(patch, "importantUrls")
+	}
+
 	// - ALLOWLIST: only these fields can be patched
 	allowedFields := map[string]bool{
 		"title":          true,
 		"description":    true,
 		"severity":       true,
+		"service":        true,
+		"team":           true,
 		"metadata":       true,
 		"attachments":    true,
 		"important_urls": true,
@@ -633,6 +861,28 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 	if tx.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to begin transaction"})
 		return
+	}
+
+	if metadataPatchRaw, ok := filteredPatch["metadata"]; ok {
+		metadataPatch := mapValue(metadataPatchRaw)
+		if metadataPatch == nil {
+			tx.Rollback()
+			c.JSON(http.StatusBadRequest, gin.H{"error": "metadata must be an object"})
+			return
+		}
+
+		var existing models.Incident
+		if err := tx.Select("metadata").First(&existing, "id = ?", incidentID).Error; err != nil {
+			tx.Rollback()
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "incident not found"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load incident metadata"})
+			return
+		}
+
+		filteredPatch["metadata"] = mergeIncidentMetadata(existing.Metadata, metadataPatch)
 	}
 
 	// HANDLE ATTACHMENTS FIRST (within transaction)
@@ -729,6 +979,10 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 	// Fetch updated incident (ADD ATTACHMENTS PRELOAD)
 	var updated models.Incident
 	if err := h.db.Preload("Tickets").
+		Preload("Bridges").
+		Preload("IntegrationJobs", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at DESC")
+		}).
 		Preload("Attachments").
 		Preload("ImportantURLs").
 		Preload("StateTimingRecords").
@@ -759,17 +1013,15 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// - FIX: Deduplicate job creation logic (both title and description now create a single job)
-	hasTitle := false
-	hasDescription := false
-	if _, ok := filteredPatch["title"]; ok {
-		hasTitle = true
-	}
-	if _, ok := filteredPatch["description"]; ok {
-		hasDescription = true
+	shouldSyncTicket := false
+	for _, key := range []string{"title", "description", "severity", "service", "team", "metadata"} {
+		if _, ok := filteredPatch[key]; ok {
+			shouldSyncTicket = true
+			break
+		}
 	}
 
-	if hasTitle || hasDescription {
+	if shouldSyncTicket {
 		updateJob := models.IntegrationJob{
 			ID:         uuid.New(),
 			IncidentID: updated.ID,
@@ -923,6 +1175,8 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		"created_at":           incident.CreatedAt,
 		"updated_at":           incident.UpdatedAt,
 		"tickets":              incident.Tickets,
+		"bridges":              normalizeBridges(incident.Bridges),
+		"integration_jobs":     normalizeIntegrationJobs(incident.IntegrationJobs),
 		"attachments":          incident.Attachments,
 		"important_urls":       incident.ImportantURLs,
 		"state_timing_records": incident.StateTimingRecords,
@@ -1256,6 +1510,28 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create transition job"})
 		return
+	}
+
+	if h.isTerminalState(to) {
+		if _, err := h.enqueueNotificationJob(
+			tx,
+			incident.ID,
+			"notification.resolve",
+			datatypes.JSONMap{
+				"event": "incident.terminal",
+				"from":  from,
+				"to":    to,
+			},
+		); err != nil {
+			tx.Rollback()
+			slog.ErrorContext(c.Request.Context(),
+				"Transition notification job creation failed",
+				"incident_id", incident.ID,
+				"error", err,
+			)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create notification job"})
+			return
+		}
 	}
 
 	// Audit log (participates in same transaction)

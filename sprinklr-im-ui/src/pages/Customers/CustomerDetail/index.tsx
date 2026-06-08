@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from "react-router-dom";
 import CustomerMetrics from "../../../features/customers/components/CustomerMetrics";
-import Breadcrumbs from "../../../components/navigation/Breadcrumbs";
+import PageLayout from "../../../components/layout/PageLayout";
 
 const incidents = [
   {
@@ -38,30 +38,25 @@ export default function CustomerDetail() {
   const name = decodeURIComponent(customerId ?? "L'OREAL");
 
   return (
-    <div className="page-content customer-detail">
-      <Breadcrumbs
-        items={[
-          { label: "Home", href: "/" },
-          { label: "Customers", href: "/customers" },
-          { label: name },
-        ]}
-      />
-      <div className="customer-detail-header">
-        <button className="ghost-icon" type="button" onClick={() => navigate("/customers")}>
-          x
-        </button>
-      </div>
-
-      <div className="customer-title">
-        <h2>{name}</h2>
-        <div className="customer-meta">
-          <span className="tag-pill customer">Enterprise</span>
-          <span>Consumer Goods</span>
-          <span>CSM: Priya Nair</span>
-          <span>Last incident: 5h ago</span>
-        </div>
-      </div>
-
+    <PageLayout
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Customers", href: "/customers" },
+        { label: name },
+      ]}
+      header={{
+        title: name,
+        metadata: (
+          <>
+            <span className="tag-pill customer">Enterprise</span>
+            <span className="muted-text">Consumer Goods</span>
+            <span className="muted-text">CSM: Priya Nair</span>
+            <span className="muted-text">Last incident: 5h ago</span>
+          </>
+        ),
+      }}
+      className="customer-detail"
+    >
       <CustomerMetrics
         metrics={[
           { label: "Total Incidents", value: "11", tone: "blue" },
@@ -74,7 +69,7 @@ export default function CustomerDetail() {
 
       <div className="customer-trends">
         <div className="section-header">
-          <h3>Trends</h3>
+          <h2>Trends</h2>
           <button className="link-button" type="button">View all metrics -&gt;</button>
         </div>
         <div className="filter-row">
@@ -93,7 +88,7 @@ export default function CustomerDetail() {
 
       <div className="table-card">
         <div className="table-header">
-          <h3>Recent Incidents</h3>
+          <h2>Recent Incidents</h2>
         </div>
         <table className="table">
           <thead>
@@ -125,7 +120,7 @@ export default function CustomerDetail() {
 
       <div className="customer-cso">
         <div className="section-header">
-          <h3>CSO History</h3>
+          <h2>CSO History</h2>
           <span className="muted-text">3 total CSOs</span>
         </div>
         <div className="cso-group">
@@ -184,7 +179,7 @@ export default function CustomerDetail() {
 
       <div className="customer-bridge">
         <div className="section-header">
-          <h3>Active Bridges</h3>
+          <h2>Active Bridges</h2>
         </div>
         <div className="bridge-alert">
           <div>
@@ -194,6 +189,6 @@ export default function CustomerDetail() {
           <span className="meeting-status live">LIVE</span>
         </div>
       </div>
-    </div>
+    </PageLayout>
   );
 }

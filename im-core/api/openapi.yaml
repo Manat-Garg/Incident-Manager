@@ -454,6 +454,10 @@ components:
           type: array
           items: { type: string }
         jiraUrl: { type: string }
+        important_urls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportantUrl"
         participants:
           type: array
           items:
@@ -525,6 +529,15 @@ components:
         participant_id: { type: string }
         role: { type: string }
         joined_at: { type: string, format: date-time }
+
+    ImportantUrl:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        url: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
 
     ParticipantsResponse:
       type: object

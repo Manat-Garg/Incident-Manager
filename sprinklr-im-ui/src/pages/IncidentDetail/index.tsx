@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 import { useToast } from "../../hooks/useToast";
@@ -10,6 +10,7 @@ import IncidentLifecyclePanel from "../../features/incident-detail/components/se
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
+// NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
@@ -18,26 +19,13 @@ import NotesSection from "../../features/incident-detail/components/sections/Not
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
-
-/**
- * --------------------------------------------------------------------------
- * Incident Detail Page — Update Synchronization
- * --------------------------------------------------------------------------
- * This page coordinates incident edits and ensures every change is persisted
- * via PATCH /api/incidents/:id. The backend response is treated as the
- * single source of truth for local state.
- *
- * PAYLOAD STRATEGY
- * ----------------
- * - Only changed fields are sent to the backend.
- * - Full incident objects are never transmitted.
- * - After a successful PATCH, local state is replaced with the backend
- *   response — no manual field merging occurs.
- */
+import { deriveTitleFromUrl } from "../../utils/normalize";
 
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
   const { config: workflowConfig } = useIncidentWorkflow();
@@ -56,11 +44,8 @@ export default function IncidentDetail() {
     timelineDescription,
     setTimelineDescription,
     isRcaApproved,
-    showCloseCsoModal,
-    setShowCloseCsoModal,
     activeIncidentId,
     handleAddParticipant,
-    handleCloseCsoConfirm,
     handleAddTimelineEntry,
     handleCreateNote,
     handleApproveRCA,
@@ -76,6 +61,15 @@ export default function IncidentDetail() {
     refreshAttachments,
     attachmentsLoading,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
+
+  // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
+  const bridgeJob = incident?.integrationJobs?.find((job) => job.provider === "teams" || job.type === "bridge");
+  const bridgeSyncStatus = bridgeJob
+    ? (bridgeJob.status === "pending" || bridgeJob.status === "running" ? "pending" : bridgeJob.status === "failed" ? "failed" : "synced")
+    : bridges.length > 0
+      ? "synced"
+      : "not_linked";
+  const bridgeSyncError = bridgeJob?.last_error;
 
   const handleSaveBasicDetails = async (
     patch: Partial<Incident>,
@@ -122,9 +116,13 @@ export default function IncidentDetail() {
     }
   };
 
-  const handleSaveUrls = async (urls: string[]) => {
+  const handleSaveUrls = async (urls: import("../../features/incident-detail/components/sections/ImportantUrlsSection").LinkItem[]) => {
     try {
-      await handleUpdateIncident({ importantUrls: urls });
+      const urlItems = urls.map((item) => ({
+        url: item.url,
+        title: item.title || deriveTitleFromUrl(item.url),
+      }));
+      await handleUpdateIncident({ importantUrls: urlItems });
       addToast("Links updated successfully.", "success");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to update links.";
@@ -132,18 +130,6 @@ export default function IncidentDetail() {
       throw err;
     }
   };
-
-  const bridgeJob = incident?.integrationJobs
-    ?.filter((job) => job.type === "bridge.create")
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-  const bridgeSyncStatus =
-    bridges.length > 0
-      ? "synced"
-      : bridgeJob?.status === "failed"
-        ? "failed"
-        : bridgeJob?.status === "pending" || bridgeJob?.status === "running"
-          ? "pending"
-          : "not_linked";
 
   return (
     <div className="page-content incident-detail">
@@ -162,89 +148,147 @@ export default function IncidentDetail() {
         ]}
       />
 
-      <BasicDetailsSection
-        incident={incident}
-        metadata={metadata}
-        workflowConfig={workflowConfig}
-        onSave={handleSaveBasicDetails}
-        onOpenStatusModal={() => setShowStatusModal(true)}
-      />
-
-      <IncidentLifecyclePanel
-        lifecycleTimestamps={lifecycleTimestamps}
-        derivedMetrics={derivedMetrics}
-        workflowConfig={workflowConfig}
-        onUpdateTimestamp={handleUpdateLifecycleTimestamp}
-        loading={loading}
-      />
-
-      <div className="split-grid">
-        <div className="card-grid">
-          <TimelineSection
-            timelineEntries={timelineEntries}
-            timelineTitle={timelineTitle}
-            timelineDescription={timelineDescription}
-            onTimelineTitleChange={setTimelineTitle}
-            onTimelineDescriptionChange={setTimelineDescription}
-            onAddEntry={handleAddTimelineEntry}
-            loading={loading}
-          />
-          <BridgesPanel
-            bridges={bridges}
-            onAddBridge={handleAddBridge}
-            onJoinBridge={handleJoinBridge}
-            loading={loading}
-            bridgeLoading={bridgeLoading}
-            bridgeSyncStatus={bridgeSyncStatus}
-            bridgeSyncError={bridgeJob?.last_error}
-          />
-          <NotesSection
-            notes={incident?.notes ?? []}
-            onCreateNote={handleCreateNote}
-            loading={loading}
-          />
-          <JiraExtendedDetailsSection
-            incident={incident}
-            metadata={metadata}
-            onUpdateMetadata={handleUpdateMetadataBatch}
-          />
-          <RCASection
-            isRcaApproved={isRcaApproved}
-            onApproveRCA={handleApproveRCA}
-            onOpenRca={handleOpenRca}
-          />
-        </div>
-
-        <div className="card-grid">
-          <TeamSection
-            participants={participants}
-            participantName={participantName}
-            onParticipantNameChange={setParticipantName}
-            onAddParticipant={handleAddParticipant}
-          />
-          <ImportantUrlsSection
-            urls={incident?.importantUrls ?? []}
-            onSave={handleSaveUrls}
-          />
-          <AttachmentsSection
-            incidentId={activeIncidentId}
-            attachments={incident?.attachments ?? []}
-            loading={attachmentsLoading}
-            onRefresh={refreshAttachments}
-          />
-        </div>
+      <div className="incident-page-title">
+        <h2 className="incident-page-title-text">Incident Details</h2>
+        <p className="incident-page-title-subtitle">View, manage and investigate an incident</p>
       </div>
 
-      {showStatusModal ? (
-        <StatusTransitionModal
-          incident={incident}
-          workflowConfig={workflowConfig}
-          onSubmit={handleStatusSubmit}
-          onCancel={() => setShowStatusModal(false)}
-        />
-      ) : null}
+      <nav className="incident-tabs">
+        {[
+          { key: "overview", label: "Overview" },
+          { key: "summary", label: "Summary" },
+          { key: "rca", label: "RCA" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`incident-tab-link${activeTab === tab.key ? " active" : ""}`}
+            onClick={() => setSearchParams({ tab: tab.key }, { replace: true })}
+          >
+            <span className="incident-tab-label">{tab.label}</span>
+          </button>
+        ))}
+      </nav>
 
-      <ToastContainer toasts={toasts} onDismiss={removeToast} />
+      {activeTab === "overview" && (
+        <>
+
+          <BasicDetailsSection
+            incident={incident}
+            metadata={metadata}
+            workflowConfig={workflowConfig}
+            onSave={handleSaveBasicDetails}
+            jiraUrl={incident?.jiraUrl || undefined}
+            bridgeUrl={bridges.find((b) => b.active && b.url)?.url || incident?.bridgeUrl || undefined}
+          />
+
+          <IncidentLifecyclePanel
+            incident={incident}
+            lifecycleTimestamps={lifecycleTimestamps}
+            derivedMetrics={derivedMetrics}
+            workflowConfig={workflowConfig}
+            onUpdateTimestamp={handleUpdateLifecycleTimestamp}
+            onOpenStatusModal={() => setShowStatusModal(true)}
+            loading={loading}
+          />
+
+          <div className="split-grid">
+            <div className="card-grid">
+              <TimelineSection
+                timelineEntries={timelineEntries}
+                timelineTitle={timelineTitle}
+                timelineDescription={timelineDescription}
+                onTimelineTitleChange={setTimelineTitle}
+                onTimelineDescriptionChange={setTimelineDescription}
+                onAddEntry={handleAddTimelineEntry}
+                loading={loading}
+              />
+              <BridgesPanel
+                bridges={bridges}
+                onAddBridge={handleAddBridge}
+                onJoinBridge={handleJoinBridge}
+                loading={loading}
+                bridgeLoading={bridgeLoading}
+                bridgeSyncStatus={bridgeSyncStatus}
+                bridgeSyncError={bridgeSyncError}
+              />
+              <NotesSection
+                notes={incident?.notes ?? []}
+                onCreateNote={handleCreateNote}
+                loading={loading}
+              />
+              <JiraExtendedDetailsSection
+                incident={incident}
+                metadata={metadata}
+                onUpdateMetadata={handleUpdateMetadataBatch}
+              />
+              <RCASection
+                isRcaApproved={isRcaApproved}
+                onApproveRCA={handleApproveRCA}
+                onOpenRca={handleOpenRca}
+              />
+            </div>
+
+            <div className="card-grid">
+              <TeamSection
+                participants={participants}
+                participantName={participantName}
+                onParticipantNameChange={setParticipantName}
+                onAddParticipant={handleAddParticipant}
+              />
+              <ImportantUrlsSection
+                urls={incident?.importantUrls ?? []}
+                onSave={handleSaveUrls}
+              />
+              <AttachmentsSection
+                incidentId={activeIncidentId}
+                attachments={incident?.attachments ?? []}
+                loading={attachmentsLoading}
+                onRefresh={refreshAttachments}
+              />
+            </div>
+          </div>
+
+          {showStatusModal ? (
+            <StatusTransitionModal
+              incident={incident}
+              workflowConfig={workflowConfig}
+              onSubmit={handleStatusSubmit}
+              onCancel={() => setShowStatusModal(false)}
+            />
+          ) : null}
+
+          <ToastContainer toasts={toasts} onDismiss={removeToast} />
+        </>
+      )}
+
+      {activeTab === "summary" && (
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Summary</h2>
+            </div>
+          </div>
+          <div className="document-tab-empty">
+            <p className="muted-text">Summary generation is not yet wired to the backend.</p>
+            <p className="muted-text">This feature will be available in a future release.</p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "rca" && (
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Root Cause Analysis</h2>
+            </div>
+          </div>
+          <div className="document-tab-empty">
+            <p className="muted-text">RCA editing is not yet wired to the backend.</p>
+            <p className="muted-text">This feature will be available in a future release.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

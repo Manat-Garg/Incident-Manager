@@ -10,6 +10,8 @@ type LifecycleTimelineItemProps = {
   isEditing: boolean;
   isLast: boolean;
   editValue: string;
+  isPending: boolean;
+  isCurrent: boolean;
   onEditChange: (value: string) => void;
   workflowConfig?: WorkflowConfig;
 };
@@ -46,14 +48,17 @@ export default function LifecycleTimelineItem({
   isEditing,
   isLast,
   editValue,
+  isPending,
+  isCurrent,
   onEditChange,
   workflowConfig,
 }: LifecycleTimelineItemProps) {
   const tone = getStageTone(index, total);
   const isSet = Boolean(stage.timestamp);
+  const semanticTone = statusTone(stage.key, workflowConfig);
 
   return (
-    <div className={`lifecycle-timeline-item ${isSet ? "completed" : "pending"}`}>
+    <div className={`lifecycle-timeline-item ${isSet ? "completed" : "pending"} ${isCurrent ? "current-state" : ""}`}>
       <div className="lifecycle-timeline-node-row">
         <div className={`lifecycle-node lifecycle-node-${tone}`}>
         </div>
@@ -61,7 +66,7 @@ export default function LifecycleTimelineItem({
       </div>
 
       <div className="lifecycle-timeline-card-wrapper">
-        <div className={`lifecycle-card ${isEditing ? "editing" : ""}`}>
+        <div className={`lifecycle-card ${isEditing ? "editing" : ""} ${isCurrent ? `lifecycle-card-current lifecycle-badge-${semanticTone}` : ""}`}>
           <div className="lifecycle-card-header">
             <span className={`lifecycle-card-badge lifecycle-badge-${statusTone(stage.key, workflowConfig)}`}>
               {stage.label}
@@ -79,7 +84,14 @@ export default function LifecycleTimelineItem({
                 className="search-input lifecycle-datetime-input"
                 value={editValue}
                 onChange={(e) => onEditChange(e.target.value)}
+                disabled={isPending}
+                title={isPending ? "Timings cannot be updated while the state is pending" : ""}
               />
+              {isPending && (
+                <span className="lifecycle-pending-helper">
+                  Timings cannot be updated while the state is pending
+                </span>
+              )}
             </div>
           ) : (
             <div className="lifecycle-card-body">

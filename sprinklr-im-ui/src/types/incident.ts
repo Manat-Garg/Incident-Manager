@@ -27,12 +27,18 @@ export type BridgeMode =
 export interface ImportantUrlRecord {
   id: string;
   incident_id: string;
-  name?: string;
+  title?: string;
   url: string;
   created_at: string;
   updated_at: string;
 }
 
+/** Frontend URL item with title */
+export interface ImportantUrlItem {
+  id?: string;
+  title?: string;
+  url: string;
+}
 export type IntegrationJobStatus = "pending" | "running" | "completed" | "failed";
 
 export interface IntegrationJobRecord {
@@ -64,7 +70,7 @@ export interface Incident {
   participants: IncidentParticipantRef[];
 
   /** Extended fields present on detail responses */
-  importantUrls?: string[];
+  importantUrls?: ImportantUrlItem[];
   /** Normalized important URL records (preferred over string[]) */
   importantUrlRecords?: ImportantUrlRecord[];
   /** Normalized state timing records from backend */

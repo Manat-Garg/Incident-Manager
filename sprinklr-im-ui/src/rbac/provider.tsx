@@ -50,7 +50,7 @@ import { fetchAuthSession } from "../api/endpoints/session";
 import { setAccessToken } from "../auth/tokenManager";
 import { apiTokenRequest } from "../auth/authConfig";
 import { AuthSessionContext } from "./store";
-import type { AuthSession } from "./types";
+import type { AuthSession, AuthUser } from "./types";
 import {
   sessionChanged,
   REFRESH_INTERVAL_MS,
@@ -60,6 +60,25 @@ import {
   determineRefreshStrategy,
 } from "./refresh";
 import type { RefreshTrigger, RefreshStrategy } from "./refresh";
+
+/**
+ * Enrich the session with email from MSAL accounts when the backend
+ * returns an empty email. Access tokens scoped to custom APIs do not
+ * carry the email claim, so the backend /api/me may return user.email = "".
+ * MSAL's AccountInfo.username contains the email from the ID token.
+ */
+function enrichWithEmail(
+  session: AuthSession,
+  accounts: readonly { username?: string }[]
+): AuthSession {
+  if (session.user.email) return session;
+  const msalEmail = accounts[0]?.username;
+  if (!msalEmail) return session;
+  return {
+    ...session,
+    user: { ...session.user, email: msalEmail } as AuthUser,
+  };
+}
 
 interface AuthSessionProviderProps {
   children: React.ReactNode;
@@ -161,10 +180,11 @@ export const AuthSessionProvider: React.FC<AuthSessionProviderProps> = ({
           }
 
           const data = await fetchAuthSession();
+          const enriched = enrichWithEmail(data, accounts);
 
           setSession((prev) => {
-            if (sessionChanged(prev, data)) {
-              return data;
+            if (sessionChanged(prev, enriched)) {
+              return enriched;
             }
             return prev;
           });
@@ -179,9 +199,10 @@ export const AuthSessionProvider: React.FC<AuthSessionProviderProps> = ({
             try {
               await forceRefreshToken();
               const data = await fetchAuthSession();
+              const enriched = enrichWithEmail(data, accounts);
               setSession((prev) => {
-                if (sessionChanged(prev, data)) {
-                  return data;
+                if (sessionChanged(prev, enriched)) {
+                  return enriched;
                 }
                 return prev;
               });
@@ -208,7 +229,7 @@ export const AuthSessionProvider: React.FC<AuthSessionProviderProps> = ({
         }
       });
     },
-    [executeLocked, forceRefreshToken]
+    [executeLocked, forceRefreshToken, accounts]
   );
 
   /**

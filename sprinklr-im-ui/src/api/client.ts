@@ -1,4 +1,4 @@
-const IM_CORE_BASE_URL =
+export const IM_CORE_BASE_URL =
   (import.meta.env.VITE_IM_CORE_BASE_URL as string | undefined)?.replace(/\/$/, "") || "";
 
 import { getAccessToken } from "../auth/tokenManager";

@@ -2,18 +2,30 @@ package pagerduty
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/im-core/plugins"
 )
 
+const servicesCacheTTL = 5 * time.Minute
+
 // Plugin is the PagerDuty notifier plugin implementation.
 type Plugin struct {
 	cfg    *Config
 	client *Client
+
+	servicesMu        sync.Mutex
+	servicesCache     []string
+	servicesCachedAt  time.Time
 }
 
 // NewPlugin creates a new PagerDuty notifier plugin.
@@ -110,6 +122,75 @@ func (p *Plugin) ResolveOnCall(ctx context.Context, incident *models.Incident) (
 		Message:  resp.Message,
 		DedupKey: resp.DedupKey,
 	}, nil
+}
+
+// ListServices fetches all service names from the PagerDuty REST API.
+// Results are cached for servicesCacheTTL to avoid crawling PagerDuty on every form load.
+// Implements plugins.ServiceDiscoveryPlugin.
+func (p *Plugin) ListServices(ctx context.Context) ([]string, error) {
+	if p.cfg.APIToken == "" {
+		return []string{}, nil
+	}
+
+	p.servicesMu.Lock()
+	defer p.servicesMu.Unlock()
+
+	if p.servicesCache != nil && time.Since(p.servicesCachedAt) < servicesCacheTTL {
+		return p.servicesCache, nil
+	}
+
+	httpClient := &http.Client{Timeout: 10 * time.Second}
+	const limit = 100
+	offset := 0
+	var names []string
+
+	for {
+		url := fmt.Sprintf("https://api.pagerduty.com/services?limit=%d&offset=%d", limit, offset)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create PagerDuty request: %w", err)
+		}
+		req.Header.Set("Accept", "application/vnd.pagerduty+json;version=2")
+		req.Header.Set("Authorization", "Token token="+p.cfg.APIToken)
+
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("PagerDuty services request failed: %w", err)
+		}
+
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("failed to read PagerDuty response: %w", readErr)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("PagerDuty services request failed: status=%d body=%s", resp.StatusCode, string(body))
+		}
+
+		var parsed struct {
+			Services []struct {
+				Name string `json:"name"`
+			} `json:"services"`
+			More bool `json:"more"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return nil, fmt.Errorf("failed to decode PagerDuty services response: %w", err)
+		}
+
+		for _, s := range parsed.Services {
+			names = append(names, s.Name)
+		}
+
+		if !parsed.More || len(parsed.Services) == 0 {
+			break
+		}
+		offset += limit
+	}
+
+	p.servicesCache = names
+	p.servicesCachedAt = time.Now()
+
+	return names, nil
 }
 
 func incidentSummary(incident *models.Incident) string {

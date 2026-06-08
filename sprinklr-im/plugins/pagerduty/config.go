@@ -7,6 +7,7 @@ type Config struct {
 	RoutingKey string
 	APIBaseURL string
 	Source     string
+	APIToken   string
 }
 
 // LoadConfigFromEnv loads PagerDuty config from environment variables.
@@ -15,6 +16,7 @@ func LoadConfigFromEnv() *Config {
 		RoutingKey: os.Getenv("PAGERDUTY_ROUTING_KEY"),
 		APIBaseURL: envOrDefault("PAGERDUTY_API_BASE_URL", "https://events.pagerduty.com"),
 		Source:     envOrDefault("PAGERDUTY_SOURCE", "sprinklr-im"),
+		APIToken:   os.Getenv("PAGERDUTY_API_TOKEN"),
 	}
 }
 

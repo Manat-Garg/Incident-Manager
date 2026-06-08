@@ -80,6 +80,10 @@ func (s *Server) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
 	return s.registry.RegisterNotifierPlugin(p)
 }
 
+func (s *Server) RegisterServiceDiscoveryPlugin(p plugins.ServiceDiscoveryPlugin) error {
+	return s.registry.RegisterServiceDiscoveryPlugin(p)
+}
+
 func (s *Server) RegisterGovernanceRule(p plugins.GovernanceRule) error {
 	return s.registry.RegisterGovernanceRule(p)
 }

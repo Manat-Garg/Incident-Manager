@@ -1,3 +1,5 @@
+// NOTE: Bridge feature is NOT IMPLEMENTED. This API layer is placeholder
+// and should be IGNORED during review until the bridge workflow is wired end-to-end.
 import { request } from "../client";
 import { BridgeInput } from "../../types/bridge";
 

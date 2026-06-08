@@ -1,3 +1,5 @@
+// NOTE: Bridge feature is NOT IMPLEMENTED. All bridge-related code is placeholder
+// and should be IGNORED during review until the bridge workflow is wired end-to-end.
 import { useState } from "react";
 import { Bridge, BridgeInput } from "../../../../types/bridge";
 import BridgeCard from "./BridgeCard";

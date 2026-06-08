@@ -8,6 +8,10 @@ type EditableSectionShellProps = {
   hasChanges: boolean;
   /** When omitted, the Edit button is hidden (useful for RBAC read-only views). */
   onEdit?: () => void;
+  /** When provided, renders an "Add" button instead of "Edit". Calls onEdit internally. */
+  onAdd?: () => void;
+  /** Custom label for the primary action button (defaults to "Edit"). */
+  actionLabel?: string;
   onSave: () => void;
   onCancel: () => void;
   children: ReactNode;
@@ -20,10 +24,15 @@ export default function EditableSectionShell({
   isSaving,
   hasChanges,
   onEdit,
+  onAdd,
+  actionLabel,
   onSave,
   onCancel,
   children,
 }: EditableSectionShellProps) {
+  const primaryAction = onAdd ?? onEdit;
+  const label = actionLabel ?? (onAdd ? "Add" : "Edit");
+
   return (
     <div className="surface-card editable-section">
       <div className="table-header">
@@ -50,9 +59,9 @@ export default function EditableSectionShell({
               Cancel
             </button>
           </div>
-        ) : onEdit ? (
-          <button className="topbar-button" type="button" onClick={onEdit}>
-            Edit
+        ) : primaryAction ? (
+          <button className="topbar-button" type="button" onClick={primaryAction}>
+            {label}
           </button>
         ) : null}
       </div>

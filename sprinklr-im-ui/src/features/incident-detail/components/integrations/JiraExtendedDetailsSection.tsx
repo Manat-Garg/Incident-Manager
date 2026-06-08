@@ -158,7 +158,7 @@ export default function JiraExtendedDetailsSection({
   return (
     <div className="surface-card">
       <div className="table-header">
-        <h3>Jira</h3>
+        <h3>Extended Details</h3>
         {isEditing ? (
           <div className="integration-actions-row">
             <button className="topbar-button" type="button" onClick={handleSave} disabled={isSaving}>

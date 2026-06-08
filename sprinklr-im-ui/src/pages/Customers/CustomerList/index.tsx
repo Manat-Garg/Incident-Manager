@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import Breadcrumbs from "../../../components/navigation/Breadcrumbs";
+import PageLayout from "../../../components/layout/PageLayout";
 
 export default function CustomerList() {
   const navigate = useNavigate();
@@ -32,20 +32,17 @@ export default function CustomerList() {
   ];
 
   return (
-    <div className="page-content customers-dashboard">
-      <Breadcrumbs
-        items={[
-          { label: "Home", href: "/" },
-          { label: "Customers" },
-        ]}
-      />
-      <div className="customers-hero">
-        <div>
-          <h2>Customers Dashboard</h2>
-          <p className="muted-text">15 enterprise accounts · Click a customer to view their incident history</p>
-        </div>
-      </div>
-
+    <PageLayout
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Customers" },
+      ]}
+      header={{
+        title: "Customers Dashboard",
+        subtitle: "15 enterprise accounts · Click a customer to view their incident history",
+      }}
+      className="customers-dashboard"
+    >
       <div className="customers-strip">
         {highlights.map((item) => (
           <div className="customers-strip-card" key={item.label}>
@@ -85,6 +82,6 @@ export default function CustomerList() {
         <span className="sprinklr-mark" />
         sprinklr
       </div>
-    </div>
+    </PageLayout>
   );
 }

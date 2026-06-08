@@ -12,21 +12,58 @@ import type { Attachment } from "../types/attachment";
  *
  * Always returns a flat string[] for UI consumption.
  */
+export type NormalizedImportantUrl = {
+  id: string;
+  title: string;
+  url: string;
+};
+
+/**
+ * Normalize important URLs from the backend response.
+ *
+ * Priority:
+ * 1. Normalized important_url_records[] (new backend shape) — preserves name/title
+ * 2. Normalized important_urls[] (array of objects)
+ * 3. metadata.important_urls (legacy string array) — derives title from URL
+ *
+ * Returns {id, title, url}[] for UI consumption.
+ */
 export function normalizeImportantUrls(
   records?: ImportantUrlRecord[],
-  urlObjects?: Array<{ url?: string }>,
+  urlObjects?: Array<{ url?: string; title?: string }>,
   legacyUrls?: string[]
-): string[] {
+): NormalizedImportantUrl[] {
   if (records && records.length > 0) {
-    return records.map((r) => r.url).filter(Boolean);
+    return records.map((r) => ({
+      id: r.id,
+      title: r.title || deriveTitleFromUrl(r.url),
+      url: r.url,
+    })).filter((u) => u.url);
   }
   if (urlObjects && urlObjects.length > 0) {
-    return urlObjects.map((o) => o.url).filter(Boolean) as string[];
+    return urlObjects.map((o, i) => ({
+      id: `url-obj-${i}`,
+      title: o.title || deriveTitleFromUrl(o.url || ""),
+      url: o.url || "",
+    })).filter((u) => u.url);
   }
   if (legacyUrls && legacyUrls.length > 0) {
-    return legacyUrls.filter(Boolean);
+    return legacyUrls.filter(Boolean).map((url, i) => ({
+      id: `legacy-url-${i}`,
+      title: deriveTitleFromUrl(url),
+      url,
+    }));
   }
   return [];
+}
+
+export function deriveTitleFromUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }
 
 /**

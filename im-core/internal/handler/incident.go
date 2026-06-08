@@ -62,10 +62,26 @@ func backfillImportantURLs(incident *models.Incident) {
 	if urls, ok := incident.Metadata["important_urls"]; ok {
 		if urlSlice, ok := urls.([]interface{}); ok {
 			for _, u := range urlSlice {
+				// Handle legacy string format
 				if urlStr, ok := u.(string); ok {
 					incident.ImportantURLs = append(incident.ImportantURLs, models.ImportantURL{
 						ID:         uuid.Nil,
 						IncidentID: incident.ID,
+						URL:        urlStr,
+					})
+					continue
+				}
+				// Handle new object format {title, url}
+				if urlMap, ok := u.(map[string]interface{}); ok {
+					urlStr, _ := urlMap["url"].(string)
+					title, _ := urlMap["title"].(string)
+					if urlStr == "" {
+						continue
+					}
+					incident.ImportantURLs = append(incident.ImportantURLs, models.ImportantURL{
+						ID:         uuid.Nil,
+						IncidentID: incident.ID,
+						Title:      title,
 						URL:        urlStr,
 					})
 				}
@@ -260,11 +276,11 @@ type createIncidentRequest struct {
 	Bridges []bridgeRequest `json:"bridges"`
 	Bridge  *bridgeRequest  `json:"bridge"`
 
-	ImportantURLs   []string         `json:"important_urls"`
-	Attachments     []map[string]any `json:"attachments"`
-	Metadata        map[string]any   `json:"metadata"`
-	ExtendedDetails map[string]any   `json:"extended_details"`
-	TimeToDetect    string           `json:"time_to_detect"`
+	ImportantURLs   []map[string]string `json:"important_urls"`
+	Attachments     []map[string]any    `json:"attachments"`
+	Metadata        map[string]any      `json:"metadata"`
+	ExtendedDetails map[string]any      `json:"extended_details"`
+	TimeToDetect    string              `json:"time_to_detect"`
 }
 
 type transitionRequest struct {
@@ -492,10 +508,16 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 	// Persist Important URLs (dedicated table + metadata for compatibility)
 	// ----------------------------------------------------------------
 
-	for _, urlStr := range req.ImportantURLs {
+	for _, urlEntry := range req.ImportantURLs {
+		urlStr := urlEntry["url"]
+		title := urlEntry["title"]
+		if urlStr == "" {
+			continue
+		}
 		importantURL := models.ImportantURL{
 			ID:         uuid.New(),
 			IncidentID: incident.ID,
+			Title:      title,
 			URL:        urlStr,
 			CreatedAt:  time.Now(),
 			UpdatedAt:  time.Now(),
@@ -908,20 +930,29 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		// Create new important URLs
 		if urlSlice, ok := importantURLs.([]interface{}); ok {
 			for _, u := range urlSlice {
-				if urlStr, ok := u.(string); ok {
-					importantURL := models.ImportantURL{
-						ID:         uuid.New(),
-						IncidentID: incidentID,
-						URL:        urlStr,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
-					}
+				var urlStr, title string
+				if urlMap, ok := u.(map[string]interface{}); ok {
+					urlStr, _ = urlMap["url"].(string)
+					title, _ = urlMap["title"].(string)
+				} else if s, ok := u.(string); ok {
+					urlStr = s
+				}
+				if urlStr == "" {
+					continue
+				}
+				importantURL := models.ImportantURL{
+					ID:         uuid.New(),
+					IncidentID: incidentID,
+					Title:      title,
+					URL:        urlStr,
+					CreatedAt:  time.Now(),
+					UpdatedAt:  time.Now(),
+				}
 
-					if err := tx.Create(&importantURL).Error; err != nil {
-						tx.Rollback()
-						c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save important url"})
-						return
-					}
+				if err := tx.Create(&importantURL).Error; err != nil {
+					tx.Rollback()
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save important url"})
+					return
 				}
 			}
 		}

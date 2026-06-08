@@ -3,17 +3,20 @@ import { LifecycleTimestamps } from "../../utils/lifecycle";
 import { buildLifecycleStages } from "../../utils/workflow";
 import { formatDuration } from "../../../../utils/duration";
 import { WorkflowConfig } from "../../../../types/workflow";
+import { Incident } from "../../../../types/incident";
 import EditableSectionShell from "../../../../components/shared/EditableSectionShell";
 import LifecycleTimelineItem from "../lifecycle/LifecycleTimelineItem";
 import LifecycleMetricsDisplay from "../lifecycle/LifecycleMetrics";
 import { useCan } from "../../../../rbac/hooks";
-import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
+import { INCIDENT_UPDATE, INCIDENT_TRANSITION } from "../../../../rbac/permissions";
 
 type IncidentLifecyclePanelProps = {
+  incident: Incident | null;
   lifecycleTimestamps: LifecycleTimestamps | null;
   derivedMetrics: import("../../utils/lifecycle").LifecycleMetric[] | null;
   workflowConfig?: WorkflowConfig;
   onUpdateTimestamp: (key: string, timestamp: string | null) => void;
+  onOpenStatusModal?: () => void;
   loading?: boolean;
 };
 
@@ -31,13 +34,16 @@ function computeDurationFromPrev(
 }
 
 export default function IncidentLifecyclePanel({
+  incident,
   lifecycleTimestamps,
   derivedMetrics,
   workflowConfig,
   onUpdateTimestamp,
+  onOpenStatusModal,
   loading = false,
 }: IncidentLifecyclePanelProps) {
   const canEdit = useCan(INCIDENT_UPDATE);
+  const canTransition = useCan(INCIDENT_TRANSITION);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -47,12 +53,23 @@ export default function IncidentLifecyclePanel({
     [lifecycleTimestamps, workflowConfig]
   );
 
+  const pendingStates = useMemo(() => {
+    const set = new Set<string>();
+    for (const stage of stages) {
+      if (!stage.timestamp) {
+        set.add(stage.key);
+      }
+    }
+    return set;
+  }, [stages]);
+
   const hasChanges = useMemo(() => {
     if (!lifecycleTimestamps) return false;
     return Object.entries(draft).some(([key, val]) => {
+      if (pendingStates.has(key)) return false;
       return val !== lifecycleTimestamps[key];
     });
-  }, [draft, lifecycleTimestamps]);
+  }, [draft, lifecycleTimestamps, pendingStates]);
 
   const enterEdit = useCallback(() => {
     if (!lifecycleTimestamps) return;
@@ -79,6 +96,7 @@ export default function IncidentLifecyclePanel({
     try {
       for (const stage of stages) {
         const key = stage.key;
+        if (pendingStates.has(key)) continue;
         const newVal = draft[key];
         const oldVal = lifecycleTimestamps[key];
         if (newVal !== undefined && newVal !== oldVal) {
@@ -90,13 +108,14 @@ export default function IncidentLifecyclePanel({
     } finally {
       setIsSaving(false);
     }
-  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp]);
+  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp, pendingStates]);
 
   const updateDraft = useCallback((key: string, value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
   }, []);
 
   const totalStages = stages.length;
+  const currentState = incident?.state ?? "";
 
   return (
     <EditableSectionShell
@@ -119,9 +138,22 @@ export default function IncidentLifecyclePanel({
         </div>
       ) : (
         <>
+          {canTransition && onOpenStatusModal && (
+            <div className="lifecycle-status-action-row">
+              <button
+                type="button"
+                className="topbar-button"
+                onClick={onOpenStatusModal}
+              >
+                Change Status
+              </button>
+            </div>
+          )}
           <div className="lifecycle-timeline">
             {stages.map((stage, index) => {
               const key = stage.key;
+              const isPending = pendingStates.has(key);
+              const isCurrent = key === currentState;
               const editValue = isEditing
                 ? (draft[key] ?? lifecycleTimestamps?.[key] ?? "")
                 : "";
@@ -136,6 +168,8 @@ export default function IncidentLifecyclePanel({
                   isEditing={isEditing}
                   isLast={index === totalStages - 1}
                   editValue={editValue ?? ""}
+                  isPending={isPending}
+                  isCurrent={isCurrent}
                   onEditChange={(value) => {
                     updateDraft(key, value);
                   }}

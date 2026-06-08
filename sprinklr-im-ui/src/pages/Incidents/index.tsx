@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useDashboard } from "../../features/incidents/hooks/useDashboard";
 import DashboardFilters from "../../features/incidents/components/DashboardFilters";
 import IncidentsTable from "../../features/incidents/components/IncidentsTable";
-import Breadcrumbs from "../../components/navigation/Breadcrumbs";
+import PageLayout from "../../components/layout/PageLayout";
 
 export default function IncidentsList() {
   const navigate = useNavigate();
@@ -19,24 +19,19 @@ export default function IncidentsList() {
   } = useDashboard();
 
   return (
-    <div className="page-content incidents-list">
-      <Breadcrumbs
-        items={[
-          { label: "Home", href: "/" },
-          { label: "Incidents" },
-        ]}
-      />
-      <header className="incidents-list-header">
-        <div>
-          <h1>All Incidents</h1>
-          <p className="muted-text">
-            {isLoadingIncidents
-              ? "Loading incidents..."
-              : incidentLoadError ?? `${filteredIncidents.length} incidents · Click any row to view details`}
-          </p>
-        </div>
-      </header>
-
+    <PageLayout
+      breadcrumbs={[
+        { label: "Home", href: "/" },
+        { label: "Incidents" },
+      ]}
+      header={{
+        title: "All Incidents",
+        subtitle: isLoadingIncidents
+          ? "Loading incidents..."
+          : incidentLoadError ?? `${filteredIncidents.length} incidents · Click any row to view details`,
+      }}
+      className="incidents-list"
+    >
       <DashboardFilters
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -54,6 +49,6 @@ export default function IncidentsList() {
           onSelectIncident={(id) => navigate(`/incident/${id}`)}
         />
       </div>
-    </div>
+    </PageLayout>
   );
 }

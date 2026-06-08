@@ -43,6 +43,10 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		dashboardHandler.GetDashboard,
 	)
 
+	// Protected services endpoint (RBAC)
+	api.GET("/services", middleware.RequirePermission("incident.create"), func(c *gin.Context) {
+		getServices(c, registry)
+	})
 	api.POST("/incident",
 		middleware.RequirePermission("incident.create"),
 		incidentHandler.Create,

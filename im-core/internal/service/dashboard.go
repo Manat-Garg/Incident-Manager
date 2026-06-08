@@ -1,7 +1,6 @@
 package service
 
 import (
-	"strings"
 	"time"
 
 	wfconfig "github.com/sprinklr/im-core/config"
@@ -127,8 +126,7 @@ func (s *DashboardService) computeOverview(window DashboardAggregationWindow) (O
 	}
 
 	// Resolved today: transitioned into a terminal state during current day
-	// Use StateTiming records where state is terminal and exited_at is set
-	// (meaning the incident entered that terminal state today)
+	// Use StateTiming records where state is terminal
 	resolvedQuery := s.db.Table("state_timings").
 		Select("COUNT(DISTINCT incident_id)").
 		Joins("JOIN incidents ON incidents.id = state_timings.incident_id").
@@ -136,7 +134,6 @@ func (s *DashboardService) computeOverview(window DashboardAggregationWindow) (O
 		Where("state_timings.entered_at >= ? AND state_timings.entered_at < ?", todayStart, todayEnd)
 
 	// Only count incidents that are currently in a terminal state
-	// to avoid double-counting if an incident was resolved, reopened, etc.
 	resolvedQuery = resolvedQuery.Where("incidents.current_state IN ?", terminalStates)
 
 	if err := resolvedQuery.Count(&overview.ResolvedToday).Error; err != nil {
@@ -150,6 +147,7 @@ func (s *DashboardService) computeOverview(window DashboardAggregationWindow) (O
 // Always returns every metric defined in workflow configuration, even when
 // no qualifying incidents exist to calculate a value.
 // Metrics are returned in the order defined by workflow transitions.
+// Uses a single aggregation query (GROUP BY state) instead of N+1 queries.
 func (s *DashboardService) computeWorkflowMetrics(window DashboardAggregationWindow) ([]WorkflowMetric, error) {
 	if s.wf == nil {
 		return nil, nil
@@ -158,7 +156,9 @@ func (s *DashboardService) computeWorkflowMetrics(window DashboardAggregationWin
 	timingKeyToLabel := s.wf.TimingLabels
 	timingKeyToState := s.buildTimingKeyToStateMap()
 
+	// Build metrics in workflow transition order
 	metrics := make([]WorkflowMetric, 0, len(timingKeyToLabel))
+	statesNeeded := make(map[string]bool)
 
 	for _, transition := range s.wf.Transitions {
 		if transition.TimingKey == "" {
@@ -179,46 +179,70 @@ func (s *DashboardService) computeWorkflowMetrics(window DashboardAggregationWin
 		}
 
 		if hasState && s.db != nil {
-			type timingResult struct {
-				AvgSeconds *float64
-				Samples    int64
-			}
-
-			var result timingResult
-
-			query := s.db.Table("state_timings").
-				Select("AVG(EXTRACT(EPOCH FROM (state_timings.entered_at - incidents.created_at))) as avg_seconds, COUNT(*) as samples").
-				Joins("JOIN incidents ON incidents.id = state_timings.incident_id").
-				Where("state_timings.state = ?", stateName).
-				Where("incidents.created_at >= ?", window.Since).
-				Where("incidents.created_at <= ?", window.Until).
-				Scan(&result)
-
-			if query.Error != nil {
-				return nil, query.Error
-			}
-
-			metric.Samples = result.Samples
-			if result.Samples > 0 && result.AvgSeconds != nil {
-				rounded := roundTo2(*result.AvgSeconds)
-				metric.Value = &rounded
-			}
+			statesNeeded[stateName] = true
 		}
 
 		metrics = append(metrics, metric)
+	}
+
+	// Single aggregation query for all metrics at once
+	if len(statesNeeded) > 0 {
+		type timingResult struct {
+			State      string
+			AvgSeconds *float64
+			Samples    int64
+		}
+
+		var results []timingResult
+
+		states := make([]string, 0, len(statesNeeded))
+		for state := range statesNeeded {
+			states = append(states, state)
+		}
+
+		query := s.db.Table("state_timings").
+			Select("state_timings.state as state, AVG(EXTRACT(EPOCH FROM (state_timings.entered_at - incidents.created_at))) as avg_seconds, COUNT(*) as samples").
+			Joins("JOIN incidents ON incidents.id = state_timings.incident_id").
+			Where("state_timings.state IN ?", states).
+			Where("incidents.created_at >= ?", window.Since).
+			Where("incidents.created_at <= ?", window.Until).
+			Group("state_timings.state").
+			Scan(&results)
+
+		if query.Error != nil {
+			return nil, query.Error
+		}
+
+		// Map results back to metrics
+		stateToResult := make(map[string]*timingResult, len(results))
+		for i := range results {
+			stateToResult[results[i].State] = &results[i]
+		}
+
+		for i := range metrics {
+			stateName := timingKeyToState[metrics[i].Key]
+			if r, ok := stateToResult[stateName]; ok {
+				metrics[i].Samples = r.Samples
+				if r.Samples > 0 && r.AvgSeconds != nil {
+					rounded := roundTo2(*r.AvgSeconds)
+					metrics[i].Value = &rounded
+				}
+			}
+		}
 	}
 
 	return metrics, nil
 }
 
 // computeActiveIncidents returns lightweight summaries of active incidents.
+// Sorting is done in SQL using CASE WHEN for severity ranking.
 func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, error) {
 	terminalStates := s.terminalStateNames()
 
 	var incidents []models.Incident
 	if err := s.db.Model(&models.Incident{}).
 		Where("current_state NOT IN ?", terminalStates).
-		Order("created_at DESC").
+		Order(severityOrderSQL() + ", created_at ASC").
 		Find(&incidents).Error; err != nil {
 		return nil, err
 	}
@@ -238,34 +262,27 @@ func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, er
 		})
 	}
 
-	// Sort: severity descending (P1/critical first), then age descending (oldest first)
-	severityRank := func(sev string) int {
-		switch strings.ToLower(strings.TrimSpace(sev)) {
-		case "p1", "sev0", "critical":
-			return 0
-		case "p2", "sev1", "high":
-			return 1
-		case "p3", "sev2", "medium":
-			return 2
-		case "p4", "sev3", "low":
-			return 3
-		default:
-			return 4
-		}
-	}
-
-	for i := 0; i < len(summaries); i++ {
-		for j := i + 1; j < len(summaries); j++ {
-			ri := severityRank(summaries[i].Severity)
-			rj := severityRank(summaries[j].Severity)
-			shouldSwap := ri > rj || (ri == rj && summaries[i].CreatedAt.After(summaries[j].CreatedAt))
-			if shouldSwap {
-				summaries[i], summaries[j] = summaries[j], summaries[i]
-			}
-		}
-	}
-
 	return summaries, nil
+}
+
+// severityOrderSQL returns a SQL CASE expression for ordering incidents
+// by severity (P1/critical first, then P2, P3, P4, then unknown).
+func severityOrderSQL() string {
+	return `CASE LOWER(severity)
+		WHEN 'p1' THEN 0
+		WHEN 'sev0' THEN 0
+		WHEN 'critical' THEN 0
+		WHEN 'p2' THEN 1
+		WHEN 'sev1' THEN 1
+		WHEN 'high' THEN 1
+		WHEN 'p3' THEN 2
+		WHEN 'sev2' THEN 2
+		WHEN 'medium' THEN 2
+		WHEN 'p4' THEN 3
+		WHEN 'sev3' THEN 3
+		WHEN 'low' THEN 3
+		ELSE 4
+	END`
 }
 
 // terminalStateNames returns the names of all terminal states from workflow config.

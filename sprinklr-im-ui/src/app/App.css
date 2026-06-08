@@ -8304,12 +8304,10 @@ body,
   display: inline-block;
   height: 14px;
   border-radius: 6px;
-  background: linear-gradient(
-    90deg,
-    var(--surface-3) 25%,
-    #e8ecf1 50%,
-    var(--surface-3) 75%
-  );
+  background: linear-gradient(90deg,
+      var(--surface-3) 25%,
+      #e8ecf1 50%,
+      var(--surface-3) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
@@ -8325,12 +8323,10 @@ body,
 
 .workflow-skeleton .skeleton-line:first-child {
   height: 13px;
-  background: linear-gradient(
-    90deg,
-    rgba(25, 118, 210, 0.08) 25%,
-    rgba(25, 118, 210, 0.15) 50%,
-    rgba(25, 118, 210, 0.08) 75%
-  );
+  background: linear-gradient(90deg,
+      rgba(25, 118, 210, 0.08) 25%,
+      rgba(25, 118, 210, 0.15) 50%,
+      rgba(25, 118, 210, 0.08) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
@@ -8344,8 +8340,13 @@ body,
 }
 
 @keyframes skeleton-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+
+  100% {
+    background-position: -200% 0;
+  }
 }
 
 /* ============================================================
@@ -8386,23 +8387,19 @@ body,
    ============================================================ */
 
 [data-theme="dark"] .skeleton-line {
-  background: linear-gradient(
-    90deg,
-    var(--surface-2) 25%,
-    rgba(255, 255, 255, 0.06) 50%,
-    var(--surface-2) 75%
-  );
+  background: linear-gradient(90deg,
+      var(--surface-2) 25%,
+      rgba(255, 255, 255, 0.06) 50%,
+      var(--surface-2) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
 
 [data-theme="dark"] .workflow-skeleton .skeleton-line:first-child {
-  background: linear-gradient(
-    90deg,
-    rgba(25, 118, 210, 0.12) 25%,
-    rgba(25, 118, 210, 0.22) 50%,
-    rgba(25, 118, 210, 0.12) 75%
-  );
+  background: linear-gradient(90deg,
+      rgba(25, 118, 210, 0.12) 25%,
+      rgba(25, 118, 210, 0.22) 50%,
+      rgba(25, 118, 210, 0.12) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }

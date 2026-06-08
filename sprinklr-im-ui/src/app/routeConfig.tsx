@@ -41,7 +41,7 @@ import AdvancedAnalytics from "../pages/AdvancedAnalytics/index";
 import Unauthorized from "../pages/Unauthorized/index";
 
 /* Icons */
-import { LayoutDashboard, Siren, Users, Radio, TrendingUp, FilePlus, FileSearch, BarChart3, ShieldAlert } from "lucide-react";
+import { LayoutDashboard, Siren, Users, TrendingUp, FilePlus, FileSearch, ShieldAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /* Permission constants */
@@ -118,13 +118,6 @@ export const routeConfigs: RouteConfig[] = [
   {
     path: "/customer/:customerId",
     Component: CustomerDetail,
-    showInNav: false,
-  },
-  {
-    path: "/bridge",
-    label: "Bridge",
-    icon: Radio,
-    Component: () => null,
     showInNav: false,
   },
   {

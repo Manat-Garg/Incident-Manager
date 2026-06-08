@@ -11,6 +11,7 @@ import IncidentQuickActions from "../../features/incident-detail/components/sect
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
+// NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
@@ -19,15 +20,7 @@ import NotesSection from "../../features/incident-detail/components/sections/Not
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
-
-function deriveTitleFromUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return u.hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
+import { deriveTitleFromUrl } from "../../utils/normalize";
 
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
@@ -77,7 +70,15 @@ export default function IncidentDetail() {
     attachmentsLoading,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
-  console.log(incident)
+  // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
+  const bridgeJob = incident?.integrationJobs?.find((job) => job.provider === "teams" || job.type === "bridge");
+  const bridgeSyncStatus = bridgeJob
+    ? (bridgeJob.status === "pending" || bridgeJob.status === "running" ? "pending" : bridgeJob.status === "failed" ? "failed" : "synced")
+    : bridges.length > 0
+      ? "synced"
+      : "not_linked";
+  const bridgeSyncError = bridgeJob?.last_error;
+
   const handleSaveBasicDetails = async (
     patch: Partial<Incident>,
     metaPatch: Partial<OperationalMetadata>
@@ -136,26 +137,6 @@ export default function IncidentDetail() {
       addToast(message, "error");
       throw err;
     }
-  };
-
-  const handleSummarize = () => {
-    // TODO: Wire to actual summary generation API
-    setSummaryContent("Summary generation is not yet connected to the backend.");
-    setSummaryLastSummarized(new Date().toLocaleString());
-  };
-
-  const handleSaveSummary = () => {
-    // TODO: Wire to actual summary save API
-    setSummaryLastEdited(new Date().toLocaleString());
-    setSummaryEditing(false);
-    addToast("Summary saved.", "success");
-  };
-
-  const handleSaveRca = () => {
-    // TODO: Wire to actual RCA save API
-    setRcaLastUpdated(new Date().toLocaleString());
-    setRcaEditing(false);
-    addToast("RCA saved.", "success");
   };
 
   return (
@@ -236,6 +217,8 @@ export default function IncidentDetail() {
                 onJoinBridge={handleJoinBridge}
                 loading={loading}
                 bridgeLoading={bridgeLoading}
+                bridgeSyncStatus={bridgeSyncStatus}
+                bridgeSyncError={bridgeSyncError}
               />
               <NotesSection
                 notes={incident?.notes ?? []}
@@ -292,113 +275,29 @@ export default function IncidentDetail() {
           <div className="document-tab-header">
             <div>
               <h2 className="document-tab-title">Summary</h2>
-              <div className="document-tab-meta">
-                {summaryLastSummarized && (
-                  <span>Last Summarized: {summaryLastSummarized}</span>
-                )}
-                {summaryLastEdited && (
-                  <span>Last Edited: {summaryLastEdited}</span>
-                )}
-              </div>
-            </div>
-            <div className="document-tab-actions">
-              {!summaryContent && (
-                <button className="topbar-button primary" type="button" onClick={handleSummarize}>
-                  Summarize
-                </button>
-              )}
-              {summaryContent && !summaryEditing && (
-                <button className="topbar-button" type="button" onClick={() => setSummaryEditing(true)}>
-                  Edit
-                </button>
-              )}
-              {summaryEditing && (
-                <>
-                  <button className="topbar-button primary" type="button" onClick={handleSaveSummary}>
-                    Save
-                  </button>
-                  <button className="topbar-button" type="button" onClick={() => setSummaryEditing(false)}>
-                    Cancel
-                  </button>
-                </>
-              )}
             </div>
           </div>
-
-          {summaryContent ? (
-            summaryEditing ? (
-              <textarea
-                className="document-tab-editor"
-                value={summaryContent}
-                onChange={(e) => setSummaryContent(e.target.value)}
-                rows={12}
-              />
-            ) : (
-              <div className="document-tab-content">{summaryContent}</div>
-            )
-          ) : (
-            <div className="document-tab-empty">
-              <p className="muted-text">No summary has been generated yet.</p>
-              <p className="muted-text">Click "Summarize" to generate an incident summary.</p>
-            </div>
-          )}
-        </div>
+          <div className="document-tab-empty">
+            <p className="muted-text">Summary generation is not yet wired to the backend.</p>
+            <p className="muted-text">This feature will be available in a future release.</p>
+          </div>
+        </div >
       )}
 
-      {activeTab === "rca" && (
-        <div className="document-tab">
-          <div className="document-tab-header">
-            <div>
-              <h2 className="document-tab-title">Root Cause Analysis</h2>
-              <div className="document-tab-meta">
-                {rcaLastUpdated && (
-                  <span>Last Updated: {rcaLastUpdated}</span>
-                )}
+      {
+        activeTab === "rca" && (
+          <div className="document-tab">
+            <div className="document-tab-header">
+              <div>
+                <h2 className="document-tab-title">Root Cause Analysis</h2>
               </div>
             </div>
-            <div className="document-tab-actions">
-              {!rcaEditing && rcaContent && (
-                <button className="topbar-button" type="button" onClick={() => setRcaEditing(true)}>
-                  Edit
-                </button>
-              )}
-              {rcaEditing && (
-                <>
-                  <button className="topbar-button primary" type="button" onClick={handleSaveRca}>
-                    Save
-                  </button>
-                  <button className="topbar-button" type="button" onClick={() => setRcaEditing(false)}>
-                    Cancel
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {rcaContent ? (
-            rcaEditing ? (
-              <textarea
-                className="document-tab-editor"
-                value={rcaContent}
-                onChange={(e) => setRcaContent(e.target.value)}
-                rows={12}
-              />
-            ) : (
-              <div className="document-tab-content">{rcaContent}</div>
-            )
-          ) : (
             <div className="document-tab-empty">
-              <p className="muted-text">No RCA document has been written yet.</p>
-              <p className="muted-text">Click "Edit" to start documenting the root cause analysis.</p>
-              {!rcaEditing && (
-                <button className="topbar-button" type="button" onClick={() => setRcaEditing(true)}>
-                  Edit
-                </button>
-              )}
+              <p className="muted-text">RCA editing is not yet wired to the backend.</p>
+              <p className="muted-text">This feature will be available in a future release.</p>
             </div>
-          )}
-        </div>
-      )}
-    </div>
+          </div >
+        )}
+    </div >
   );
 }

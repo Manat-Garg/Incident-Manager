@@ -4,6 +4,7 @@ import EditableSectionShell from "../../../../components/shared/EditableSectionS
 import { useCan } from "../../../../rbac/hooks";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { ImportantUrlItem } from "../../../../types/incident";
+import { deriveTitleFromUrl } from "../../../../utils/normalize";
 
 export type LinkItem = {
   id: string;
@@ -15,15 +16,6 @@ type ImportantUrlsSectionProps = {
   urls: ImportantUrlItem[];
   onSave: (urls: LinkItem[]) => Promise<void>;
 };
-
-function deriveTitleFromUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    return u.hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
 
 function toLinkItems(urls: ImportantUrlItem[]): LinkItem[] {
   return urls.map((u, i) => ({
@@ -166,7 +158,7 @@ export default function ImportantUrlsSection({ urls, onSave }: ImportantUrlsSect
                       </button>
                     </div>
                   </div>
-                ) : isEditingMode ? (
+                ) : isEditing ? (
                   <div className="important-url-view-mode">
                     <div className="important-url-content">
                       <span className="important-url-title">{displayTitle}</span>

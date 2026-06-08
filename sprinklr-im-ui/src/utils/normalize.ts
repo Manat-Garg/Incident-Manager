@@ -57,7 +57,7 @@ export function normalizeImportantUrls(
   return [];
 }
 
-function deriveTitleFromUrl(url: string): string {
+export function deriveTitleFromUrl(url: string): string {
   try {
     const u = new URL(url);
     return u.hostname.replace(/^www\./, "");

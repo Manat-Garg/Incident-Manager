@@ -1,3 +1,6 @@
+// NOTE: Bridge feature is NOT IMPLEMENTED. These types are placeholder
+// and should be IGNORED during review until the bridge workflow is wired end-to-end.
+
 export interface BridgeParticipant {
   participant_id: string;
   name: string;

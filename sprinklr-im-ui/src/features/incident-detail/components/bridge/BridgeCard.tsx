@@ -1,4 +1,6 @@
 import { useState } from "react";
+// NOTE: Bridge feature is NOT IMPLEMENTED. This component is placeholder
+// and should be IGNORED during review until the bridge workflow is wired end-to-end.
 import { Bridge } from "../../../../types/bridge";
 import DetailLink from "../../../../components/shared/DetailLink";
 

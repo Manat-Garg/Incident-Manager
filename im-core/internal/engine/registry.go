@@ -10,11 +10,12 @@ import (
 // PluginRegistry manages the ticketing plugin.
 // Only one ticketing plugin can be registered.
 type PluginRegistry struct {
-	ticketingPlugin plugins.TicketingPlugin
-	notifierPlugin  plugins.NotifierPlugin
-	bridgePlugins   map[string]plugins.BridgePlugin
-	governanceRules map[string]plugins.GovernanceRule
-	mu              sync.RWMutex
+	ticketingPlugin          plugins.TicketingPlugin
+	notifierPlugin           plugins.NotifierPlugin
+	serviceDiscoveryPlugin   plugins.ServiceDiscoveryPlugin
+	bridgePlugins            map[string]plugins.BridgePlugin
+	governanceRules          map[string]plugins.GovernanceRule
+	mu                       sync.RWMutex
 }
 
 // NewPluginRegistry creates a new plugin registry.
@@ -56,6 +57,27 @@ func (pr *PluginRegistry) GetNotifierPlugin() (plugins.NotifierPlugin, error) {
 	}
 
 	return pr.notifierPlugin, nil
+}
+
+// RegisterServiceDiscoveryPlugin registers the service discovery plugin.
+func (pr *PluginRegistry) RegisterServiceDiscoveryPlugin(p plugins.ServiceDiscoveryPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.serviceDiscoveryPlugin = p
+	return nil
+}
+
+// GetServiceDiscoveryPlugin returns the registered service discovery plugin.
+func (pr *PluginRegistry) GetServiceDiscoveryPlugin() (plugins.ServiceDiscoveryPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.serviceDiscoveryPlugin == nil {
+		return nil, fmt.Errorf("service discovery plugin not registered")
+	}
+
+	return pr.serviceDiscoveryPlugin, nil
 }
 
 // GetTicketingPlugin returns the registered ticketing plugin.

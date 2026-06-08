@@ -84,6 +84,19 @@ async function loadOptions(): Promise<FormOptions> {
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
+    const results = await Promise.allSettled([
+      getServices(),
+      getTeams(),
+      getCustomers(),
+      getEnvironments(),
+      getRegions(),
+      getSources(),
+      getCauses(),
+      getSolutions(),
+      getComponents(),
+      getBridges(),
+    ]);
+
     const [
       servicesResult,
       teamsResult,
@@ -95,60 +108,56 @@ async function loadOptions(): Promise<FormOptions> {
       solutionsResult,
       componentsResult,
       bridgesResult,
-    ] = await Promise.all([
-      loadOption(getServices, fallbackServiceOptions, "services"),
-      loadOption(getTeams, fallbackTeamOptions, "teams"),
-      loadOption(getCustomers, [], "customers"),
-      loadOption(getEnvironments, fallbackEnvironmentOptions, "environments"),
-      loadOption(getRegions, fallbackRegionOptions, "regions"),
-      loadOption(getSources, fallbackSourceOptions, "sources"),
-      loadOption(getCauses, fallbackCauseOptions, "causes"),
-      loadOption(getSolutions, fallbackSolutionOptions, "solutions"),
-      loadOption(getComponents, fallbackComponentOptions, "components"),
-      loadOption(getBridges, fallbackExistingBridges, "bridges"),
-    ]);
+    ] = results as [
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<Array<{ name: string }>>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<string[]>,
+      PromiseSettledResult<Array<{ id: string; name: string }>>
+    ];
 
-    const services = servicesResult.value;
-    const teams = teamsResult.value;
-    const customers = customersResult.value;
-    const environments = environmentsResult.value;
-    const regions = regionsResult.value;
-    const sources = sourcesResult.value;
-    const causes = causesResult.value;
-    const solutions = solutionsResult.value;
-    const components = componentsResult.value;
-    const bridges = bridgesResult.value;
-    const customerNames = customers.map((c) => c.name);
-    const firstError = [
-      servicesResult.error,
-      teamsResult.error,
-      customersResult.error,
-      environmentsResult.error,
-      regionsResult.error,
-      sourcesResult.error,
-      causesResult.error,
-      solutionsResult.error,
-      componentsResult.error,
-      bridgesResult.error,
-    ].find(Boolean) ?? null;
+    const resolveArray = <T>(result: PromiseSettledResult<T[]>, fallback: T[]) =>
+      result.status === "fulfilled" && result.value?.length ? result.value : fallback;
+
+    const teams = resolveArray(teamsResult, fallbackTeamOptions);
+    const customers = resolveArray(customersResult, []);
+    const customerNames = customers.length
+      ? customers.map((c) => c.name)
+      : fallbackCustomerOptions;
+    const environments = resolveArray(environmentsResult, fallbackEnvironmentOptions);
+    const regions = resolveArray(regionsResult, fallbackRegionOptions);
+    const sources = resolveArray(sourcesResult, fallbackSourceOptions);
+    const causes = resolveArray(causesResult, fallbackCauseOptions);
+    const solutions = resolveArray(solutionsResult, fallbackSolutionOptions);
+    const components = resolveArray(componentsResult, fallbackComponentOptions);
+    const bridges = resolveArray(bridgesResult, fallbackExistingBridges);
+
+    const hasPartialFailure = results.some((result) => result.status === "rejected");
 
     cachedOptions = {
-      serviceOptions: services?.length ? services : fallbackServiceOptions,
-      teamOptions: teams?.length ? teams : fallbackTeamOptions,
-      customerOptions: customerNames?.length ? customerNames : fallbackCustomerOptions,
-      extendedCustomerOptions: customerNames?.length
+      serviceOptions: resolveArray(servicesResult, fallbackServiceOptions),
+      teamOptions: teams,
+      customerOptions: customerNames.length ? customerNames : fallbackCustomerOptions,
+      extendedCustomerOptions: customerNames.length
         ? ["No customer impact", ...customerNames]
         : fallbackExtendedCustomerOptions,
-      existingBridges: bridges?.length ? bridges : fallbackExistingBridges,
+      existingBridges: bridges,
       stakeholderOptions: fallbackStakeholderOptions,
-      solutionOptions: solutions?.length ? solutions : fallbackSolutionOptions,
-      causeOptions: causes?.length ? causes : fallbackCauseOptions,
-      environmentOptions: environments?.length ? environments : fallbackEnvironmentOptions,
-      regionOptions: regions?.length ? regions : fallbackRegionOptions,
-      sourceOptions: sources?.length ? sources : fallbackSourceOptions,
-      componentOptions: components?.length ? components : fallbackComponentOptions,
+      solutionOptions: solutions,
+      causeOptions: causes,
+      environmentOptions: environments,
+      regionOptions: regions,
+      sourceOptions: sources,
+      componentOptions: components,
       isLoading: false,
-      error: firstError,
+      error: hasPartialFailure
+        ? new Error("Some form option groups failed to load; using fallback values.")
+        : null,
     };
 
     return cachedOptions;

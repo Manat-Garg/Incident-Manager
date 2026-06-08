@@ -33,7 +33,10 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	api.GET("/workflow/states", getStates)
 	api.GET("/workflow/transitions", getTransitions)
 	api.GET("/workflow/timing-keys", getTimingKeys)
-
+	// Protected services endpoint (RBAC)
+	api.GET("/services", middleware.RequirePermission("incident.create"), func(c *gin.Context) {
+		getServices(c, registry)
+	})
 	api.POST("/incident",
 		middleware.RequirePermission("incident.create"),
 		incidentHandler.Create,

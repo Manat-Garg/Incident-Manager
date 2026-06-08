@@ -4,12 +4,16 @@ initial_state: investigating
 states:
   - name: investigating
     label: Investigating
+
   - name: mitigating
     label: Mitigating
+
   - name: monitoring
     label: Monitoring
+
   - name: resolved
     label: Resolved
+
   - name: closed
     label: Closed
     is_terminal: true
@@ -21,6 +25,7 @@ transitions:
 
   - from: mitigating
     to: monitoring
+    timing_key: monitored_at
 
   - from: monitoring
     to: resolved
@@ -28,6 +33,7 @@ transitions:
 
   - from: resolved
     to: closed
+    timing_key: closed_at
     rules:
       - type: rca_approved
       - type: stakeholder_assigned
@@ -35,16 +41,16 @@ transitions:
         name: custom_rule
 
 timing_labels:
-  detected_at: "MTTD"
-  ack_at: "MTTA"
   mitigated_at: "MTTM"
+  monitored_at: "MTTS"
   resolved_at: "MTTR"
+  closed_at: "MTTC"
 
 ticket_status_mapping:
   investigating: "In Progress"
+  identified: "In Progress"
   mitigating: "In Progress"
   monitoring: "In Review"
-  # Jira workflow does not allow direct transition from "In Review" to "Done".
-  # "Documentation" is an intermediate required state before closing the ticket.
-  resolved: "Documentation" 
+
+  resolved: "Documentation"
   closed: "Done"

@@ -1,0 +1,308 @@
+package service
+
+import (
+	"strings"
+	"time"
+
+	wfconfig "github.com/sprinklr/im-core/config"
+	"github.com/sprinklr/im-core/models"
+	"gorm.io/gorm"
+)
+
+// DashboardAggregationWindow defines the time window for dashboard metrics.
+type DashboardAggregationWindow struct {
+	Since time.Time
+	Until time.Time
+}
+
+// DefaultAggregationWindow returns the default 30-day aggregation window.
+func DefaultAggregationWindow() DashboardAggregationWindow {
+	now := time.Now().UTC()
+	return DashboardAggregationWindow{
+		Since: now.AddDate(0, 0, -30),
+		Until: now,
+	}
+}
+
+// DashboardResponse is the top-level dashboard payload.
+type DashboardResponse struct {
+	Overview        OverviewMetrics         `json:"overview"`
+	WorkflowMetrics []WorkflowMetric        `json:"workflow_metrics"`
+	ActiveIncidents []ActiveIncidentSummary `json:"active_incidents"`
+}
+
+// OverviewMetrics contains the four key incident counters.
+type OverviewMetrics struct {
+	ActiveIncidents   int64 `json:"active_incidents"`
+	CriticalIncidents int64 `json:"critical_incidents"`
+	CreatedToday      int64 `json:"created_today"`
+	ResolvedToday     int64 `json:"resolved_today"`
+}
+
+// WorkflowMetric represents a single workflow metric derived from workflow config.
+type WorkflowMetric struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Value   *float64 `json:"value"`
+	Unit    string   `json:"unit"`
+	Samples int64    `json:"samples"`
+}
+
+// ActiveIncidentSummary is a lightweight incident summary for the active list.
+type ActiveIncidentSummary struct {
+	ID           string    `json:"id"`
+	DisplayID    string    `json:"display_id"`
+	Title        string    `json:"title"`
+	Severity     string    `json:"severity"`
+	Team         string    `json:"team"`
+	Service      string    `json:"service"`
+	CurrentState string    `json:"current_state"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// DashboardService aggregates dashboard data from incident and workflow sources.
+type DashboardService struct {
+	db *gorm.DB
+	wf *wfconfig.WorkflowConfig
+}
+
+// NewDashboardService creates a new dashboard aggregation service.
+func NewDashboardService(db *gorm.DB, wf *wfconfig.WorkflowConfig) *DashboardService {
+	return &DashboardService{db: db, wf: wf}
+}
+
+// GetDashboard returns the complete dashboard payload.
+func (s *DashboardService) GetDashboard(window DashboardAggregationWindow) (*DashboardResponse, error) {
+	overview, err := s.computeOverview(window)
+	if err != nil {
+		return nil, err
+	}
+
+	workflowMetrics, err := s.computeWorkflowMetrics(window)
+	if err != nil {
+		return nil, err
+	}
+
+	activeIncidents, err := s.computeActiveIncidents()
+	if err != nil {
+		return nil, err
+	}
+
+	return &DashboardResponse{
+		Overview:        overview,
+		WorkflowMetrics: workflowMetrics,
+		ActiveIncidents: activeIncidents,
+	}, nil
+}
+
+// computeOverview calculates the four overview counters.
+func (s *DashboardService) computeOverview(window DashboardAggregationWindow) (OverviewMetrics, error) {
+	terminalStates := s.terminalStateNames()
+
+	var overview OverviewMetrics
+
+	// Active incidents: current_state is NOT terminal
+	if err := s.db.Model(&models.Incident{}).
+		Where("current_state NOT IN ?", terminalStates).
+		Count(&overview.ActiveIncidents).Error; err != nil {
+		return overview, err
+	}
+
+	// Critical incidents: active AND severity is P1 or P2
+	if err := s.db.Model(&models.Incident{}).
+		Where("current_state NOT IN ?", terminalStates).
+		Where("LOWER(severity) IN ?", []string{"p1", "p2", "sev0", "sev1", "sev2", "critical", "high"}).
+		Count(&overview.CriticalIncidents).Error; err != nil {
+		return overview, err
+	}
+
+	// Created today: created_at within current UTC day
+	todayStart := startOfDayUTC(time.Now().UTC())
+	todayEnd := todayStart.AddDate(0, 0, 1)
+	if err := s.db.Model(&models.Incident{}).
+		Where("created_at >= ? AND created_at < ?", todayStart, todayEnd).
+		Count(&overview.CreatedToday).Error; err != nil {
+		return overview, err
+	}
+
+	// Resolved today: transitioned into a terminal state during current day
+	// Use StateTiming records where state is terminal and exited_at is set
+	// (meaning the incident entered that terminal state today)
+	resolvedQuery := s.db.Table("state_timings").
+		Select("COUNT(DISTINCT incident_id)").
+		Joins("JOIN incidents ON incidents.id = state_timings.incident_id").
+		Where("state_timings.state IN ?", terminalStates).
+		Where("state_timings.entered_at >= ? AND state_timings.entered_at < ?", todayStart, todayEnd)
+
+	// Only count incidents that are currently in a terminal state
+	// to avoid double-counting if an incident was resolved, reopened, etc.
+	resolvedQuery = resolvedQuery.Where("incidents.current_state IN ?", terminalStates)
+
+	if err := resolvedQuery.Count(&overview.ResolvedToday).Error; err != nil {
+		return overview, err
+	}
+
+	return overview, nil
+}
+
+// computeWorkflowMetrics calculates workflow metrics from timing labels.
+// Always returns every metric defined in workflow configuration, even when
+// no qualifying incidents exist to calculate a value.
+// Metrics are returned in the order defined by workflow transitions.
+func (s *DashboardService) computeWorkflowMetrics(window DashboardAggregationWindow) ([]WorkflowMetric, error) {
+	if s.wf == nil {
+		return nil, nil
+	}
+
+	timingKeyToLabel := s.wf.TimingLabels
+	timingKeyToState := s.buildTimingKeyToStateMap()
+
+	metrics := make([]WorkflowMetric, 0, len(timingKeyToLabel))
+
+	for _, transition := range s.wf.Transitions {
+		if transition.TimingKey == "" {
+			continue
+		}
+
+		label, hasLabel := timingKeyToLabel[transition.TimingKey]
+		if !hasLabel {
+			continue
+		}
+
+		stateName, hasState := timingKeyToState[transition.TimingKey]
+
+		metric := WorkflowMetric{
+			Key:   transition.TimingKey,
+			Label: label,
+			Unit:  "seconds",
+		}
+
+		if hasState && s.db != nil {
+			type timingResult struct {
+				AvgSeconds *float64
+				Samples    int64
+			}
+
+			var result timingResult
+
+			query := s.db.Table("state_timings").
+				Select("AVG(EXTRACT(EPOCH FROM (state_timings.entered_at - incidents.created_at))) as avg_seconds, COUNT(*) as samples").
+				Joins("JOIN incidents ON incidents.id = state_timings.incident_id").
+				Where("state_timings.state = ?", stateName).
+				Where("incidents.created_at >= ?", window.Since).
+				Where("incidents.created_at <= ?", window.Until).
+				Scan(&result)
+
+			if query.Error != nil {
+				return nil, query.Error
+			}
+
+			metric.Samples = result.Samples
+			if result.Samples > 0 && result.AvgSeconds != nil {
+				rounded := roundTo2(*result.AvgSeconds)
+				metric.Value = &rounded
+			}
+		}
+
+		metrics = append(metrics, metric)
+	}
+
+	return metrics, nil
+}
+
+// computeActiveIncidents returns lightweight summaries of active incidents.
+func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, error) {
+	terminalStates := s.terminalStateNames()
+
+	var incidents []models.Incident
+	if err := s.db.Model(&models.Incident{}).
+		Where("current_state NOT IN ?", terminalStates).
+		Order("created_at DESC").
+		Find(&incidents).Error; err != nil {
+		return nil, err
+	}
+
+	summaries := make([]ActiveIncidentSummary, 0, len(incidents))
+	for _, inc := range incidents {
+		summaries = append(summaries, ActiveIncidentSummary{
+			ID:           inc.ID.String(),
+			DisplayID:    inc.DisplayID,
+			Title:        inc.Title,
+			Severity:     inc.Severity,
+			Team:         inc.Team,
+			Service:      inc.Service,
+			CurrentState: inc.CurrentState,
+			CreatedAt:    inc.CreatedAt,
+			UpdatedAt:    inc.UpdatedAt,
+		})
+	}
+
+	// Sort: severity descending (P1/critical first), then age descending (oldest first)
+	severityRank := func(sev string) int {
+		switch strings.ToLower(strings.TrimSpace(sev)) {
+		case "p1", "sev0", "critical":
+			return 0
+		case "p2", "sev1", "high":
+			return 1
+		case "p3", "sev2", "medium":
+			return 2
+		case "p4", "sev3", "low":
+			return 3
+		default:
+			return 4
+		}
+	}
+
+	for i := 0; i < len(summaries); i++ {
+		for j := i + 1; j < len(summaries); j++ {
+			ri := severityRank(summaries[i].Severity)
+			rj := severityRank(summaries[j].Severity)
+			shouldSwap := ri > rj || (ri == rj && summaries[i].CreatedAt.After(summaries[j].CreatedAt))
+			if shouldSwap {
+				summaries[i], summaries[j] = summaries[j], summaries[i]
+			}
+		}
+	}
+
+	return summaries, nil
+}
+
+// terminalStateNames returns the names of all terminal states from workflow config.
+func (s *DashboardService) terminalStateNames() []string {
+	if s.wf == nil {
+		return []string{}
+	}
+	var terminals []string
+	for _, state := range s.wf.States {
+		if state.IsTerminal {
+			terminals = append(terminals, state.Name)
+		}
+	}
+	return terminals
+}
+
+// buildTimingKeyToStateMap builds a reverse map from timing_key to the state name
+// that is entered when that timing key fires.
+func (s *DashboardService) buildTimingKeyToStateMap() map[string]string {
+	if s.wf == nil {
+		return nil
+	}
+	result := make(map[string]string)
+	for _, transition := range s.wf.Transitions {
+		if transition.TimingKey != "" {
+			result[transition.TimingKey] = transition.To
+		}
+	}
+	return result
+}
+
+// startOfDayUTC returns the start of the given day in UTC.
+func startOfDayUTC(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// roundTo2 rounds a float64 to 2 decimal places.
+func roundTo2(val float64) float64 {
+	return float64(int(val*100+0.5)) / 100
+}

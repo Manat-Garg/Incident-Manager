@@ -57,6 +57,61 @@ paths:
                 $ref: "#/components/schemas/WorkflowTimingKeysResponse"
 
   # -------------------------------------------------
+  # FORM OPTIONS
+  # -------------------------------------------------
+
+  /api/form-options:
+    get:
+      tags: [im-core]
+      summary: Get all form options
+      operationId: getFormOptions
+      responses:
+        "200":
+          description: All form option categories
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormOptionsResponse"
+        "500":
+          description: Form options config not loaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/form-options/{category}:
+    get:
+      tags: [im-core]
+      summary: Get form options for a specific category
+      operationId: getFormOptionCategory
+      parameters:
+        - in: path
+          name: category
+          required: true
+          schema:
+            type: string
+            enum: [services, teams, severities, customers, environments, regions, sources, causes, solutions, components, stakeholders]
+      responses:
+        "200":
+          description: Form options for the requested category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormOptionCategoryResponse"
+        "404":
+          description: Unknown category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Form options config not loaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # -------------------------------------------------
   # INCIDENTS
   # -------------------------------------------------
 
@@ -641,3 +696,63 @@ components:
         timing_keys:
           type: array
           items: { type: string }
+
+    FormOptionEntry:
+      type: object
+      properties:
+        key:
+          type: string
+          description: Machine-readable identifier
+        label:
+          type: string
+          description: Human-readable display label
+
+    FormOptionsCategory:
+      type: object
+      properties:
+        display_name:
+          type: string
+          description: Display name for the category
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormOptionEntry"
+
+    FormOptionsResponse:
+      type: object
+      properties:
+        services:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        teams:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        severities:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        customers:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        environments:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        regions:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        sources:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        causes:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        solutions:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        components:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        stakeholders:
+          $ref: "#/components/schemas/FormOptionsCategory"
+
+    FormOptionCategoryResponse:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          $ref: "#/components/schemas/FormOptionEntry"
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string

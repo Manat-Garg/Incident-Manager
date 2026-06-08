@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, FormEvent } from "react";
 import { IncidentSeverity } from "../../../types/incident";
 import { QuickIncidentFormData, FieldErrors, initialQuickFormData } from "../types";
+import { SelectOption } from "../../incident-form/hooks/useFormOptions";
 import SeveritySelector from "./SeveritySelector";
 import ServiceSelector from "./ServiceSelector";
 import TeamSelector from "./TeamSelector";
@@ -9,8 +10,8 @@ import Button from "../../../components/ui/Button";
 type IncidentCreateFormProps = {
   onSubmit: (form: QuickIncidentFormData) => void;
   validate: (form: QuickIncidentFormData) => FieldErrors;
-  serviceOptions: string[];
-  teamOptions: string[];
+  serviceOptions: SelectOption[];
+  teamOptions: SelectOption[];
   status: "idle" | "loading" | "success" | "error";
   error?: string | null;
 };

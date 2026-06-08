@@ -1,7 +1,9 @@
+import { SelectOption } from "../../incident-form/hooks/useFormOptions";
+
 type TeamSelectorProps = {
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: SelectOption[];
   error?: string;
   disabled?: boolean;
 };
@@ -20,9 +22,9 @@ export default function TeamSelector({ value, onChange, options, error, disabled
         disabled={disabled}
       >
         <option value="">Select owning team...</option>
-        {options.map((team) => (
-          <option key={team} value={team}>
-            {team}
+        {options.map((opt) => (
+          <option key={opt.key} value={opt.key}>
+            {opt.label}
           </option>
         ))}
       </select>

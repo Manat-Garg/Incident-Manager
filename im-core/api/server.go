@@ -20,9 +20,10 @@ import (
 )
 
 type Server struct {
-	registry        *engine.PluginRegistry
-	db              *gorm.DB
-	workflowCfgPath string
+	registry           *engine.PluginRegistry
+	db                 *gorm.DB
+	workflowCfgPath    string
+	formOptionsCfgPath string
 
 	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
@@ -35,12 +36,13 @@ func NewAuthMiddleware(parse middleware.ClaimsParser) gin.HandlerFunc {
 	return middleware.AuthMiddleware(parse)
 }
 
-func NewServer(db *gorm.DB, wfCfgPath string) *Server {
+func NewServer(db *gorm.DB, wfCfgPath string, formOptionsCfgPath string) *Server {
 	registry := engine.NewPluginRegistry()
 	return &Server{
-		db:              db,
-		registry:        registry,
-		workflowCfgPath: wfCfgPath,
+		db:                 db,
+		registry:           registry,
+		workflowCfgPath:    wfCfgPath,
+		formOptionsCfgPath: formOptionsCfgPath,
 	}
 }
 
@@ -111,11 +113,14 @@ func (s *Server) Initialize() error {
 		return fmt.Errorf("workflow init failed: %w", err)
 	}
 
+	if err := wfconfig.InitFormOptions(s.formOptionsCfgPath); err != nil {
+		return fmt.Errorf("form options init failed: %w", err)
+	}
+
 	if err := engine.Init(s.db); err != nil {
 		return fmt.Errorf("engine init failed: %w", err)
 	}
 
-	// ✅ your safety improvement
 	if s.authMiddleware == nil {
 		return fmt.Errorf("auth middleware not set")
 	}
@@ -131,6 +136,10 @@ func (s *Server) InitializeEngine() error {
 
 	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
 		return fmt.Errorf("workflow init failed: %w", err)
+	}
+
+	if err := wfconfig.InitFormOptions(s.formOptionsCfgPath); err != nil {
+		return fmt.Errorf("form options init failed: %w", err)
 	}
 
 	if err := engine.Init(s.db); err != nil {

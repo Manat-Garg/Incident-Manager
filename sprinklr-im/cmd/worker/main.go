@@ -39,8 +39,14 @@ func main() {
 		log.Fatal("WORKFLOW_CONFIG_PATH is not set")
 	}
 
+	// ✅ Form options config path
+	formOptionsCfgPath := os.Getenv("FORM_OPTIONS_CONFIG_PATH")
+	if formOptionsCfgPath == "" {
+		log.Fatal("FORM_OPTIONS_CONFIG_PATH is not set")
+	}
+
 	// ✅ Create server
-	server := core.NewServer(database, wfCfgPath)
+	server := core.NewServer(database, wfCfgPath, formOptionsCfgPath)
 
 	// ✅ Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)

@@ -1,7 +1,9 @@
+import { SelectOption } from "../../incident-form/hooks/useFormOptions";
+
 type ServiceSelectorProps = {
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: SelectOption[];
   error?: string;
   disabled?: boolean;
 };
@@ -20,9 +22,9 @@ export default function ServiceSelector({ value, onChange, options, error, disab
         disabled={disabled}
       >
         <option value="">Select affected service...</option>
-        {options.map((service) => (
-          <option key={service} value={service}>
-            {service}
+        {options.map((opt) => (
+          <option key={opt.key} value={opt.key}>
+            {opt.label}
           </option>
         ))}
       </select>

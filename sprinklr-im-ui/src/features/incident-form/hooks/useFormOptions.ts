@@ -1,14 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { getServices } from "../../../api/endpoints/services";
-import { getTeams } from "../../../api/endpoints/teams";
-import { getCustomers } from "../../../api/endpoints/customers";
-import { getEnvironments } from "../../../api/endpoints/environments";
-import { getRegions } from "../../../api/endpoints/regions";
-import { getSources } from "../../../api/endpoints/sources";
-import { getCauses } from "../../../api/endpoints/causes";
-import { getSolutions } from "../../../api/endpoints/solutions";
-import { getComponents } from "../../../api/endpoints/components";
-import { getBridges } from "../../../api/endpoints/bridges";
+import { getFormOptions } from "../../../api/endpoints/formOptions";
 import {
   serviceOptions as fallbackServiceOptions,
   teamOptions as fallbackTeamOptions,
@@ -24,36 +15,54 @@ import {
   componentOptions as fallbackComponentOptions,
 } from "../constants/formOptions";
 
+export interface SelectOption {
+  key: string;
+  label: string;
+}
+
 export interface FormOptions {
-  serviceOptions: string[];
-  teamOptions: string[];
-  customerOptions: string[];
-  extendedCustomerOptions: string[];
+  serviceOptions: SelectOption[];
+  teamOptions: SelectOption[];
+  severityOptions: SelectOption[];
+  customerOptions: SelectOption[];
+  extendedCustomerOptions: SelectOption[];
   existingBridges: Array<{ id: string; name: string }>;
-  stakeholderOptions: string[];
-  solutionOptions: string[];
-  causeOptions: string[];
-  environmentOptions: string[];
-  regionOptions: string[];
-  sourceOptions: string[];
-  componentOptions: string[];
+  stakeholderOptions: SelectOption[];
+  solutionOptions: SelectOption[];
+  causeOptions: SelectOption[];
+  environmentOptions: SelectOption[];
+  regionOptions: SelectOption[];
+  sourceOptions: SelectOption[];
+  componentOptions: SelectOption[];
   isLoading: boolean;
   error: Error | null;
 }
 
+function toSelectOptions(entries: { key: string; label: string }[] | undefined): SelectOption[] {
+  return entries?.map((e) => ({ key: e.key, label: e.label })) ?? [];
+}
+
+const fallbackSeverityOptions: SelectOption[] = [
+  { key: "SEV1", label: "SEV1 - Critical" },
+  { key: "SEV2", label: "SEV2 - High" },
+  { key: "SEV3", label: "SEV3 - Medium" },
+  { key: "SEV4", label: "SEV4 - Low" },
+];
+
 const initialOptions: FormOptions = {
-  serviceOptions: fallbackServiceOptions,
-  teamOptions: fallbackTeamOptions,
-  customerOptions: fallbackCustomerOptions,
-  extendedCustomerOptions: fallbackExtendedCustomerOptions,
+  serviceOptions: fallbackServiceOptions.map((v) => ({ key: v, label: v })),
+  teamOptions: fallbackTeamOptions.map((v) => ({ key: v, label: v })),
+  severityOptions: fallbackSeverityOptions,
+  customerOptions: fallbackCustomerOptions.map((v) => ({ key: v, label: v })),
+  extendedCustomerOptions: fallbackExtendedCustomerOptions.map((v) => ({ key: v, label: v })),
   existingBridges: fallbackExistingBridges,
-  stakeholderOptions: fallbackStakeholderOptions,
-  solutionOptions: fallbackSolutionOptions,
-  causeOptions: fallbackCauseOptions,
-  environmentOptions: fallbackEnvironmentOptions,
-  regionOptions: fallbackRegionOptions,
-  sourceOptions: fallbackSourceOptions,
-  componentOptions: fallbackComponentOptions,
+  stakeholderOptions: fallbackStakeholderOptions.map((v) => ({ key: v, label: v })),
+  solutionOptions: fallbackSolutionOptions.map((v) => ({ key: v, label: v })),
+  causeOptions: fallbackCauseOptions.map((v) => ({ key: v, label: v })),
+  environmentOptions: fallbackEnvironmentOptions.map((v) => ({ key: v, label: v })),
+  regionOptions: fallbackRegionOptions.map((v) => ({ key: v, label: v })),
+  sourceOptions: fallbackSourceOptions.map((v) => ({ key: v, label: v })),
+  componentOptions: fallbackComponentOptions.map((v) => ({ key: v, label: v })),
   isLoading: true,
   error: null,
 };
@@ -61,95 +70,55 @@ const initialOptions: FormOptions = {
 let cachedOptions: FormOptions | null = null;
 let loadPromise: Promise<FormOptions> | null = null;
 
-async function loadOption<T>(
-  loader: () => Promise<T>,
-  fallback: T,
-  label: string
-): Promise<{ value: T; error: Error | null }> {
-  try {
-    const value = await loader();
-    return { value, error: null };
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error(`[useFormOptions] Failed to load ${label}:`, err);
-    return {
-      value: fallback,
-      error: err instanceof Error ? err : new Error(String(err)),
-    };
-  }
-}
-
 async function loadOptions(): Promise<FormOptions> {
   if (cachedOptions) return cachedOptions;
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const [
-      servicesResult,
-      teamsResult,
-      customersResult,
-      environmentsResult,
-      regionsResult,
-      sourcesResult,
-      causesResult,
-      solutionsResult,
-      componentsResult,
-      bridgesResult,
-    ] = await Promise.all([
-      loadOption(getServices, fallbackServiceOptions, "services"),
-      loadOption(getTeams, fallbackTeamOptions, "teams"),
-      loadOption(getCustomers, [], "customers"),
-      loadOption(getEnvironments, fallbackEnvironmentOptions, "environments"),
-      loadOption(getRegions, fallbackRegionOptions, "regions"),
-      loadOption(getSources, fallbackSourceOptions, "sources"),
-      loadOption(getCauses, fallbackCauseOptions, "causes"),
-      loadOption(getSolutions, fallbackSolutionOptions, "solutions"),
-      loadOption(getComponents, fallbackComponentOptions, "components"),
-      loadOption(getBridges, fallbackExistingBridges, "bridges"),
-    ]);
+    try {
+      const data = await getFormOptions();
 
-    const services = servicesResult.value;
-    const teams = teamsResult.value;
-    const customers = customersResult.value;
-    const environments = environmentsResult.value;
-    const regions = regionsResult.value;
-    const sources = sourcesResult.value;
-    const causes = causesResult.value;
-    const solutions = solutionsResult.value;
-    const components = componentsResult.value;
-    const bridges = bridgesResult.value;
-    const customerNames = customers.map((c) => c.name);
-    const firstError = [
-      servicesResult.error,
-      teamsResult.error,
-      customersResult.error,
-      environmentsResult.error,
-      regionsResult.error,
-      sourcesResult.error,
-      causesResult.error,
-      solutionsResult.error,
-      componentsResult.error,
-      bridgesResult.error,
-    ].find(Boolean) ?? null;
+      const serviceOpts = toSelectOptions(data.services?.values);
+      const teamOpts = toSelectOptions(data.teams?.values);
+      const severityOpts = toSelectOptions(data.severities?.values);
+      const customerOpts = toSelectOptions(data.customers?.values);
+      const environmentOpts = toSelectOptions(data.environments?.values);
+      const regionOpts = toSelectOptions(data.regions?.values);
+      const sourceOpts = toSelectOptions(data.sources?.values);
+      const causeOpts = toSelectOptions(data.causes?.values);
+      const solutionOpts = toSelectOptions(data.solutions?.values);
+      const componentOpts = toSelectOptions(data.components?.values);
+      const stakeholderOpts = toSelectOptions(data.stakeholders?.values);
 
-    cachedOptions = {
-      serviceOptions: services?.length ? services : fallbackServiceOptions,
-      teamOptions: teams?.length ? teams : fallbackTeamOptions,
-      customerOptions: customerNames?.length ? customerNames : fallbackCustomerOptions,
-      extendedCustomerOptions: customerNames?.length
-        ? ["No customer impact", ...customerNames]
-        : fallbackExtendedCustomerOptions,
-      existingBridges: bridges?.length ? bridges : fallbackExistingBridges,
-      stakeholderOptions: fallbackStakeholderOptions,
-      solutionOptions: solutions?.length ? solutions : fallbackSolutionOptions,
-      causeOptions: causes?.length ? causes : fallbackCauseOptions,
-      environmentOptions: environments?.length ? environments : fallbackEnvironmentOptions,
-      regionOptions: regions?.length ? regions : fallbackRegionOptions,
-      sourceOptions: sources?.length ? sources : fallbackSourceOptions,
-      componentOptions: components?.length ? components : fallbackComponentOptions,
-      isLoading: false,
-      error: firstError,
-    };
+      cachedOptions = {
+        serviceOptions: serviceOpts.length ? serviceOpts : initialOptions.serviceOptions,
+        teamOptions: teamOpts.length ? teamOpts : initialOptions.teamOptions,
+        severityOptions: severityOpts.length ? severityOpts : initialOptions.severityOptions,
+        customerOptions: customerOpts.length ? customerOpts : initialOptions.customerOptions,
+        extendedCustomerOptions: customerOpts.length
+          ? [{ key: "no_customer_impact", label: "No customer impact" }, ...customerOpts]
+          : initialOptions.extendedCustomerOptions,
+        existingBridges: fallbackExistingBridges,
+        stakeholderOptions: stakeholderOpts.length ? stakeholderOpts : initialOptions.stakeholderOptions,
+        solutionOptions: solutionOpts.length ? solutionOpts : initialOptions.solutionOptions,
+        causeOptions: causeOpts.length ? causeOpts : initialOptions.causeOptions,
+        environmentOptions: environmentOpts.length ? environmentOpts : initialOptions.environmentOptions,
+        regionOptions: regionOpts.length ? regionOpts : initialOptions.regionOptions,
+        sourceOptions: sourceOpts.length ? sourceOpts : initialOptions.sourceOptions,
+        componentOptions: componentOpts.length ? componentOpts : initialOptions.componentOptions,
+        isLoading: false,
+        error: null,
+      };
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("[useFormOptions] Failed to load form options from API, using mocks:", err);
+
+      cachedOptions = {
+        ...initialOptions,
+        isLoading: false,
+        error: err instanceof Error ? err : new Error(String(err)),
+      };
+    }
 
     return cachedOptions;
   })();

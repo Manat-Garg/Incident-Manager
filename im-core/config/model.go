@@ -26,3 +26,27 @@ type Rule struct {
 	Type string `yaml:"type" json:"type"`
 	Name string `yaml:"name,omitempty" json:"name,omitempty"` // only for plugin type
 }
+
+type FormOptionEntry struct {
+	Key   string `yaml:"key" json:"key"`
+	Label string `yaml:"label" json:"label"`
+}
+
+type FormOptionsCategory struct {
+	DisplayName string            `yaml:"display_name" json:"display_name"`
+	Values      []FormOptionEntry `yaml:"values" json:"values"`
+}
+
+type FormOptionsConfig struct {
+	Services     FormOptionsCategory `yaml:"services" json:"services"`
+	Teams        FormOptionsCategory `yaml:"teams" json:"teams"`
+	Severities   FormOptionsCategory `yaml:"severities" json:"severities"`
+	Customers    FormOptionsCategory `yaml:"customers" json:"customers"`
+	Environments FormOptionsCategory `yaml:"environments" json:"environments"`
+	Regions      FormOptionsCategory `yaml:"regions" json:"regions"`
+	Sources      FormOptionsCategory `yaml:"sources" json:"sources"`
+	Causes       FormOptionsCategory `yaml:"causes" json:"causes"`
+	Solutions    FormOptionsCategory `yaml:"solutions" json:"solutions"`
+	Components   FormOptionsCategory `yaml:"components" json:"components"`
+	Stakeholders FormOptionsCategory `yaml:"stakeholders" json:"stakeholders"`
+}

@@ -39,13 +39,19 @@ func main() {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
+	// Form options config
+	formOptionsCfgPath := os.Getenv("FORM_OPTIONS_CONFIG_PATH")
+	if formOptionsCfgPath == "" {
+		log.Fatal("FORM_OPTIONS_CONFIG_PATH not set")
+	}
+
 	// IMPORTANT: Initialize OIDC once (your fix)
 	if err := appAuth.InitOIDCProvider(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 
 	// Create server
-	server := core.NewServer(dbConn, wfCfgPath)
+	server := core.NewServer(dbConn, wfCfgPath, formOptionsCfgPath)
 
 	// Inject AUTH middleware (your key feature)
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {

@@ -27,12 +27,21 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 
 	attachmentService := service.NewAttachmentService(db, storageProvider)
 	attachmentHandler := NewAttachmentHandler(attachmentService)
+	dashboardHandler := NewDashboardHandler(db)
 
 	api.GET("/me", Me)
 
 	api.GET("/workflow/states", getStates)
 	api.GET("/workflow/transitions", getTransitions)
 	api.GET("/workflow/timing-keys", getTimingKeys)
+
+	api.GET("/form-options", getFormOptions)
+	api.GET("/form-options/:category", getFormOptionCategory)
+
+	api.GET("/dashboard",
+		middleware.RequirePermission("incident.list"),
+		dashboardHandler.GetDashboard,
+	)
 
 	api.POST("/incident",
 		middleware.RequirePermission("incident.create"),

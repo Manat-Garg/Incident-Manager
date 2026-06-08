@@ -18,20 +18,13 @@ type BasicDetailsSectionProps = {
   bridgeUrl?: string;
 };
 
-const severityOptions: { label: string; value: IncidentSeverity }[] = [
-  { label: "SEV1", value: "SEV1" },
-  { label: "SEV2", value: "SEV2" },
-  { label: "SEV3", value: "SEV3" },
-  { label: "SEV4", value: "SEV4" },
-];
-
 export default function BasicDetailsSection({ incident, metadata, workflowConfig, onSave, jiraUrl, bridgeUrl }: BasicDetailsSectionProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftIncident, setDraftIncident] = useState<Partial<Incident>>({});
   const [draftMeta, setDraftMeta] = useState<Partial<OperationalMetadata>>({});
-  const { serviceOptions, teamOptions } = useFormOptions();
+  const { serviceOptions, teamOptions, severityOptions } = useFormOptions();
 
   const enterEdit = useCallback(() => {
     setDraftIncident({
@@ -96,7 +89,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               {severityOptions.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
+                <option key={o.key} value={o.key}>{o.label}</option>
               ))}
             </select>
           </div>
@@ -150,8 +143,8 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               <option value="">Select affected service...</option>
-              {serviceOptions.map((s) => (
-                <option key={s} value={s}>{s}</option>
+              {serviceOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>{opt.label}</option>
               ))}
             </select>
           </div>
@@ -164,8 +157,8 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               <option value="">Select owning team...</option>
-              {teamOptions.map((t) => (
-                <option key={t} value={t}>{t}</option>
+              {teamOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>{opt.label}</option>
               ))}
             </select>
           </div>

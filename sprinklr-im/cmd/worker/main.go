@@ -14,6 +14,7 @@ import (
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
 	intworker "github.com/sprinklr/sprinklr-im/internal/worker"
 	pagerduty "github.com/sprinklr/sprinklr-im/plugins/pagerduty"
+	"github.com/sprinklr/sprinklr-im/plugins/summary"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
 )
 
@@ -56,7 +57,13 @@ func main() {
 		log.Fatal("failed to register bridge plugin:", err)
 	}
 
-	//PagerDuty integration (teammate)
+	if err := server.RegisterSummaryPlugin(
+		summary.NewPlugin(),
+	); err != nil {
+		log.Fatal("failed to register summary plugin:", err)
+	}
+
+	//PagerDuty integration
 	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())
 	if err := server.RegisterNotifierPlugin(pdPlugin); err != nil {
 		log.Fatal("failed to register pagerduty plugin:", err)

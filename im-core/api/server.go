@@ -15,6 +15,9 @@ import (
 	"github.com/sprinklr/im-core/plugins"
 	"github.com/sprinklr/im-core/storage"
 
+	"github.com/google/uuid"
+	"github.com/sprinklr/im-core/models"
+
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -32,6 +35,11 @@ type Server struct {
 	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
 	routeRegistrar  RouteRegistrar
+
+	eventService interface {
+		AddNoteEvent(note *models.Note) error
+	}
+	summaryTrigger func(uuid.UUID)
 }
 
 // avoid duplicated Claims definitions
@@ -103,6 +111,20 @@ func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }
 
+func (s *Server) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
+	return s.registry.RegisterSummaryPlugin(p)
+}
+
+func (s *Server) SetSummaryDependencies(
+	eventService interface {
+		AddNoteEvent(note *models.Note) error
+	},
+	trigger func(uuid.UUID),
+) {
+	s.eventService = eventService
+	s.summaryTrigger = trigger
+}
+
 /* ---------- AUTH + RBAC ---------- */
 
 func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {
@@ -169,7 +191,22 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 	if err := s.Initialize(); err != nil {
 		return nil, err
 	}
-	return handler.SetupRouter(s.db, s.registry, s.authMiddleware, s.storageProvider, s.routeRegistrar), nil
+
+	router, noteHandler := handler.SetupRouter(
+		s.db,
+		s.registry,
+		s.authMiddleware,
+		s.storageProvider,
+	)
+
+	if s.eventService != nil && s.summaryTrigger != nil {
+		noteHandler.SetOnNoteCreatedHook(func(note *models.Note) {
+			_ = s.eventService.AddNoteEvent(note)
+			s.summaryTrigger(note.IncidentID)
+		})
+	}
+
+	return router, nil
 }
 
 func (s *Server) Run() error {
@@ -177,14 +214,19 @@ func (s *Server) Run() error {
 		return err
 	}
 
-	router := handler.SetupRouter(
+	router, noteHandler := handler.SetupRouter(
 		s.db,
 		s.registry,
 		s.authMiddleware,
 		s.storageProvider,
-		s.routeRegistrar,
 	)
 
+	if s.eventService != nil && s.summaryTrigger != nil {
+		noteHandler.SetOnNoteCreatedHook(func(note *models.Note) {
+			_ = s.eventService.AddNoteEvent(note)
+			s.summaryTrigger(note.IncidentID)
+		})
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"

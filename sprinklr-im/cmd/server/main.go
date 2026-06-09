@@ -12,10 +12,15 @@ import (
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
 	"github.com/sprinklr/sprinklr-im/internal/customer"
 
+	"github.com/google/uuid"
 	"github.com/sprinklr/sprinklr-im/db"
 	"github.com/sprinklr/sprinklr-im/plugins/governance"
 	"github.com/sprinklr/sprinklr-im/plugins/pagerduty"
+	"github.com/sprinklr/sprinklr-im/plugins/summary"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
+
+	summaryservice "github.com/sprinklr/sprinklr-im/internal/summary/service"
+	summaryworker "github.com/sprinklr/sprinklr-im/internal/summary/worker"
 )
 
 func main() {
@@ -47,7 +52,7 @@ func main() {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
-	// IMPORTANT: Initialize OIDC once (your fix)
+	// IMPORTANT: Initialize OIDC once
 	if err := appAuth.InitOIDCProvider(context.Background()); err != nil {
 		log.Fatal(err)
 	}
@@ -55,10 +60,14 @@ func main() {
 	// Create server
 	server := core.NewServer(dbConn, wfCfgPath)
 
+<<<<<<< Updated upstream
 	// Register Sprinklr-specific customer routes
 	server.SetRouteRegistrar(customerHandler.RegisterRoutes)
 
 	// Inject AUTH middleware (your key feature)
+=======
+	// Inject AUTH middleware
+>>>>>>> Stashed changes
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {
 		claims, err := appAuth.ParseEntraClaims(token)
 		if err != nil {
@@ -71,13 +80,24 @@ func main() {
 		}, nil
 	}))
 
-	// Inject RBAC (your feature)
+	// Inject RBAC
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
 
 	// Initialize storage provider
 	if err := server.NewStorage(); err != nil {
 		log.Fatal(err)
 	}
+	// Summary system setup
+	eventService := summaryservice.NewEventService(dbConn)
+	summaryService := summaryservice.NewSummaryService(dbConn, server.Registry())
+	summaryWorker := summaryworker.NewSummaryWorker(summaryService)
+	// Wire summary dependencies into im-core
+	server.SetSummaryDependencies(
+		eventService,
+		func(id uuid.UUID) {
+			summaryWorker.Trigger(id)
+		},
+	)
 
 	// Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
@@ -88,6 +108,12 @@ func main() {
 		teams.NewPlugin(teams.LoadConfigFromEnv()),
 	); err != nil {
 		log.Fatalf("failed to register Teams plugin: %v", err)
+	}
+
+	if err := server.RegisterSummaryPlugin(
+		summary.NewPlugin(),
+	); err != nil {
+		log.Fatalf("failed to register summary plugin: %v", err)
 	}
 
 	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())

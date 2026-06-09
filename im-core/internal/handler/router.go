@@ -1,12 +1,11 @@
 package handler
 
 import (
+	"github.com/gin-gonic/gin"
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/internal/service"
 	"github.com/sprinklr/im-core/storage"
-
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -14,7 +13,7 @@ import (
 // Pass nil if no extra routes are needed.
 type RouteRegistrar func(api *gin.RouterGroup)
 
-func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider, extraRoutes RouteRegistrar) *gin.Engine {
+func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider) (*gin.Engine, *IncidentNoteHandler) {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.GET("/healthz", HealthCheck)
@@ -136,9 +135,5 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		attachmentHandler.DeleteAttachment,
 	)
 
-	if extraRoutes != nil {
-		extraRoutes(api)
-	}
-
-	return router
+	return router, noteHandler
 }

@@ -13,11 +13,18 @@ import (
 )
 
 type IncidentNoteHandler struct {
-	db *gorm.DB
+	db            *gorm.DB
+	onNoteCreated func(note *models.Note)
 }
 
 func NewIncidentNoteHandler(db *gorm.DB) *IncidentNoteHandler {
-	return &IncidentNoteHandler{db: db}
+	return &IncidentNoteHandler{
+		db: db,
+	}
+}
+
+func (h *IncidentNoteHandler) SetOnNoteCreatedHook(fn func(note *models.Note)) {
+	h.onNoteCreated = fn
 }
 
 type createNoteRequest struct {
@@ -34,6 +41,7 @@ func validateNoteIncidentID(idStr string) (uuid.UUID, error) {
 
 func createNote(db *gorm.DB, incidentID uuid.UUID, text, author string) (*models.Note, error) {
 	now := time.Now()
+
 	note := &models.Note{
 		ID:         uuid.New(),
 		IncidentID: incidentID,
@@ -52,10 +60,12 @@ func createNote(db *gorm.DB, incidentID uuid.UUID, text, author string) (*models
 
 func getNotesByIncidentID(db *gorm.DB, incidentID uuid.UUID) ([]models.Note, error) {
 	var notes []models.Note
+
 	err := db.
 		Where("incident_id = ?", incidentID).
 		Order("created_at ASC").
 		Find(&notes).Error
+
 	return notes, err
 }
 
@@ -75,17 +85,12 @@ func (h *IncidentNoteHandler) ListNotes(c *gin.Context) {
 			"incident_id", incidentID,
 			"error", err,
 		)
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	responses := normalizeNotes(notes)
-
-	slog.InfoContext(c.Request.Context(),
-		"List notes completed",
-		"incident_id", incidentID,
-		"count", len(responses),
-	)
 
 	c.JSON(http.StatusOK, gin.H{"notes": responses})
 }
@@ -126,8 +131,14 @@ func (h *IncidentNoteHandler) CreateNote(c *gin.Context) {
 			"incident_id", incidentID,
 			"error", err,
 		)
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create note"})
 		return
+	}
+
+	//HOOK TRIGGER
+	if h.onNoteCreated != nil {
+		h.onNoteCreated(created)
 	}
 
 	resp := normalizeNote(*created)

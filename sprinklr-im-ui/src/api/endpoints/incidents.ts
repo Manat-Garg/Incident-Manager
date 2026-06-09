@@ -20,13 +20,13 @@ export async function createIncident(input: CreateIncidentInput): Promise<Incide
   return createIncidentFromContract(toCreateIncidentRequest(input));
 }
 
-export async function getIncidents(filters?: IncidentListQuery): Promise<Incident[]> {
+export async function getIncidents(filters?: IncidentListQuery): Promise<IncidentListResponse> {
   const response = await request<IncidentListResponse>(
     "/api/incidents",
     { method: "GET" },
-    filters as Record<string, string | undefined> | undefined
+    filters
   );
-  return response.incidents;
+  return response;
 }
 
 export async function getIncidentById(incidentId: string): Promise<Incident> {

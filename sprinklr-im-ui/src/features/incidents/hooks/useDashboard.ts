@@ -1,73 +1,92 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getIncidents } from "../../../api/endpoints/incidents";
-import { Incident, IncidentDetailApi } from "../../../types/incident";
+import { Incident, IncidentDetailApi, IncidentListQuery } from "../../../types/incident";
 import { DashboardIncident, mapIncidentDetailApiToIncident, toDashboardIncident } from "../mappers/apiToView";
+import { displayLabelToStateParam, aggregateStatusCounts } from "../constants/statusMapping";
 
 export function useDashboard() {
+  const isMountedRef = useRef(true);
   const [apiIncidents, setApiIncidents] = useState<Incident[]>([]);
   const [isLoadingIncidents, setIsLoadingIncidents] = useState(true);
   const [incidentLoadError, setIncidentLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [severityFilter, setSeverityFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
+  const pageSize = 20;
 
-  useEffect(() => {
-    let isMounted = true;
+  const fetchIncidents = useCallback(async (pageNum: number, filters?: { searchQuery?: string; severity?: string; status?: string }) => {
+    setIsLoadingIncidents(true);
+    setIncidentLoadError(null);
 
-    async function fetchIncidents() {
-      setIsLoadingIncidents(true);
-      setIncidentLoadError(null);
+    try {
+      const query: IncidentListQuery = {
+        page: pageNum,
+        page_size: pageSize,
+      };
 
-      try {
-        const nextIncidents = await getIncidents();
-        if (isMounted) {
-          setApiIncidents(nextIncidents);
-        }
-      } catch {
-        if (isMounted) {
-          setIncidentLoadError("Failed to load incidents");
-          setApiIncidents([]);
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoadingIncidents(false);
-        }
+      if (filters?.searchQuery) {
+        query.q = filters.searchQuery;
+      }
+      if (filters?.severity && filters.severity !== "All") {
+        query.severity = filters.severity;
+      }
+      if (filters?.status && filters.status !== "All") {
+        // Map display label (e.g. "Investigating") → raw states ("investigating,mitigating")
+        const rawStates = displayLabelToStateParam(filters.status);
+        if (rawStates) query.state = rawStates;
+      }
+
+      const response = await getIncidents(query);
+      if (isMountedRef.current) {
+        setApiIncidents(response.incidents);
+        setPage(response.page);
+        setTotalPages(response.total_pages);
+        setTotal(response.total);
+        setStatusCounts(aggregateStatusCounts(response.status_counts ?? {}));
+      }
+    } catch {
+      if (isMountedRef.current) {
+        setIncidentLoadError("Failed to load incidents");
+        setApiIncidents([]);
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoadingIncidents(false);
       }
     }
+  }, [pageSize]);
 
-    fetchIncidents();
+  // Fetch incidents whenever search or severity/status filters change.
+  // Reset to page 1 automatically when filters change.
+  useEffect(() => {
+    isMountedRef.current = true;
+    fetchIncidents(1, { searchQuery, severity: severityFilter, status: statusFilter });
 
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
     };
-  }, []);
+  }, [pageSize, searchQuery, severityFilter, statusFilter, fetchIncidents]);
+
+  const goToPage = useCallback((pageNum: number) => {
+    fetchIncidents(pageNum, { searchQuery, severity: severityFilter, status: statusFilter });
+  }, [fetchIncidents, searchQuery, severityFilter, statusFilter]);
 
   const incidents: DashboardIncident[] = apiIncidents.map((item) =>
     toDashboardIncident(mapIncidentDetailApiToIncident(item as unknown as IncidentDetailApi))
   );
 
   const summary = useMemo(() => {
-    const total = incidents.length;
-    const active = incidents.filter((item) => item.status === "Active").length;
-    const pending = incidents.filter((item) => item.status === "Pending").length;
-    const resolved = incidents.filter((item) => item.status === "Resolved").length;
+    const active = statusCounts["Active"] ?? 0;
+    const pending = statusCounts["Pending"] ?? 0;
+    const resolved = statusCounts["Resolved"] ?? 0;
     return { total, active, pending, resolved };
-  }, [incidents]);
+  }, [statusCounts, total]);
 
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((incident) => {
-      const query = searchQuery.trim().toLowerCase();
-      const matchesQuery =
-        !query ||
-        incident.displayId.toLowerCase().includes(query) ||
-        incident.title.toLowerCase().includes(query) ||
-        incident.service.toLowerCase().includes(query) ||
-        incident.team.toLowerCase().includes(query);
-      const matchesSeverity = severityFilter === "All" || incident.severity === severityFilter;
-      const matchesStatus = statusFilter === "All" || incident.status === statusFilter;
-      return matchesQuery && matchesSeverity && matchesStatus;
-    });
-  }, [incidents, searchQuery, severityFilter, statusFilter]);
+  const filteredIncidents = incidents;
 
   return {
     incidents,
@@ -81,5 +100,10 @@ export function useDashboard() {
     setStatusFilter,
     summary,
     filteredIncidents,
+    page,
+    totalPages,
+    total,
+    pageSize,
+    goToPage,
   };
 }

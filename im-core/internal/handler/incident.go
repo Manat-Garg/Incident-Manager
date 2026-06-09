@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -989,6 +991,7 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
+		Preload("Bridges").
 		First(&updated, "id = ?", incidentID).Error; err != nil {
 
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -1057,34 +1060,99 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 // ----------------------------------------------------------------
 
 func (h *IncidentHandler) List(c *gin.Context) {
-	var incidents []models.Incident
+	page := 1
+	pageSize := 20
 
-	query := h.db.Model(&models.Incident{})
+	if p := c.Query("page"); p != "" {
+		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	if ps := c.Query("page_size"); ps != "" {
+		if parsed, err := strconv.Atoi(ps); err == nil && parsed > 0 {
+			if parsed > 100 {
+				parsed = 100
+			}
+			pageSize = parsed
+		}
+	}
+
+	baseQuery := h.db.Model(&models.Incident{})
 
 	if service := c.Query("service"); service != "" {
-		query = query.Where("service = ?", service)
+		baseQuery = baseQuery.Where("service = ?", service)
 	}
 	if team := c.Query("team"); team != "" {
-		query = query.Where("team = ?", team)
+		baseQuery = baseQuery.Where("team = ?", team)
 	}
 	if severity := c.Query("severity"); severity != "" {
-		query = query.Where("severity = ?", severity)
+		baseQuery = baseQuery.Where("severity = ?", severity)
 	}
 	if state := c.Query("state"); state != "" {
-		query = query.Where("current_state = ?", state)
+		// state may be a comma-separated list of raw states (e.g. "investigating,mitigating")
+		rawStates := strings.Split(state, ",")
+		baseQuery = baseQuery.Where("current_state IN ?", rawStates)
+	}
+	if q := c.Query("q"); q != "" {
+		searchTerm := "%" + q + "%"
+		baseQuery = baseQuery.Where(
+			"display_id ILIKE ? OR title ILIKE ? OR service ILIKE ? OR team ILIKE ?",
+			searchTerm, searchTerm, searchTerm, searchTerm,
+		)
 	}
 
-	if err := query.
-		Order("created_at DESC").
-		Find(&incidents).Error; err != nil {
-
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
-		})
+	var total int64
+	if err := baseQuery.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"incidents": incidents})
+	// Calculate status counts across all filtered incidents (not just current page)
+	type statusCount struct {
+		State string
+		Count int64
+	}
+	var counts []statusCount
+	if err := baseQuery.Session(&gorm.Session{}).
+		Select("current_state as state, COUNT(*) as count").
+		Group("current_state").
+		Scan(&counts).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	statusCountsMap := make(map[string]int64)
+	for _, sc := range counts {
+		statusCountsMap[sc.State] = sc.Count
+	}
+
+	totalPages := int(math.Ceil(float64(total) / float64(pageSize)))
+	if totalPages == 0 {
+		totalPages = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+
+	var incidents []models.Incident
+	if err := baseQuery.
+		Order("created_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&incidents).Error; err != nil {
+
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"incidents":     incidents,
+		"page":          page,
+		"page_size":     pageSize,
+		"total":         total,
+		"total_pages":   totalPages,
+		"status_counts": statusCountsMap,
+	})
 }
 
 type noteResponse struct {
@@ -1139,6 +1207,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
+		Preload("Bridges").
 		First(&incident, "id = ?", incidentID).
 		Error; err != nil {
 

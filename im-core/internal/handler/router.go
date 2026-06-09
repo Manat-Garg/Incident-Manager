@@ -10,7 +10,11 @@ import (
 	"gorm.io/gorm"
 )
 
-func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider) *gin.Engine {
+// RouteRegistrar can inject additional routes onto the authenticated /api group.
+// Pass nil if no extra routes are needed.
+type RouteRegistrar func(api *gin.RouterGroup)
+
+func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider, extraRoutes RouteRegistrar) *gin.Engine {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.GET("/healthz", HealthCheck)
@@ -141,6 +145,10 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		middleware.RequirePermission("incident.update"),
 		attachmentHandler.DeleteAttachment,
 	)
+
+	if extraRoutes != nil {
+		extraRoutes(api)
+	}
 
 	return router
 }

@@ -10,8 +10,8 @@ export function useIncidents() {
   useEffect(() => {
     async function fetchIncidents() {
       try {
-        const incidents = await getIncidents();
-        setData(incidents);
+        const response = await getIncidents();
+        setData(response.incidents);
       } catch {
         setError("Failed to load incidents");
       } finally {

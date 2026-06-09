@@ -19,6 +19,11 @@ import (
 	"gorm.io/gorm"
 )
 
+// RouteRegistrar is a function that can register additional routes onto the
+// authenticated /api group. Use this in Sprinklr-specific server wrappers to
+// inject routes that belong to the product layer, not im-core.
+type RouteRegistrar = handler.RouteRegistrar
+
 type Server struct {
 	registry        *engine.PluginRegistry
 	db              *gorm.DB
@@ -26,10 +31,16 @@ type Server struct {
 
 	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
+	routeRegistrar  RouteRegistrar
 }
 
 // avoid duplicated Claims definitions
 type Claims = middleware.Claims
+
+// RequirePermission returns a Gin middleware that enforces a named permission.
+// Exposed here so product-layer packages can gate their own routes without
+// importing im-core/internal/middleware directly.
+var RequirePermission = middleware.RequirePermission
 
 func NewAuthMiddleware(parse middleware.ClaimsParser) gin.HandlerFunc {
 	return middleware.AuthMiddleware(parse)
@@ -106,6 +117,12 @@ func (s *Server) SetStorageProvider(provider storage.StorageProvider) {
 	s.storageProvider = provider
 }
 
+// SetRouteRegistrar injects additional product-layer routes onto /api.
+// Call this before Run() or BuildHandler().
+func (s *Server) SetRouteRegistrar(r RouteRegistrar) {
+	s.routeRegistrar = r
+}
+
 /* ---------- INIT ---------- */
 
 func (s *Server) Initialize() error {
@@ -152,7 +169,7 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 	if err := s.Initialize(); err != nil {
 		return nil, err
 	}
-	return handler.SetupRouter(s.db, s.registry, s.authMiddleware, s.storageProvider), nil
+	return handler.SetupRouter(s.db, s.registry, s.authMiddleware, s.storageProvider, s.routeRegistrar), nil
 }
 
 func (s *Server) Run() error {
@@ -165,6 +182,7 @@ func (s *Server) Run() error {
 		s.registry,
 		s.authMiddleware,
 		s.storageProvider,
+		s.routeRegistrar,
 	)
 
 	port := os.Getenv("PORT")

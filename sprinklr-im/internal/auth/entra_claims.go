@@ -36,9 +36,9 @@ var (
 func InitOIDCProvider(ctx context.Context) error {
 	var initErr error
 	providerMu.Do(func() {
-		tenantID := os.Getenv("TEAMS_TENANT_ID")
+		tenantID := os.Getenv("TENANT_ID")
 		if tenantID == "" {
-			initErr = fmt.Errorf("missing TEAMS_TENANT_ID")
+			initErr = fmt.Errorf("missing TENANT_ID")
 			return
 		}
 

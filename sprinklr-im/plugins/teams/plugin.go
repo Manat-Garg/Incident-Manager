@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/models"
 	"gorm.io/datatypes"
 )
@@ -24,6 +26,11 @@ func NewPlugin(cfg *Config) *Plugin {
 		"graph_scopes", cfg.GraphScopes,
 		"graph_api_base_url", cfg.GraphAPIBaseURL,
 		"token_endpoint_base_url", cfg.TokenEndpointBaseURL,
+	)
+	slog.Info("Teams config loaded",
+		"tenant_id", cfg.TenantID,
+		"client_id", cfg.ClientID,
+		"graph_scope", cfg.GraphScopes,
 	)
 	return &Plugin{
 		cfg:         cfg,
@@ -69,6 +76,7 @@ func (p *Plugin) CreateBridge(ctx context.Context, incident *models.Incident) (*
 	)
 
 	bridge := &models.Bridge{
+		ID:         uuid.New(),
 		IncidentID: incident.ID,
 		Provider:   p.Name(),
 		ExternalID: meetingID,
@@ -77,6 +85,7 @@ func (p *Plugin) CreateBridge(ctx context.Context, incident *models.Incident) (*
 			"meeting_subject":   incident.Title,
 			"online_meeting_id": meetingID,
 		},
+		CreatedAt: time.Now(),
 	}
 
 	slog.InfoContext(ctx, "Teams bridge created in plugin",

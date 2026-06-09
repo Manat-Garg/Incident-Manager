@@ -989,6 +989,7 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
+		Preload("Bridges").
 		First(&updated, "id = ?", incidentID).Error; err != nil {
 
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -1059,7 +1060,9 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 func (h *IncidentHandler) List(c *gin.Context) {
 	var incidents []models.Incident
 
-	query := h.db.Model(&models.Incident{})
+	query := h.db.
+		Preload("Bridges").
+		Model(&models.Incident{})
 
 	if service := c.Query("service"); service != "" {
 		query = query.Where("service = ?", service)
@@ -1139,6 +1142,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
+		Preload("Bridges").
 		First(&incident, "id = ?", incidentID).
 		Error; err != nil {
 

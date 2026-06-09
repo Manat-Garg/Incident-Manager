@@ -19,7 +19,7 @@ import (
 
 func main() {
 
-	// ✅ Load env
+	//Load env
 	// Load local environment files: prefer .env.local (optional), then load .env.
 	// Do not fail when .env.local is missing.
 	_ = godotenv.Load(".env.local")
@@ -27,25 +27,25 @@ func main() {
 		log.Fatal("failed to load .env:", err)
 	}
 
-	// ✅ DB init
+	//DB init
 	database := db.ConnectDB()
 
 	// Load RBAC/group permissions from env (after .env has been loaded).
 	appAuthz.LoadFromEnv()
 
-	// ✅ Workflow config path
+	//Workflow config path
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
 		log.Fatal("WORKFLOW_CONFIG_PATH is not set")
 	}
 
-	// ✅ Create server
+	//Create server
 	server := core.NewServer(database, wfCfgPath)
 
-	// ✅ Inject RBAC (your feature)
+	//Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
 
-	// ✅ Register plugins
+	//Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal("failed to register default plugins:", err)
 	}
@@ -56,18 +56,18 @@ func main() {
 		log.Fatal("failed to register bridge plugin:", err)
 	}
 
-	// ✅ PagerDuty integration (teammate)
+	//PagerDuty integration (teammate)
 	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())
 	if err := server.RegisterNotifierPlugin(pdPlugin); err != nil {
 		log.Fatal("failed to register pagerduty plugin:", err)
 	}
 
-	// ✅ SINGLE initialization point for worker: initialize engine only
+	//SINGLE initialization point for worker: initialize engine only
 	if err := server.InitializeEngine(); err != nil {
 		log.Fatal("failed to initialize engine:", err)
 	}
 
-	// ✅ Graceful shutdown
+	//Graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

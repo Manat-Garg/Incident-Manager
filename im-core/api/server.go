@@ -28,7 +28,7 @@ type Server struct {
 	storageProvider storage.StorageProvider
 }
 
-// ✅ avoid duplicated Claims definitions
+// avoid duplicated Claims definitions
 type Claims = middleware.Claims
 
 func NewAuthMiddleware(parse middleware.ClaimsParser) gin.HandlerFunc {
@@ -75,7 +75,7 @@ func (s *Server) RegisterTicketingPlugin(p plugins.TicketingPlugin) error {
 	return s.registry.RegisterTicketingPlugin(p)
 }
 
-// ✅ teammate addition (PagerDuty support)
+// teammate addition (PagerDuty support)
 func (s *Server) RegisterNotifierPlugin(p plugins.NotifierPlugin) error {
 	return s.registry.RegisterNotifierPlugin(p)
 }
@@ -119,7 +119,7 @@ func (s *Server) Initialize() error {
 		return fmt.Errorf("engine init failed: %w", err)
 	}
 
-	// ✅ your safety improvement
+	// your safety improvement
 	if s.authMiddleware == nil {
 		return fmt.Errorf("auth middleware not set")
 	}

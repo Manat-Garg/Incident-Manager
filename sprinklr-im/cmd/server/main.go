@@ -60,14 +60,10 @@ func main() {
 	// Create server
 	server := core.NewServer(dbConn, wfCfgPath)
 
-<<<<<<< Updated upstream
 	// Register Sprinklr-specific customer routes
 	server.SetRouteRegistrar(customerHandler.RegisterRoutes)
 
-	// Inject AUTH middleware (your key feature)
-=======
 	// Inject AUTH middleware
->>>>>>> Stashed changes
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {
 		claims, err := appAuth.ParseEntraClaims(token)
 		if err != nil {

@@ -21,6 +21,8 @@ func Init(db *gorm.DB) error {
 		&models.ImportantURL{},
 		&models.StateTiming{},
 		&models.Note{},
+		&models.ContextEvent{},
+		&models.Summary{},
 	)
 	return database.Migrate(db)
 }

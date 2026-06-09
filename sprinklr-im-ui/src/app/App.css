@@ -7084,6 +7084,67 @@ body {
   color: #6b7280;
 }
 
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.75rem;
+  border-top: 1px solid #e5eaf2;
+  margin-top: 1rem;
+}
+
+.pagination-summary {
+  color: #6b7280;
+  font-size: 0.95rem;
+  min-width: 180px;
+}
+
+.pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pagination-button,
+.pagination-nav {
+  appearance: none;
+  border: 1px solid #e5eaf2;
+  background: #ffffff;
+  color: #111827;
+  border-radius: 9999px;
+  padding: 0.6rem 0.95rem;
+  min-width: 2.6rem;
+  font-size: 0.92rem;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.pagination-button:hover:not(:disabled),
+.pagination-nav:hover:not(:disabled) {
+  background: #f8fafc;
+}
+
+.pagination-button.active {
+  background: #4f46e5;
+  border-color: #4338ca;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pagination-button:disabled,
+.pagination-nav:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pagination-ellipsis {
+  color: #6b7280;
+  min-width: 1.45rem;
+  text-align: center;
+}
+
 /* ── Filter Bar ── */
 .incidents-list .filter-row,
 .incidents-list .dashboard-filter-bar {

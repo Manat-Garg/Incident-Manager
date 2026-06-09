@@ -37,3 +37,7 @@ AGENTS.md
 
 /sprinklr-im/server
 /sprinklr-im/worker
+
+# Build output of cmd/seed
+/seed
+/sprinklr-im/seed

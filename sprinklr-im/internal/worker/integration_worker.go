@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"math"
 	"math/rand"
 	"time"
@@ -436,21 +437,57 @@ func (w *IntegrationWorker) handleBridgeCreate(
 	if err := w.db.
 		First(&incident, "id = ?", job.IncidentID).
 		Error; err != nil {
+		slog.Error("failed to fetch incident", "error", err, "incident_id", job.IncidentID)
 		return err
+	}
+
+	// Idempotency check
+	var existing models.Bridge
+	err := w.db.
+		Where("incident_id = ? AND provider = ?", incident.ID, job.Provider).
+		First(&existing).Error
+
+	if err == nil {
+		slog.Info("bridge already exists, skipping",
+			"incident_id", incident.ID,
+			"provider", job.Provider,
+		)
+		return nil
 	}
 
 	plugin, err := w.registry.GetBridgePlugin(job.Provider)
 	if err != nil {
+		slog.Error("failed to get bridge plugin", "error", err)
 		return err
 	}
 
 	bridge, err := plugin.CreateBridge(ctx, &incident)
 	if err != nil {
+		slog.Error("bridge creation failed", "error", err)
 		return err
 	}
 
-	return w.db.Create(bridge).Error
+	res := w.db.Create(bridge)
 
+	if res.Error != nil {
+		slog.Error("failed to insert bridge",
+			"error", res.Error,
+			"incident_id", bridge.IncidentID,
+			"provider", bridge.Provider,
+		)
+		return res.Error
+	}
+
+	if res.RowsAffected == 0 {
+		return fmt.Errorf("bridge insert failed")
+	}
+
+	slog.Info("bridge inserted successfully",
+		"incident_id", bridge.IncidentID,
+		"provider", bridge.Provider,
+	)
+
+	return nil
 }
 
 func (w *IntegrationWorker) handleTicketUpdate(

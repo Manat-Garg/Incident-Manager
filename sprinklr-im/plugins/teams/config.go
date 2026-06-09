@@ -10,39 +10,25 @@ type Config struct {
 	GraphScopes          string
 	GraphAPIBaseURL      string
 	TokenEndpointBaseURL string
+	OrganizerID          string
 }
 
-// NewConfig creates a new Teams plugin configuration.
-func NewConfig(tenantID, clientID, clientSecret string) *Config {
-	return &Config{
-		TenantID:             tenantID,
-		ClientID:             clientID,
-		ClientSecret:         clientSecret,
-		GraphScopes:          defaultGraphScopes(),
-		GraphAPIBaseURL:      "https://graph.microsoft.com/v1.0",
-		TokenEndpointBaseURL: "https://login.microsoftonline.com",
-	}
-}
-
-// LoadConfigFromEnv loads Teams plugin configuration from environment variables.
+// LoadConfigFromEnv loads Teams plugin configuration from NEW env variables
 func LoadConfigFromEnv() *Config {
 	return &Config{
-		TenantID:             os.Getenv("TEAMS_TENANT_ID"),
-		ClientID:             os.Getenv("TEAMS_CLIENT_ID"),
-		ClientSecret:         os.Getenv("TEAMS_CLIENT_SECRET"),
-		GraphScopes:          graphScopesFromEnv(),
-		GraphAPIBaseURL:      "https://graph.microsoft.com/v1.0",
+		TenantID:             getEnv("TEAMS_TENANT_ID", ""),
+		ClientID:             getEnv("TEAMS_CLIENT_ID", ""),
+		ClientSecret:         getEnv("TEAMS_CLIENT_SECRET", ""),
+		GraphScopes:          getEnv("TEAMS_GRAPH_SCOPE", "https://graph.microsoft.com/.default"),
+		GraphAPIBaseURL:      getEnv("TEAMS_GRAPH_BASE_URL", "https://graph.microsoft.com/v1.0"),
 		TokenEndpointBaseURL: "https://login.microsoftonline.com",
+		OrganizerID:          getEnv("TEAMS_ORGANIZER_ID", ""),
 	}
 }
 
-func graphScopesFromEnv() string {
-	if scopes := os.Getenv("TEAMS_GRAPH_SCOPES"); scopes != "" {
-		return scopes
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
-	return defaultGraphScopes()
-}
-
-func defaultGraphScopes() string {
-	return "https://graph.microsoft.com/OnlineMeetings.ReadWrite"
+	return fallback
 }

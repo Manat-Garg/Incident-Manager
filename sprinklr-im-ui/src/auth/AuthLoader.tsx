@@ -64,7 +64,7 @@ const AuthLoader = ({ children }: { children: React.ReactNode }) => {
   }, [isAuthenticated, loginAttempted]);
 
   /**
-   * ✅ Do not render app until authenticated AND token initialization is complete.
+   * Do not render app until authenticated AND token initialization is complete.
    * This prevents AuthSessionProvider from calling /api/me before the access
    * token is available, eliminating the startup race condition.
    */

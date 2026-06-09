@@ -94,7 +94,7 @@ func main() {
 		log.Fatalf("failed to register PagerDuty plugin: %v", err)
 	}
 
-	// ✅ Run server (this internally calls Initialize())
+	// Run server (this internally calls Initialize())
 	if err := server.Run(); err != nil {
 		log.Fatal(err)
 	}

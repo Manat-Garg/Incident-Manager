@@ -84,19 +84,6 @@ async function loadOptions(): Promise<FormOptions> {
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const results = await Promise.allSettled([
-      getServices(),
-      getTeams(),
-      getCustomers(),
-      getEnvironments(),
-      getRegions(),
-      getSources(),
-      getCauses(),
-      getSolutions(),
-      getComponents(),
-      getBridges(),
-    ]);
-
     const [
       servicesResult,
       teamsResult,
@@ -121,26 +108,25 @@ async function loadOptions(): Promise<FormOptions> {
       loadOption(getBridges, fallbackExistingBridges, "bridges"),
     ]);
 
-    const resolveArray = <T>(result: PromiseSettledResult<T[]>, fallback: T[]) =>
-      result.status === "fulfilled" && result.value?.length ? result.value : fallback;
-
-    const teams = resolveArray(teamsResult, fallbackTeamOptions);
-    const customers = resolveArray(customersResult, []);
-    const customerNames = customers.length
-      ? customers.map((c) => c.name)
-      : fallbackCustomerOptions;
-    const environments = resolveArray(environmentsResult, fallbackEnvironmentOptions);
-    const regions = resolveArray(regionsResult, fallbackRegionOptions);
-    const sources = resolveArray(sourcesResult, fallbackSourceOptions);
-    const causes = resolveArray(causesResult, fallbackCauseOptions);
-    const solutions = resolveArray(solutionsResult, fallbackSolutionOptions);
-    const components = resolveArray(componentsResult, fallbackComponentOptions);
-    const bridges = resolveArray(bridgesResult, fallbackExistingBridges);
-
-    const hasPartialFailure = results.some((result) => result.status === "rejected");
+    const customers = customersResult.value;
+    const customerNames = customers.map((c) => c.name);
+    const environments = environmentsResult.value?.length ? environmentsResult.value : fallbackEnvironmentOptions;
+    const regions = regionsResult.value?.length ? regionsResult.value : fallbackRegionOptions;
+    const sources = sourcesResult.value?.length ? sourcesResult.value : fallbackSourceOptions;
+    const causes = causesResult.value?.length ? causesResult.value : fallbackCauseOptions;
+    const solutions = solutionsResult.value?.length ? solutionsResult.value : fallbackSolutionOptions;
+    const components = componentsResult.value?.length ? componentsResult.value : fallbackComponentOptions;
+    const bridges = bridgesResult.value?.length ? bridgesResult.value : fallbackExistingBridges;
+    const teams = teamsResult.value?.length ? teamsResult.value : fallbackTeamOptions;
+    const services = servicesResult.value?.length ? servicesResult.value : fallbackServiceOptions;
+    const firstError = [
+      servicesResult.error, teamsResult.error, customersResult.error,
+      environmentsResult.error, regionsResult.error, sourcesResult.error,
+      causesResult.error, solutionsResult.error, componentsResult.error, bridgesResult.error,
+    ].find(Boolean) ?? null;
 
     cachedOptions = {
-      serviceOptions: resolveArray(servicesResult, fallbackServiceOptions),
+      serviceOptions: services,
       teamOptions: teams,
       customerOptions: customerNames.length ? customerNames : fallbackCustomerOptions,
       extendedCustomerOptions: customerNames.length
@@ -155,9 +141,7 @@ async function loadOptions(): Promise<FormOptions> {
       sourceOptions: sources,
       componentOptions: components,
       isLoading: false,
-      error: hasPartialFailure
-        ? new Error("Some form option groups failed to load; using fallback values.")
-        : null,
+      error: firstError,
     };
 
     return cachedOptions;

@@ -383,6 +383,6 @@ export default function CustomerList() {
           </div>
         )}
       </div>
-    </PageLayout>
+    </div>
   );
 }

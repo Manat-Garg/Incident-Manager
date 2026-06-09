@@ -10,6 +10,7 @@ import (
 	core "github.com/sprinklr/im-core/api"
 	appAuth "github.com/sprinklr/sprinklr-im/internal/auth"
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
+	"github.com/sprinklr/sprinklr-im/internal/customer"
 
 	"github.com/sprinklr/sprinklr-im/db"
 	"github.com/sprinklr/sprinklr-im/plugins/governance"
@@ -30,6 +31,13 @@ func main() {
 	// DB connection (use teammate naming)
 	dbConn := db.ConnectDB()
 
+	// Customer store — migrate table and register routes
+	customerStore := customer.NewStore(dbConn)
+	if err := customerStore.Migrate(); err != nil {
+		log.Fatalf("customer migration failed: %v", err)
+	}
+	customerHandler := customer.NewHandler(customerStore)
+
 	// Load RBAC/group permissions from env (after .env has been loaded).
 	appAuthz.LoadFromEnv()
 
@@ -46,6 +54,9 @@ func main() {
 
 	// Create server
 	server := core.NewServer(dbConn, wfCfgPath)
+
+	// Register Sprinklr-specific customer routes
+	server.SetRouteRegistrar(customerHandler.RegisterRoutes)
 
 	// Inject AUTH middleware (your key feature)
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {

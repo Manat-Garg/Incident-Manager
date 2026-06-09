@@ -108,18 +108,18 @@ async function loadOptions(): Promise<FormOptions> {
       solutionsResult,
       componentsResult,
       bridgesResult,
-    ] = results as [
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<Array<{ name: string }>>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<string[]>,
-      PromiseSettledResult<Array<{ id: string; name: string }>>
-    ];
+    ] = await Promise.all([
+      loadOption(getServices, fallbackServiceOptions, "services"),
+      loadOption(getTeams, fallbackTeamOptions, "teams"),
+      loadOption(() => getCustomers().then((r) => r.customers), [], "customers"),
+      loadOption(getEnvironments, fallbackEnvironmentOptions, "environments"),
+      loadOption(getRegions, fallbackRegionOptions, "regions"),
+      loadOption(getSources, fallbackSourceOptions, "sources"),
+      loadOption(getCauses, fallbackCauseOptions, "causes"),
+      loadOption(getSolutions, fallbackSolutionOptions, "solutions"),
+      loadOption(getComponents, fallbackComponentOptions, "components"),
+      loadOption(getBridges, fallbackExistingBridges, "bridges"),
+    ]);
 
     const resolveArray = <T>(result: PromiseSettledResult<T[]>, fallback: T[]) =>
       result.status === "fulfilled" && result.value?.length ? result.value : fallback;

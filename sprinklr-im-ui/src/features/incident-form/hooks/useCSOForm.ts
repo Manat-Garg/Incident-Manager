@@ -124,7 +124,7 @@ export function useCSOForm() {
       let incidentCountText = "";
       try {
         const allIncidents = await getIncidents();
-        incidentCountText = ` Current incident count: ${allIncidents.length}.`;
+        incidentCountText = ` Current incident count: ${allIncidents.total}.`;
       } catch {
         incidentCountText = "";
       }

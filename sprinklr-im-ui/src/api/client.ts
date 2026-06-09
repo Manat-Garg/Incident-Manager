@@ -4,7 +4,7 @@ export const IM_CORE_BASE_URL =
 import { getAccessToken } from "../auth/tokenManager";
 
 
-function buildUrl(path: string, query?: Record<string, string | undefined>): string {
+function buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
   const base = `${IM_CORE_BASE_URL}${path}`;
   if (!query) {
     return base;
@@ -12,8 +12,8 @@ function buildUrl(path: string, query?: Record<string, string | undefined>): str
 
   const search = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
-    if (value) {
-      search.set(key, value);
+    if (value !== undefined && value !== "") {
+      search.set(key, String(value));
     }
   });
 
@@ -21,7 +21,7 @@ function buildUrl(path: string, query?: Record<string, string | undefined>): str
   return encoded ? `${base}?${encoded}` : base;
 }
 
-async function executeRequest(path: string, init?: RequestInit, query?: Record<string, string | undefined>): Promise<Response> {
+async function executeRequest(path: string, init?: RequestInit, query?: Record<string, string | number | undefined>): Promise<Response> {
   const token = getAccessToken();
   if (!token) {
     throw new Error("Authentication required: access token is not available.");
@@ -73,7 +73,7 @@ async function executeRequest(path: string, init?: RequestInit, query?: Record<s
 export async function request<T>(
   path: string,
   init?: RequestInit,
-  query?: Record<string, string | undefined>
+  query?: Record<string, string | number | undefined>
 ): Promise<T> {
   const response = await executeRequest(path, init, query);
 
@@ -91,7 +91,7 @@ export async function request<T>(
 export async function requestBlob(
   path: string,
   init?: RequestInit,
-  query?: Record<string, string | undefined>
+  query?: Record<string, string | number | undefined>
 ): Promise<Blob> {
   const response = await executeRequest(path, init, query);
   return response.blob();

@@ -174,16 +174,27 @@ export interface UpdateIncidentRequest {
 }
 
 export interface IncidentListQuery {
-  severity?: string;
-  state?: string;
-  customer_id?: string;
-  participant_id?: string;
-  created_from?: string;
-  created_to?: string;
+  [key: string]: string | number | undefined;
+  q?: string | number;
+  severity?: string | number;
+  state?: string | number;
+  service?: string | number;
+  team?: string | number;
+  customer_id?: string | number;
+  participant_id?: string | number;
+  created_from?: string | number;
+  created_to?: string | number;
+  page?: string | number;
+  page_size?: string | number;
 }
 
 export interface IncidentListResponse {
   incidents: Incident[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+  status_counts?: Record<string, number>;
 }
 
 export interface WorkflowStatesResponse {

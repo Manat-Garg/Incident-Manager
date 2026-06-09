@@ -45,7 +45,6 @@ export default function DashboardFilters({
         onChange={(event) => onStatusChange(event.target.value)}
       >
         <option value="All">All Status</option>
-        <option value="Active">Active</option>
         <option value="Investigating">Investigating</option>
         <option value="Resolved">Resolved</option>
         <option value="Pending">Pending</option>

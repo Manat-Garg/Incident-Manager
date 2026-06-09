@@ -1,6 +1,9 @@
 package jira
 
 import (
+	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/sprinklr/im-core/models"
@@ -17,7 +20,7 @@ func (j *JiraPlugin) buildContext(
 		// Jira-level configuration
 		"project_key": j.ProjectKey,
 		"issue_type":  j.IssueType,
-		"priority":    "Medium",
+		"priority":    mapSeverityToPriority(incident.Severity),
 
 		// Incident data exposed to the template
 		"incident": map[string]any{
@@ -26,8 +29,7 @@ func (j *JiraPlugin) buildContext(
 		},
 
 		// Rich Jira description (ADF)
-		// Can be used directly with: {{ toJson .description_adf }}
-		"description_adf": buildADF(incident.Description),
+		"description_adf": buildStructuredADF(incident),
 
 		// Dates (pre-formatted, template-safe)
 		"due_date":    dueDate.Format("2006-01-02"),
@@ -51,4 +53,364 @@ func buildADF(text string) map[string]any {
 			},
 		},
 	}
+}
+
+func mapSeverityToPriority(severity string) string {
+	switch severity {
+	case "SEV1":
+		return "Highest"
+	case "SEV2":
+		return "High"
+	case "SEV3":
+		return "Medium"
+	case "SEV4":
+		return "Low"
+	default:
+		return "Medium"
+	}
+}
+
+var validPriorities = map[string]bool{
+	"Highest": true,
+	"High":    true,
+	"Medium":  true,
+	"Low":     true,
+	"Lowest":  true,
+}
+
+func isValidPriority(name string) bool {
+	return validPriorities[name]
+}
+
+func buildStructuredADF(incident *models.Incident) map[string]any {
+	var content []any
+
+	content = appendADFHeading(content, "Incident Summary", 1)
+	content = appendADFParagraph(content, incident.Description)
+
+	extDetails := extractExtendedDetails(incident.Metadata)
+
+	if len(extDetails.Customers) > 0 {
+		content = appendADFHeading(content, "Affected Customers", 2)
+		content = appendADFBulletList(content, extDetails.Customers)
+	}
+
+	if len(extDetails.Components) > 0 {
+		content = appendADFHeading(content, "Affected Components", 2)
+		content = appendADFBulletList(content, extDetails.Components)
+	}
+
+	if len(extDetails.Regions) > 0 {
+		content = appendADFHeading(content, "Regions", 2)
+		content = appendADFBulletList(content, extDetails.Regions)
+	}
+
+	if len(extDetails.ImpactedEnvironments) > 0 {
+		content = appendADFHeading(content, "Environment", 2)
+		content = appendADFBulletList(content, extDetails.ImpactedEnvironments)
+	}
+
+	if len(extDetails.SourceOfRequests) > 0 {
+		content = appendADFHeading(content, "Source", 2)
+		content = appendADFBulletList(content, extDetails.SourceOfRequests)
+	}
+
+	if len(extDetails.FunctionalSolutions) > 0 {
+		content = appendADFHeading(content, "Functional Solutions", 2)
+		content = appendADFBulletList(content, extDetails.FunctionalSolutions)
+	}
+
+	if len(extDetails.Causes) > 0 {
+		content = appendADFHeading(content, "Causes", 2)
+		content = appendADFBulletList(content, extDetails.Causes)
+	}
+
+	if extDetails.Assignee != "" {
+		content = appendADFHeading(content, "Assignee", 2)
+		content = appendADFParagraph(content, extDetails.Assignee)
+	}
+
+	if extDetails.AdditionalNotes != "" {
+		content = appendADFHeading(content, "Additional Notes", 2)
+		content = appendADFParagraph(content, extDetails.AdditionalNotes)
+	}
+
+	if extDetails.ResolutionSummary != "" || extDetails.RCADetails != "" || extDetails.ResolutionSteps != "" {
+		content = appendADFHeading(content, "Resolution Details", 2)
+		if extDetails.ResolutionSummary != "" {
+			content = appendADFParagraph(content, "Summary: "+extDetails.ResolutionSummary)
+		}
+		if extDetails.ResolutionSteps != "" {
+			content = appendADFParagraph(content, "Steps: "+extDetails.ResolutionSteps)
+		}
+		if extDetails.RCADetails != "" {
+			content = appendADFHeading(content, "RCA Details", 3)
+			content = appendADFParagraph(content, extDetails.RCADetails)
+		}
+	}
+
+	if incident.Service != "" || incident.Team != "" {
+		content = appendADFHeading(content, "Ownership", 2)
+		ownership := ""
+		if incident.Service != "" {
+			ownership += "Service: " + incident.Service
+		}
+		if incident.Team != "" {
+			if ownership != "" {
+				ownership += "\n"
+			}
+			ownership += "Team: " + incident.Team
+		}
+		content = appendADFParagraph(content, ownership)
+	}
+
+	if incident.Severity != "" {
+		content = appendADFHeading(content, "Severity", 2)
+		content = appendADFParagraph(content, fmt.Sprintf("%s (Jira Priority: %s)", incident.Severity, mapSeverityToPriority(incident.Severity)))
+	}
+
+	urls := extractStringArray(incident.Metadata, "important_urls")
+	if len(urls) > 0 {
+		content = appendADFHeading(content, "Important URLs", 2)
+		content = appendADFBulletList(content, urls)
+	}
+
+	notes := extractStringArray(incident.Metadata, "notes")
+	if len(notes) > 0 {
+		content = appendADFHeading(content, "Notes", 2)
+		content = appendADFBulletList(content, notes)
+	}
+
+	attachments := extractAttachments(incident.Metadata)
+	if len(attachments) > 0 {
+		content = appendADFHeading(content, "Attachments", 2)
+		content = appendADFBulletList(content, attachments)
+	}
+
+	return map[string]any{
+		"type":    "doc",
+		"version": 1,
+		"content": content,
+	}
+}
+
+type extendedDetails struct {
+	Assignee              string
+	FunctionalSolutions   []string
+	Causes                []string
+	Customers             []string
+	ImpactedEnvironments  []string
+	Regions               []string
+	SourceOfRequests      []string
+	Components            []string
+	AdditionalNotes       string
+	ResolutionSummary     string
+	RCADetails            string
+	ResolutionSteps       string
+}
+
+func extractExtendedDetails(metadata map[string]interface{}) extendedDetails {
+	var details extendedDetails
+
+	if metadata == nil {
+		return details
+	}
+
+	raw, ok := metadata["extended_details"]
+	if !ok {
+		return details
+	}
+
+	extMap, ok := raw.(map[string]interface{})
+	if !ok {
+		return details
+	}
+
+	details.Assignee = extractString(extMap, "assignee")
+	details.FunctionalSolutions = extractStringArrayMap(extMap, "functional_solutions")
+	details.Causes = extractStringArrayMap(extMap, "causes")
+	details.Customers = extractStringArrayMap(extMap, "customers")
+	details.ImpactedEnvironments = extractStringArrayMap(extMap, "impacted_environments")
+	details.Regions = extractStringArrayMap(extMap, "regions")
+	details.SourceOfRequests = extractStringArrayMap(extMap, "source_of_requests")
+	details.Components = extractStringArrayMap(extMap, "components")
+	details.AdditionalNotes = extractString(extMap, "additional_notes")
+	details.ResolutionSummary = extractString(extMap, "resolution_summary")
+	details.RCADetails = extractString(extMap, "rca_details")
+	details.ResolutionSteps = extractString(extMap, "resolution_steps")
+
+	return details
+}
+
+func extractString(m map[string]interface{}, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok {
+		return ""
+	}
+	s, ok := v.(string)
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+func extractStringArray(m map[string]interface{}, key string) []string {
+	if m == nil {
+		return nil
+	}
+	v, ok := m[key]
+	if !ok {
+		return nil
+	}
+	arr, ok := v.([]interface{})
+	if !ok {
+		return nil
+	}
+	var result []string
+	for _, item := range arr {
+		if s, ok := item.(string); ok && s != "" {
+			result = append(result, s)
+		}
+	}
+	return result
+}
+
+func extractStringArrayMap(m map[string]interface{}, key string) []string {
+	if m == nil {
+		return nil
+	}
+	v, ok := m[key]
+	if !ok {
+		return nil
+	}
+	arr, ok := v.([]interface{})
+	if !ok {
+		return nil
+	}
+	var result []string
+	for _, item := range arr {
+		if s, ok := item.(string); ok && s != "" {
+			result = append(result, s)
+		}
+	}
+	return result
+}
+
+func extractAttachments(metadata map[string]interface{}) []string {
+	if metadata == nil {
+		return nil
+	}
+
+	v, ok := metadata["attachments"]
+	if !ok {
+		return nil
+	}
+
+	arr, ok := v.([]interface{})
+	if !ok {
+		return nil
+	}
+
+	var result []string
+	for _, item := range arr {
+		f, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		name, _ := f["name"].(string)
+		url, _ := f["url"].(string)
+		if name != "" && url != "" {
+			result = append(result, fmt.Sprintf("%s (%s)", name, url))
+		} else if url != "" {
+			result = append(result, url)
+		}
+	}
+	return result
+}
+
+func appendADFHeading(content []any, text string, level int) []any {
+	return append(content, map[string]any{
+		"type": "heading",
+		"attrs": map[string]any{
+			"level": level,
+		},
+		"content": []any{
+			map[string]any{
+				"type": "text",
+				"text": text,
+			},
+		},
+	})
+}
+
+func appendADFParagraph(content []any, text string) []any {
+	return append(content, map[string]any{
+		"type": "paragraph",
+		"content": []any{
+			map[string]any{
+				"type": "text",
+				"text": text,
+			},
+		},
+	})
+}
+
+func appendADFBulletList(content []any, items []string) []any {
+	for _, item := range items {
+		content = append(content, map[string]any{
+			"type": "bulletList",
+			"content": []any{
+				map[string]any{
+					"type": "listItem",
+					"content": []any{
+						map[string]any{
+							"type": "paragraph",
+							"content": []any{
+								map[string]any{
+									"type": "text",
+									"text": item,
+								},
+							},
+						},
+					},
+				},
+			},
+		})
+	}
+	return content
+}
+
+func buildLabels(incident *models.Incident) []string {
+	var labels []string
+
+	if incident.Service != "" {
+		labels = append(labels, "service-"+normalizeLabel(incident.Service))
+	}
+
+	if incident.Team != "" {
+		labels = append(labels, "team-"+normalizeLabel(incident.Team))
+	}
+
+	if incident.Severity != "" {
+		labels = append(labels, "severity-"+normalizeLabel(incident.Severity))
+	}
+
+	if len(labels) == 0 {
+		return nil
+	}
+
+	return labels
+}
+
+func normalizeLabel(value string) string {
+	label := strings.ToLower(value)
+	label = strings.ReplaceAll(label, " ", "-")
+	label = strings.ReplaceAll(label, "_", "-")
+	invalidChars := regexp.MustCompile(`[^a-z0-9-]`)
+	label = invalidChars.ReplaceAllString(label, "")
+	label = strings.Trim(label, "-")
+	return label
 }

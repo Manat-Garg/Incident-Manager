@@ -165,10 +165,105 @@ func (c *Client) put(
 	}()
 
 	if resp.StatusCode >= 300 {
-		var body map[string]interface{}
-		_ = json.NewDecoder(resp.Body).Decode(&body)
+		var errorBody map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&errorBody)
 
-		return fmt.Errorf("jira api error: %s body: %v", resp.Status, body)
+		errorMessages := extractJiraErrors(errorBody)
+
+		if len(errorMessages) > 0 {
+			return fmt.Errorf("jira api error: %s — field errors: %v", resp.Status, errorMessages)
+		}
+
+		return fmt.Errorf("jira api error: %s body: %v", resp.Status, errorBody)
+	}
+
+	return nil
+}
+
+func extractJiraErrors(body map[string]interface{}) []string {
+	var errors []string
+
+	if errs, ok := body["errors"].([]interface{}); ok {
+		for _, e := range errs {
+			if errMap, ok := e.(map[string]interface{}); ok {
+				field := errMap["field"]
+				msg := errMap["errorMessage"]
+				if field != nil && msg != nil {
+					errors = append(errors, fmt.Sprintf("%s: %v", field, msg))
+				}
+			}
+		}
+	}
+
+	if errMessages, ok := body["errorMessages"].([]interface{}); ok {
+		for _, msg := range errMessages {
+			errors = append(errors, fmt.Sprintf("%v", msg))
+		}
+	}
+
+	if errs, ok := body["errors"].(map[string]interface{}); ok {
+		for field, msg := range errs {
+			errors = append(errors, fmt.Sprintf("%s: %v", field, msg))
+		}
+	}
+
+	return errors
+}
+
+func (c *Client) createComment(
+	ctx context.Context,
+	issueKey string,
+	bodyADF map[string]interface{},
+) error {
+
+	payload := map[string]interface{}{
+		"body": bodyADF,
+	}
+
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("createComment: marshal payload: %w", err)
+	}
+
+	slog.Info("jira createComment request",
+		"url", c.baseURL+"/rest/api/3/issue/"+issueKey+"/comment",
+		"body", string(b),
+	)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		c.baseURL+"/rest/api/3/issue/"+issueKey+"/comment",
+		bytes.NewBuffer(b),
+	)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Authorization", "Basic "+c.auth)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
+
+	if resp.StatusCode >= 300 {
+		var errorBody map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&errorBody)
+
+		errorMessages := extractJiraErrors(errorBody)
+
+		if len(errorMessages) > 0 {
+			return fmt.Errorf("jira api error: %s — field errors: %v", resp.Status, errorMessages)
+		}
+
+		return fmt.Errorf("jira api error: %s body: %v", resp.Status, errorBody)
 	}
 
 	return nil

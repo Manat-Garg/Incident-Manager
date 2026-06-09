@@ -16,6 +16,7 @@ import TeamSection from "../../features/incident-detail/components/sections/Team
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
+import ActionItemsTab from "../../features/incident-detail/components/sections/ActionItemsTab";
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
@@ -60,6 +61,10 @@ export default function IncidentDetail() {
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    actionItems,
+    handleCreateActionItem,
+    handleUpdateActionItem,
+    handleDeleteActionItem,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
@@ -158,6 +163,7 @@ export default function IncidentDetail() {
           { key: "overview", label: "Overview" },
           { key: "summary", label: "Summary" },
           { key: "rca", label: "RCA" },
+          { key: "action-items", label: "Action Items" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -257,8 +263,6 @@ export default function IncidentDetail() {
               onCancel={() => setShowStatusModal(false)}
             />
           ) : null}
-
-          <ToastContainer toasts={toasts} onDismiss={removeToast} />
         </>
       )}
 
@@ -289,6 +293,19 @@ export default function IncidentDetail() {
           </div>
         </div>
       )}
+
+      {activeTab === "action-items" && (
+        <ActionItemsTab
+          actionItems={actionItems}
+          integrationJobs={incident?.integrationJobs}
+          loading={loading}
+          onCreate={handleCreateActionItem}
+          onUpdate={handleUpdateActionItem}
+          onDelete={handleDeleteActionItem}
+        />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </div>
   );
 }

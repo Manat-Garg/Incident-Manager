@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,7 +52,7 @@ func NewJiraPlugin(db *gorm.DB) (*JiraPlugin, error) {
 		missing = append(missing, "JIRA_PROJECT_KEY")
 	}
 	if issueType == "" {
-		issueType = "Task" // safe default
+		issueType = "Story" // default issue type for incidents
 	}
 
 	if len(missing) > 0 {
@@ -129,7 +130,6 @@ func (j *JiraPlugin) OnUpdated(
 	incident *models.Incident,
 ) error {
 
-	// - FIX: select correct Jira ticket by plugin name
 	var ticket *models.Ticket
 	for i := range incident.Tickets {
 		if incident.Tickets[i].PluginName == j.Name() {
@@ -144,42 +144,27 @@ func (j *JiraPlugin) OnUpdated(
 
 	issueKey := ticket.ExternalID
 
-	// - Build detailed description
-	descriptionText := incident.Description
-
-	// - Append metadata safely
-	if incident.Metadata != nil {
-
-		if urls, ok := incident.Metadata["important_urls"]; ok {
-			descriptionText += "\n\nImportant URLs:\n"
-			if arr, ok := urls.([]interface{}); ok {
-				for _, u := range arr {
-					descriptionText += fmt.Sprintf("- %v\n", u)
-				}
-			}
-		}
-
-		if notes, ok := incident.Metadata["notes"]; ok {
-			descriptionText += "\n\nNotes:\n"
-			descriptionText += fmt.Sprintf("%v\n", notes)
-		}
-
-		if attachments, ok := incident.Metadata["attachments"]; ok {
-			descriptionText += "\n\nAttachments:\n"
-			if arr, ok := attachments.([]interface{}); ok {
-				for _, file := range arr {
-					if f, ok := file.(map[string]interface{}); ok {
-						descriptionText += fmt.Sprintf("- %v (%v)\n",
-							f["name"], f["url"])
-					}
-				}
-			}
-		}
-	}
-
 	fields := map[string]interface{}{
 		"summary":     incident.Title,
-		"description": buildADF(descriptionText),
+		"description": buildStructuredADF(incident),
+	}
+
+	priorityName := mapSeverityToPriority(incident.Severity)
+	if isValidPriority(priorityName) {
+		fields["priority"] = map[string]interface{}{
+			"name": priorityName,
+		}
+	} else {
+		slog.Warn("jira update: skipping priority sync — unknown priority name",
+			"issue", issueKey,
+			"severity", incident.Severity,
+			"mapped_priority", priorityName,
+		)
+	}
+
+	labels := buildLabels(incident)
+	if labels != nil {
+		fields["labels"] = labels
 	}
 
 	payload := map[string]interface{}{
@@ -188,6 +173,8 @@ func (j *JiraPlugin) OnUpdated(
 
 	slog.Info("jira update triggered",
 		"issue", issueKey,
+		"priority", priorityName,
+		"labels", labels,
 	)
 
 	err := j.client.put(
@@ -199,6 +186,7 @@ func (j *JiraPlugin) OnUpdated(
 		slog.Error("jira update failed",
 			"issue", issueKey,
 			"error", err,
+			"payload", payload,
 		)
 		return err
 	}
@@ -361,5 +349,150 @@ func (j *JiraPlugin) OnActionItemCreated(
 	incident *models.Incident,
 	item *models.ActionItem,
 ) error {
+
+	var ticket *models.Ticket
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
+			break
+		}
+	}
+
+	if ticket == nil {
+		return fmt.Errorf("jira subtask: no parent ticket found for incident %s", incident.ID)
+	}
+
+	parentKey := ticket.ExternalID
+
+	payload := map[string]interface{}{
+		"fields": map[string]interface{}{
+			"project": map[string]string{
+				"key": j.ProjectKey,
+			},
+			"summary": item.Title,
+			"description": buildADF(item.Description),
+			"issuetype": map[string]string{
+				"name": "Sub-task",
+			},
+			"parent": map[string]string{
+				"key": parentKey,
+			},
+		},
+	}
+
+	var resp struct {
+		Key string `json:"key"`
+	}
+
+	if err := j.client.post(ctx, "/rest/api/3/issue", payload, &resp); err != nil {
+		return err
+	}
+
+	browseURL := fmt.Sprintf("%s/browse/%s", j.BaseURL, resp.Key)
+
+	updates := map[string]interface{}{
+		"external_ticket_id":  resp.Key,
+		"external_ticket_url": browseURL,
+		"updated_at":          time.Now(),
+	}
+
+	slog.Info("jira subtask created",
+		"action_item_id", item.ID,
+		"parent_issue", parentKey,
+		"subtask_issue", resp.Key,
+	)
+
+	return j.DB.Model(item).Updates(updates).Error
+}
+
+func (j *JiraPlugin) OnNoteCreated(
+	ctx context.Context,
+	incident *models.Incident,
+	note *models.Note,
+) error {
+
+	var ticket *models.Ticket
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
+			break
+		}
+	}
+
+	if ticket == nil {
+		return fmt.Errorf("jira note: no parent ticket found for incident %s", incident.ID)
+	}
+
+	issueKey := ticket.ExternalID
+
+	commentADF := buildNoteCommentADF(note)
+
+	slog.Info("jira note comment requested",
+		"issue", issueKey,
+		"note_id", note.ID,
+		"author", note.Author,
+	)
+
+	err := j.client.createComment(ctx, issueKey, commentADF)
+	if err != nil {
+		slog.Error("jira note comment failed",
+			"issue", issueKey,
+			"note_id", note.ID,
+			"error", err,
+		)
+		return err
+	}
+
+	slog.Info("jira note comment created",
+		"issue", issueKey,
+		"note_id", note.ID,
+	)
+
 	return nil
+}
+
+func buildNoteCommentADF(note *models.Note) map[string]interface{} {
+	var content []interface{}
+
+	if note.AuthorDisplayName != "" {
+		authorText := note.AuthorDisplayName
+		if note.AuthorEmail != "" {
+			authorText = fmt.Sprintf("%s (%s)", note.AuthorDisplayName, note.AuthorEmail)
+		}
+		content = appendADFCommentParagraph(content, authorText)
+	} else if note.AuthorEmail != "" {
+		content = appendADFCommentParagraph(content, note.AuthorEmail)
+	} else if note.Author != "" {
+		content = appendADFCommentParagraph(content, note.Author)
+	}
+
+	lines := splitNoteLines(note.Text)
+	for _, line := range lines {
+		content = appendADFCommentParagraph(content, line)
+	}
+
+	return map[string]interface{}{
+		"type":    "doc",
+		"version": 1,
+		"content": content,
+	}
+}
+
+func appendADFCommentParagraph(content []interface{}, text string) []interface{} {
+	return append(content, map[string]interface{}{
+		"type": "paragraph",
+		"content": []interface{}{
+			map[string]interface{}{
+				"type": "text",
+				"text": text,
+			},
+		},
+	})
+}
+
+func splitNoteLines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(text, "\n")
 }

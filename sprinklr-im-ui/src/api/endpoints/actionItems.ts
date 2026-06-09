@@ -1,10 +1,10 @@
 import { request } from "../client";
 import { ActionItem, ActionItemInput } from "../../types/actionItem";
 
-export async function createActionItems(incidentId: string, action_items: ActionItemInput[]): Promise<void> {
-  await request<void>(`/api/incidents/${incidentId}/action-items`, {
+export async function createActionItem(incidentId: string, payload: ActionItemInput): Promise<ActionItem> {
+  return request<ActionItem>(`/api/incidents/${incidentId}/action-items`, {
     method: "POST",
-    body: JSON.stringify({ action_items }),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -15,9 +15,15 @@ export async function listActionItems(incidentId: string): Promise<ActionItem[]>
   return response.action_items;
 }
 
-export async function updateActionItem(actionItemId: string, patch: Partial<ActionItem>): Promise<void> {
+export async function updateActionItem(actionItemId: string, payload: Partial<ActionItemInput> & { status?: string }): Promise<ActionItem> {
+  return request<ActionItem>(`/api/action-items/${actionItemId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteActionItem(actionItemId: string): Promise<void> {
   await request<void>(`/api/action-items/${actionItemId}`, {
-    method: "PATCH",
-    body: JSON.stringify(patch),
+    method: "DELETE",
   });
 }

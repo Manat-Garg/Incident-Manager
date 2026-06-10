@@ -35,3 +35,7 @@ export async function getFormOptionCategory(category: string): Promise<FormOptio
   );
   return response[category] ?? [];
 }
+
+export async function getServices(): Promise<string[]> {
+  return request<string[]>("/api/services", { method: "GET" });
+}

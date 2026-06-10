@@ -44,8 +44,8 @@ var (
 
 func validateFormOptions(cfg *FormOptionsConfig) error {
 	type categoryInfo struct {
-		name  string
-		cat   FormOptionsCategory
+		name string
+		cat  FormOptionsCategory
 	}
 
 	categories := []categoryInfo{

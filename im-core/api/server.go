@@ -151,17 +151,13 @@ func (s *Server) Initialize() error {
 }
 
 // InitializeEngine initializes only the core engine and workflow config without
-// requiring auth middleware. Useful for worker processes that need the engine
-// and plugin registry but do not serve HTTP requests.
+// requiring auth middleware or form-options. Useful for worker processes that
+// need the engine and plugin registry but do not serve HTTP requests.
 func (s *Server) InitializeEngine() error {
 	logger.SetDefaultLogger()
 
 	if err := wfconfig.InitWorkflow(s.workflowCfgPath); err != nil {
 		return fmt.Errorf("workflow init failed: %w", err)
-	}
-
-	if err := wfconfig.InitFormOptions(s.formOptionsCfgPath); err != nil {
-		return fmt.Errorf("form options init failed: %w", err)
 	}
 
 	if err := engine.Init(s.db); err != nil {

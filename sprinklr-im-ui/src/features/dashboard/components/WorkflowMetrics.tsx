@@ -28,7 +28,7 @@ export default function WorkflowMetrics({ metrics, loading }: WorkflowMetricsPro
         <div key={metric.key} className="metric-card workflow-metric-card">
           <span className="metric-acronym">{metric.label}</span>
           <span className="metric-value workflow-value">
-            {metric.value !== null ? formatDuration(metric.value) : "—"}
+            {metric.value != null ? formatDuration(metric.value) : "—"}
           </span>
           <span className="metric-samples muted-text">
             {metric.samples} {metric.samples === 1 ? "sample" : "samples"}

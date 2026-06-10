@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import type { DashboardActiveIncident } from "../../../types/dashboard";
 import { severityBadgeColor } from "../../incidents/utils/formatters";
 import { formatAge, formatRelativeTime, statePillTone } from "../utils/formatters";
+import { getServiceLabel, getTeamLabel } from "../../../utils/serviceTeamNormalize";
 
 type ActiveIncidentsTableProps = {
   incidents: DashboardActiveIncident[];
@@ -96,8 +97,8 @@ export default function ActiveIncidentsTable({ incidents, loading, error }: Acti
                   {incident.severity}
                 </span>
               </td>
-              <td className="muted-text">{incident.team}</td>
-              <td className="muted-text">{incident.service}</td>
+              <td className="muted-text">{getTeamLabel(incident.team)}</td>
+              <td className="muted-text">{getServiceLabel(incident.service)}</td>
               <td>
                 <span className="status-pill">
                   <span className={`status-dot ${statePillTone(incident.current_state)}`} />

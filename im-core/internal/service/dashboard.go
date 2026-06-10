@@ -101,16 +101,22 @@ func (s *DashboardService) computeOverview(window DashboardAggregationWindow) (O
 
 	var overview OverviewMetrics
 
-	// Active incidents: current_state is NOT terminal
-	if err := s.db.Model(&models.Incident{}).
-		Where("current_state NOT IN ?", terminalStates).
-		Count(&overview.ActiveIncidents).Error; err != nil {
+	// Active incidents: current_state is NOT terminal.
+	// When no terminal states are defined, every incident is considered active.
+	activeQuery := s.db.Model(&models.Incident{})
+	if len(terminalStates) > 0 {
+		activeQuery = activeQuery.Where("current_state NOT IN ?", terminalStates)
+	}
+	if err := activeQuery.Count(&overview.ActiveIncidents).Error; err != nil {
 		return overview, err
 	}
 
 	// Critical incidents: active AND severity is P1 or P2
-	if err := s.db.Model(&models.Incident{}).
-		Where("current_state NOT IN ?", terminalStates).
+	criticalQuery := s.db.Model(&models.Incident{})
+	if len(terminalStates) > 0 {
+		criticalQuery = criticalQuery.Where("current_state NOT IN ?", terminalStates)
+	}
+	if err := criticalQuery.
 		Where("LOWER(severity) IN ?", []string{"p1", "p2", "sev0", "sev1", "sev2", "critical", "high"}).
 		Count(&overview.CriticalIncidents).Error; err != nil {
 		return overview, err
@@ -240,8 +246,11 @@ func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, er
 	terminalStates := s.terminalStateNames()
 
 	var incidents []models.Incident
-	if err := s.db.Model(&models.Incident{}).
-		Where("current_state NOT IN ?", terminalStates).
+	query := s.db.Model(&models.Incident{})
+	if len(terminalStates) > 0 {
+		query = query.Where("current_state NOT IN ?", terminalStates)
+	}
+	if err := query.
 		Order(severityOrderSQL() + ", created_at ASC").
 		Find(&incidents).Error; err != nil {
 		return nil, err

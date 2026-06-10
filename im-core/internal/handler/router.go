@@ -39,6 +39,12 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	api.GET("/workflow/transitions", getTransitions)
 	api.GET("/workflow/timing-keys", getTimingKeys)
 
+	// Form-options endpoints are intentionally unauthenticated.
+	// These serve static configuration data used by the incident creation
+	// form and do not expose sensitive information. The values are derived
+	// from server-side config files, not from user-specific or tenant data.
+	// Authorization is enforced at the incident CRUD level, not at the
+	// form-metadata level.
 	api.GET("/form-options", getFormOptions)
 	api.GET("/form-options/:category", getFormOptionCategory)
 

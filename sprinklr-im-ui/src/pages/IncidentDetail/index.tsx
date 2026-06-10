@@ -29,13 +29,9 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
-  const [summaryEditing, setSummaryEditing] = useState(false);
-  const [summaryContent, setSummaryContent] = useState("");
-  const [summaryLastSummarized, setSummaryLastSummarized] = useState<string | null>(null);
-  const [summaryLastEdited, setSummaryLastEdited] = useState<string | null>(null);
-  const [rcaEditing, setRcaEditing] = useState(false);
-  const [rcaContent, setRcaContent] = useState("");
-  const [rcaLastUpdated, setRcaLastUpdated] = useState<string | null>(null);
+  // TODO(IM-XXX):
+  // Summary and RCA editors will be introduced once backend APIs
+  // for persistence and retrieval are available.
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -180,7 +176,6 @@ export default function IncidentDetail() {
 
       {activeTab === "overview" && (
         <>
-
           <BasicDetailsSection
             incident={incident}
             metadata={metadata}
@@ -281,23 +276,22 @@ export default function IncidentDetail() {
             <p className="muted-text">Summary generation is not yet wired to the backend.</p>
             <p className="muted-text">This feature will be available in a future release.</p>
           </div>
-        </div >
+        </div>
       )}
 
-      {
-        activeTab === "rca" && (
-          <div className="document-tab">
-            <div className="document-tab-header">
-              <div>
-                <h2 className="document-tab-title">Root Cause Analysis</h2>
-              </div>
+      {activeTab === "rca" && (
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Root Cause Analysis</h2>
             </div>
-            <div className="document-tab-empty">
-              <p className="muted-text">RCA editing is not yet wired to the backend.</p>
-              <p className="muted-text">This feature will be available in a future release.</p>
-            </div>
-          </div >
-        )}
-    </div >
+          </div>
+          <div className="document-tab-empty">
+            <p className="muted-text">RCA editing is not yet wired to the backend.</p>
+            <p className="muted-text">This feature will be available in a future release.</p>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

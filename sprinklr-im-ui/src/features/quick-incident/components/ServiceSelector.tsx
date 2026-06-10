@@ -1,4 +1,5 @@
 import { SelectOption } from "../../incident-form/hooks/useFormOptions";
+import { normalizeServiceValue } from "../../../utils/serviceTeamNormalize";
 
 type ServiceSelectorProps = {
   value: string;
@@ -9,6 +10,8 @@ type ServiceSelectorProps = {
 };
 
 export default function ServiceSelector({ value, onChange, options, error, disabled }: ServiceSelectorProps) {
+  const normalizedValue = normalizeServiceValue(value);
+
   return (
     <div className="qic-field">
       <label htmlFor="service" className="qic-label">
@@ -17,7 +20,7 @@ export default function ServiceSelector({ value, onChange, options, error, disab
       <select
         id="service"
         className={`qic-select ${error ? "qic-select-error" : ""}`}
-        value={value}
+        value={normalizedValue}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
       >

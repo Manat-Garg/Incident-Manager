@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { getFormOptions } from "../../../api/endpoints/formOptions";
+import { getFormOptions, getServices } from "../../../api/endpoints/formOptions";
 import {
   serviceOptions as fallbackServiceOptions,
   teamOptions as fallbackTeamOptions,
@@ -14,6 +14,7 @@ import {
   sourceOptions as fallbackSourceOptions,
   componentOptions as fallbackComponentOptions,
 } from "../constants/formOptions";
+import { setServiceOptions, setTeamOptions } from "../../../utils/serviceTeamNormalize";
 
 export interface SelectOption {
   key: string;
@@ -76,19 +77,25 @@ async function loadOptions(): Promise<FormOptions> {
 
   loadPromise = (async () => {
     try {
-      const data = await getFormOptions();
+      const [formData, servicesData] = await Promise.allSettled([
+        getFormOptions(),
+        getServices(),
+      ]);
 
-      const serviceOpts = toSelectOptions(data.services?.values);
-      const teamOpts = toSelectOptions(data.teams?.values);
-      const severityOpts = toSelectOptions(data.severities?.values);
-      const customerOpts = toSelectOptions(data.customers?.values);
-      const environmentOpts = toSelectOptions(data.environments?.values);
-      const regionOpts = toSelectOptions(data.regions?.values);
-      const sourceOpts = toSelectOptions(data.sources?.values);
-      const causeOpts = toSelectOptions(data.causes?.values);
-      const solutionOpts = toSelectOptions(data.solutions?.values);
-      const componentOpts = toSelectOptions(data.components?.values);
-      const stakeholderOpts = toSelectOptions(data.stakeholders?.values);
+      const data = formData.status === "fulfilled" ? formData.value : null;
+      const services = servicesData.status === "fulfilled" ? servicesData.value : [];
+
+      const serviceOpts = services.map((s) => ({ key: s, label: s }));
+      const teamOpts = toSelectOptions(data?.teams?.values);
+      const severityOpts = toSelectOptions(data?.severities?.values);
+      const customerOpts = toSelectOptions(data?.customers?.values);
+      const environmentOpts = toSelectOptions(data?.environments?.values);
+      const regionOpts = toSelectOptions(data?.regions?.values);
+      const sourceOpts = toSelectOptions(data?.sources?.values);
+      const causeOpts = toSelectOptions(data?.causes?.values);
+      const solutionOpts = toSelectOptions(data?.solutions?.values);
+      const componentOpts = toSelectOptions(data?.components?.values);
+      const stakeholderOpts = toSelectOptions(data?.stakeholders?.values);
 
       cachedOptions = {
         serviceOptions: serviceOpts.length ? serviceOpts : initialOptions.serviceOptions,
@@ -109,6 +116,9 @@ async function loadOptions(): Promise<FormOptions> {
         isLoading: false,
         error: null,
       };
+
+      setServiceOptions(cachedOptions.serviceOptions);
+      setTeamOptions(cachedOptions.teamOptions);
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error("[useFormOptions] Failed to load form options from API, using mocks:", err);

@@ -7,6 +7,7 @@ import { statusTone } from "../../utils/workflow";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
+import { getServiceLabel, getTeamLabel, normalizeServiceValue, normalizeTeamValue } from "../../../../utils/serviceTeamNormalize";
 import QuickLinks from "./QuickLinks";
 
 type BasicDetailsSectionProps = {
@@ -32,7 +33,11 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
       severity: incident?.severity ?? "SEV3",
       description: incident?.description ?? "",
     });
-    setDraftMeta({ ...metadata });
+    setDraftMeta({
+      ...metadata,
+      service: normalizeServiceValue(metadata.service ?? ""),
+      team: normalizeTeamValue(metadata.team ?? ""),
+    });
     setError(null);
     setIsEditing(true);
   }, [incident, metadata]);
@@ -202,19 +207,19 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
         {incident.description || "No description provided."}
       </p>
 
-      <div className="basic-details-meta-grid">
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Assignee</span>
-          <span className="basic-details-meta-value">{metadata.assignee || "—"}</span>
-        </div>
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Service</span>
-          <span className="basic-details-meta-value">{metadata.service || "—"}</span>
-        </div>
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Team</span>
-          <span className="basic-details-meta-value">{metadata.team || "—"}</span>
-        </div>
+        <div className="basic-details-meta-grid">
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Assignee</span>
+            <span className="basic-details-meta-value">{metadata.assignee || "—"}</span>
+          </div>
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Service</span>
+            <span className="basic-details-meta-value">{getServiceLabel(metadata.service) || "—"}</span>
+          </div>
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Team</span>
+            <span className="basic-details-meta-value">{getTeamLabel(metadata.team) || "—"}</span>
+          </div>
         <div className="basic-details-meta-item">
           <span className="basic-details-meta-label">Created</span>
           <span className="basic-details-meta-value">

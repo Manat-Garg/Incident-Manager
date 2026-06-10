@@ -32,6 +32,34 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	attachmentService := service.NewAttachmentService(db, storageProvider)
 	attachmentHandler := NewAttachmentHandler(attachmentService)
 
+	usersPlugin, err := registry.GetUsersPlugin()
+	if err == nil {
+		userSearchService := service.NewUserSearchService(usersPlugin)
+		userSearchHandler := NewUserSearchHandler(userSearchService)
+		api.GET("/users/search",
+			middleware.RequirePermission("incident.read"),
+			userSearchHandler.searchUsers,
+		)
+
+		stakeholderService := service.NewStakeholderService(db)
+		stakeholderHandler := NewStakeholderHandler(db, stakeholderService)
+
+		api.POST("/incidents/:id/stakeholders",
+			middleware.RequirePermission("incident.update"),
+			stakeholderHandler.AddStakeholders,
+		)
+
+		api.DELETE("/incidents/:id/stakeholders/:userId",
+			middleware.RequirePermission("incident.update"),
+			stakeholderHandler.RemoveStakeholder,
+		)
+
+		api.GET("/incidents/:id/stakeholders",
+			middleware.RequirePermission("incident.read"),
+			stakeholderHandler.GetStakeholders,
+		)
+	}
+
 	api.GET("/me", Me)
 
 	api.GET("/workflow/states", getStates)

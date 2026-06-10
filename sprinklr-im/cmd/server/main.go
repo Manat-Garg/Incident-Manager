@@ -58,6 +58,17 @@ func main() {
 	// Register Sprinklr-specific customer routes
 	server.SetRouteRegistrar(customerHandler.RegisterRoutes)
 
+	// Initialize Teams plugin once, register for both bridge and user search
+	teamsPlugin := teams.NewPlugin(teams.LoadConfigFromEnv())
+
+	if err := server.RegisterBridgePlugin(teamsPlugin); err != nil {
+		log.Fatalf("failed to register Teams bridge plugin: %v", err)
+	}
+
+	if err := server.RegisterUsersPlugin(teamsPlugin); err != nil {
+		log.Fatalf("failed to register users plugin: %v", err)
+	}
+
 	// Inject AUTH middleware (your key feature)
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {
 		claims, err := appAuth.ParseEntraClaims(token)
@@ -82,12 +93,6 @@ func main() {
 	// Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal(err)
-	}
-
-	if err := server.RegisterBridgePlugin(
-		teams.NewPlugin(teams.LoadConfigFromEnv()),
-	); err != nil {
-		log.Fatalf("failed to register Teams plugin: %v", err)
 	}
 
 	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())

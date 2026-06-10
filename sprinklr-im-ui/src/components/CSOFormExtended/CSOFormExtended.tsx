@@ -1,6 +1,8 @@
 import { IncidentSeverity } from "../../types/incident";
 import { useCSOForm } from "../../features/incident-form/hooks/useCSOForm";
 import MultiSelect from "../../features/incident-form/components/MultiSelect";
+import PeoplePicker from "../common/PeoplePicker";
+import type { PeoplePickerUser } from "../../types/peoplePicker";
 import "./CSOFormExtended.css";
 
 export default function CSOFormExtended() {
@@ -253,11 +255,10 @@ export default function CSOFormExtended() {
         <div className="details-grid">
           <div className="detail-field">
             <label>Assignee</label>
-            <input
-              className="search-input"
+            <PeoplePicker
+              value={assignee ? { id: "", displayName: assignee, email: assignee } : null}
+              onChange={(user: PeoplePickerUser | null) => setAssignee(user?.displayName ?? "")}
               placeholder="Assign to"
-              value={assignee}
-              onChange={(event) => setAssignee(event.target.value)}
             />
           </div>
           <MultiSelect

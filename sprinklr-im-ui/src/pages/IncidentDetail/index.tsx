@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
+import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 import { useToast } from "../../hooks/useToast";
 import { Incident } from "../../types/incident";
@@ -13,6 +14,7 @@ import RCASection from "../../features/incident-detail/components/integrations/R
 // NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
+import StakeholdersSection from "../../features/incident-detail/components/sections/StakeholdersSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
@@ -61,6 +63,13 @@ export default function IncidentDetail() {
     refreshAttachments,
     attachmentsLoading,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
+
+  const {
+    stakeholders,
+    stakeholdersLoading,
+    addStakeholders: handleAddStakeholders,
+    removeStakeholder: handleRemoveStakeholder,
+  } = useIncidentStakeholders(incidentID, (msg) => addToast(msg, "error"));
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
   const bridgeJob = incident?.integrationJobs?.find((job) => job.provider === "teams" || job.type === "bridge");
@@ -230,11 +239,11 @@ export default function IncidentDetail() {
             </div>
 
             <div className="card-grid">
-              <TeamSection
-                participants={participants}
-                participantName={participantName}
-                onParticipantNameChange={setParticipantName}
-                onAddParticipant={handleAddParticipant}
+              <StakeholdersSection
+                stakeholders={stakeholders}
+                loading={stakeholdersLoading}
+                onAdd={handleAddStakeholders}
+                onRemove={handleRemoveStakeholder}
               />
               <ImportantUrlsSection
                 urls={incident?.importantUrls ?? []}

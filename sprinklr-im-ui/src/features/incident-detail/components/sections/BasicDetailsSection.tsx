@@ -8,6 +8,8 @@ import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
 import QuickLinks from "./QuickLinks";
+import PeoplePicker from "../../../../components/common/PeoplePicker";
+import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 
 type BasicDetailsSectionProps = {
   incident: Incident | null;
@@ -133,12 +135,13 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
         <div className="basic-details-meta-grid">
           <div className="basic-details-meta-item">
             <label>Assignee</label>
-            <input
-              className="search-input"
-              value={draftMeta.assignee ?? metadata.assignee}
-              onChange={(e) => setDraftMeta((p) => ({ ...p, assignee: e.target.value }))}
+            <PeoplePicker
+              value={(draftMeta.assignee ?? metadata.assignee)
+                ? { id: "", displayName: draftMeta.assignee ?? metadata.assignee, email: draftMeta.assignee ?? metadata.assignee }
+                : null}
+              onChange={(user: PeoplePickerUser | null) => setDraftMeta((p) => ({ ...p, assignee: user?.displayName ?? "" }))}
               placeholder="Unassigned"
-              disabled={isSaving}
+              className="basic-details-assignee-picker"
             />
           </div>
           <div className="basic-details-meta-item">

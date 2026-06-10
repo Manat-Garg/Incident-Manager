@@ -108,7 +108,7 @@ async function loadOptions(): Promise<FormOptions> {
       loadOption(getBridges, fallbackExistingBridges, "bridges"),
     ]);
 
-    const customers = customersResult.value;
+    const customers = customersResult.value ?? [];
     const customerNames = customers.map((c) => c.name);
     const environments = environmentsResult.value?.length ? environmentsResult.value : fallbackEnvironmentOptions;
     const regions = regionsResult.value?.length ? regionsResult.value : fallbackRegionOptions;

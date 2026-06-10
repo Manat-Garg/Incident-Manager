@@ -6,7 +6,7 @@ import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timin
 import { updateOrApproveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
-import { createActionItem, listActionItems, updateActionItem, deleteActionItem } from "../../../api/endpoints/actionItems";
+import { createActionItem, listActionItems, updateActionItem } from "../../../api/endpoints/actionItems";
 import {
   updateIncident,
   updateIncidentStatus,
@@ -527,17 +527,6 @@ export function useIncidentDetail(
     }
   }
 
-  async function handleDeleteActionItem(actionItemId: string) {
-    try {
-      await deleteActionItem(actionItemId);
-      setActionItems((prev) => prev.filter((item) => item.id !== actionItemId));
-    } catch (error) {
-      console.error("Error deleting action item:", error);
-      onError?.("Failed to delete action item.");
-      throw error;
-    }
-  }
-
   const handleUpdateLifecycleTimestamp = useCallback(
     async (stateName: string, timestamp: string | null) => {
       if (!incident || !timestamp) return;
@@ -591,7 +580,6 @@ export function useIncidentDetail(
     actionItems,
     handleCreateActionItem,
     handleUpdateActionItem,
-    handleDeleteActionItem,
   };
 }
 

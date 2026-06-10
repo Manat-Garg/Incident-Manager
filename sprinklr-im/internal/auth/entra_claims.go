@@ -12,20 +12,18 @@ import (
 )
 
 type EntraClaims struct {
-	OID             string
-	Email           string
-	Name            string
-	PreferredUsername string
-	Groups          []string
+	OID    string
+	Email  string
+	Name   string
+	Groups []string
 }
 
 type rawClaims struct {
-	OID             string   `json:"oid"`
-	Email           string   `json:"email"`
-	Name            string   `json:"name"`
-	PreferredUsername string `json:"preferred_username"`
-	Groups          []string `json:"groups"`
-	Scope           string   `json:"scp"`
+	OID    string   `json:"oid"`
+	Email  string   `json:"email"`
+	Name   string   `json:"name"`
+	Groups []string `json:"groups"`
+	Scope  string   `json:"scp"`
 }
 
 var (
@@ -135,11 +133,10 @@ func ParseEntraClaims(tokenString string) (*EntraClaims, error) {
 
 	// - STEP 3: Build safe claims object
 	claims := &EntraClaims{
-		OID:             rc.OID,
-		Email:           rc.Email,
-		Name:            rc.Name,
-		PreferredUsername: rc.PreferredUsername,
-		Groups:          rc.Groups,
+		OID:    rc.OID,
+		Email:  rc.Email,
+		Name:   rc.Name,
+		Groups: rc.Groups,
 	}
 
 	return claims, nil

@@ -9,7 +9,6 @@ type ActionItemsTabProps = {
   loading: boolean;
   onCreate: (payload: { title: string; description: string; assignee: string; due_date: string }) => Promise<void>;
   onUpdate: (id: string, payload: { title?: string; description?: string; assignee?: string; status?: string; due_date: string }) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
 };
 
 type JiraSyncState =
@@ -69,11 +68,9 @@ export default function ActionItemsTab({
   loading,
   onCreate,
   onUpdate,
-  onDelete,
 }: ActionItemsTabProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ActionItem | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const jiraSyncMap = useMemo(
     () => buildJiraSyncMap(actionItems, integrationJobs),
@@ -89,15 +86,6 @@ export default function ActionItemsTab({
     if (!editingItem) return;
     await onUpdate(editingItem.id, payload);
     setEditingItem(null);
-  };
-
-  const handleDelete = async (id: string) => {
-    setDeletingId(id);
-    try {
-      await onDelete(id);
-    } finally {
-      setDeletingId(null);
-    }
   };
 
   const sortedItems = [...actionItems].sort((a, b) => {
@@ -176,14 +164,6 @@ export default function ActionItemsTab({
                   onClick={() => setEditingItem(item)}
                 >
                   Edit
-                </button>
-                <button
-                  className="action-item-action-btn danger"
-                  type="button"
-                  onClick={() => handleDelete(item.id)}
-                  disabled={deletingId === item.id}
-                >
-                  {deletingId === item.id ? "Deleting..." : "Delete"}
                 </button>
               </div>
             </div>

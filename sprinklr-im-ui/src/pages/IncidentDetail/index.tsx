@@ -64,7 +64,6 @@ export default function IncidentDetail() {
     actionItems,
     handleCreateActionItem,
     handleUpdateActionItem,
-    handleDeleteActionItem,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
@@ -301,7 +300,6 @@ export default function IncidentDetail() {
           loading={loading}
           onCreate={handleCreateActionItem}
           onUpdate={handleUpdateActionItem}
-          onDelete={handleDeleteActionItem}
         />
       )}
 

@@ -20,11 +20,12 @@ import (
 var defaultTemplate []byte
 
 type JiraPlugin struct {
-	BaseURL    string
-	Email      string
-	APIToken   string
-	ProjectKey string
-	IssueType  string // e.g. "Task" / "Incident"
+	BaseURL          string
+	Email            string
+	APIToken         string
+	ProjectKey       string
+	IssueType        string // e.g. "Task" / "Incident"
+	SubTaskIssueType string // e.g. "Sub-task" (project/locale dependent)
 
 	DB     *gorm.DB
 	client *Client
@@ -36,6 +37,7 @@ func NewJiraPlugin(db *gorm.DB) (*JiraPlugin, error) {
 	token := os.Getenv("JIRA_API_TOKEN")
 	projectKey := os.Getenv("JIRA_PROJECT_KEY")
 	issueType := os.Getenv("JIRA_ISSUE_TYPE")
+	subTaskIssueType := os.Getenv("JIRA_SUBTASK_ISSUE_TYPE")
 
 	// Basic validation — fail fast
 	missing := []string{}
@@ -54,6 +56,9 @@ func NewJiraPlugin(db *gorm.DB) (*JiraPlugin, error) {
 	if issueType == "" {
 		issueType = "Story" // default issue type for incidents
 	}
+	if subTaskIssueType == "" {
+		subTaskIssueType = "Sub-task" // default subtask issue type (project/locale dependent)
+	}
 
 	if len(missing) > 0 {
 		return nil, fmt.Errorf(
@@ -63,12 +68,13 @@ func NewJiraPlugin(db *gorm.DB) (*JiraPlugin, error) {
 	}
 
 	plugin := &JiraPlugin{
-		BaseURL:    baseURL,
-		Email:      email,
-		APIToken:   token,
-		ProjectKey: projectKey,
-		IssueType:  issueType,
-		DB:         db,
+		BaseURL:          baseURL,
+		Email:            email,
+		APIToken:         token,
+		ProjectKey:       projectKey,
+		IssueType:        issueType,
+		SubTaskIssueType: subTaskIssueType,
+		DB:               db,
 	}
 
 	// Eager client initialization
@@ -186,7 +192,6 @@ func (j *JiraPlugin) OnUpdated(
 		slog.Error("jira update failed",
 			"issue", issueKey,
 			"error", err,
-			"payload", payload,
 		)
 		return err
 	}
@@ -372,7 +377,7 @@ func (j *JiraPlugin) OnActionItemCreated(
 			"summary": item.Title,
 			"description": buildADF(item.Description),
 			"issuetype": map[string]string{
-				"name": "Sub-task",
+				"name": j.SubTaskIssueType,
 			},
 			"parent": map[string]string{
 				"key": parentKey,
@@ -403,6 +408,67 @@ func (j *JiraPlugin) OnActionItemCreated(
 	)
 
 	return j.DB.Model(item).Updates(updates).Error
+}
+
+func (j *JiraPlugin) OnActionItemUpdated(
+	ctx context.Context,
+	incident *models.Incident,
+	item *models.ActionItem,
+) error {
+
+	if item.ExternalTicketID == nil || *item.ExternalTicketID == "" {
+		slog.Debug("jira action item update skipped — no linked Jira issue",
+			"action_item_id", item.ID,
+		)
+		return nil
+	}
+
+	issueKey := *item.ExternalTicketID
+
+	fields := map[string]interface{}{
+		"summary":     item.Title,
+		"description": buildADF(item.Description),
+	}
+
+	if item.Assignee != "" {
+		fields["assignee"] = map[string]interface{}{
+			"accountId": item.Assignee,
+		}
+	}
+
+	if item.DueDate != nil {
+		fields["duedate"] = item.DueDate.Format("2006-01-02")
+	}
+
+	payload := map[string]interface{}{
+		"fields": fields,
+	}
+
+	slog.Info("jira action item update triggered",
+		"issue", issueKey,
+		"action_item_id", item.ID,
+	)
+
+	err := j.client.put(
+		ctx,
+		fmt.Sprintf("/rest/api/3/issue/%s", issueKey),
+		payload,
+	)
+	if err != nil {
+		slog.Error("jira action item update failed",
+			"issue", issueKey,
+			"action_item_id", item.ID,
+			"error", err,
+		)
+		return err
+	}
+
+	slog.Info("jira action item update completed",
+		"issue", issueKey,
+		"action_item_id", item.ID,
+	)
+
+	return nil
 }
 
 func (j *JiraPlugin) OnNoteCreated(

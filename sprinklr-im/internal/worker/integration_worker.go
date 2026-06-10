@@ -277,6 +277,9 @@ func (w *IntegrationWorker) handleJob(
 	case "actionitem.create":
 		err = w.handleActionItemCreate(jobCtx, job)
 
+	case "actionitem.update":
+		err = w.handleActionItemUpdate(jobCtx, job)
+
 	case "note.create":
 		err = w.handleNoteCreate(jobCtx, job)
 
@@ -550,6 +553,44 @@ func (w *IntegrationWorker) handleActionItemCreate(
 	}
 
 	return plugin.OnActionItemCreated(ctx, &incident, &actionItem)
+}
+
+func (w *IntegrationWorker) handleActionItemUpdate(
+	ctx context.Context,
+	job *models.IntegrationJob,
+) error {
+
+	if job.Metadata == nil {
+		return fmt.Errorf("missing metadata in actionitem.update job")
+	}
+
+	actionItemIDStr, ok := job.Metadata["action_item_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid action_item_id in job metadata")
+	}
+
+	actionItemID, err := uuid.Parse(actionItemIDStr)
+	if err != nil {
+		return fmt.Errorf("invalid action_item_id format: %s", actionItemIDStr)
+	}
+
+	var actionItem models.ActionItem
+	if err := w.db.First(&actionItem, "id = ?", actionItemID).Error; err != nil {
+		return err
+	}
+
+	var incident models.Incident
+	if err := w.db.Preload("Tickets").
+		First(&incident, "id = ?", actionItem.IncidentID).Error; err != nil {
+		return err
+	}
+
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+
+	return plugin.OnActionItemUpdated(ctx, &incident, &actionItem)
 }
 
 func (w *IntegrationWorker) handleNotificationTrigger(

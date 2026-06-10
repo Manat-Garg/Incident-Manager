@@ -28,7 +28,7 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	timelineHandler := NewIncidentTimelineHandler(db)
 	timingHandler := NewIncidentTimingHandler(db)
 	noteHandler := NewIncidentNoteHandler(db, registry)
-	actionItemHandler := NewIncidentActionItemHandler(db)
+	actionItemHandler := NewIncidentActionItemHandler(db, registry)
 
 	attachmentService := service.NewAttachmentService(db, storageProvider)
 	attachmentHandler := NewAttachmentHandler(attachmentService)

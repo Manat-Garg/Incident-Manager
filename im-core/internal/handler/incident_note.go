@@ -154,7 +154,7 @@ func (h *IncidentNoteHandler) CreateNote(c *gin.Context) {
 		return
 	}
 
-	slog.InfoContext(c.Request.Context(),
+	slog.DebugContext(c.Request.Context(),
 		"Note author info extracted",
 		"author_id", author.authorID,
 		"author_email", author.authorEmail,

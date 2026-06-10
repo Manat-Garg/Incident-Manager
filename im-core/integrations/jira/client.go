@@ -134,7 +134,7 @@ func (c *Client) put(
 		return fmt.Errorf("put: marshal payload: %w", err)
 	}
 
-	slog.Info("jira PUT request",
+	slog.Debug("jira PUT request",
 		"url", c.baseURL+path,
 		"body", string(b),
 	)
@@ -225,7 +225,7 @@ func (c *Client) createComment(
 		return fmt.Errorf("createComment: marshal payload: %w", err)
 	}
 
-	slog.Info("jira createComment request",
+	slog.Debug("jira createComment request",
 		"url", c.baseURL+"/rest/api/3/issue/"+issueKey+"/comment",
 		"body", string(b),
 	)

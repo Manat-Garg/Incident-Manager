@@ -227,13 +227,13 @@ func extractExtendedDetails(metadata map[string]interface{}) extendedDetails {
 	}
 
 	details.Assignee = extractString(extMap, "assignee")
-	details.FunctionalSolutions = extractStringArrayMap(extMap, "functional_solutions")
-	details.Causes = extractStringArrayMap(extMap, "causes")
-	details.Customers = extractStringArrayMap(extMap, "customers")
-	details.ImpactedEnvironments = extractStringArrayMap(extMap, "impacted_environments")
-	details.Regions = extractStringArrayMap(extMap, "regions")
-	details.SourceOfRequests = extractStringArrayMap(extMap, "source_of_requests")
-	details.Components = extractStringArrayMap(extMap, "components")
+	details.FunctionalSolutions = extractStringArray(extMap, "functional_solutions")
+	details.Causes = extractStringArray(extMap, "causes")
+	details.Customers = extractStringArray(extMap, "customers")
+	details.ImpactedEnvironments = extractStringArray(extMap, "impacted_environments")
+	details.Regions = extractStringArray(extMap, "regions")
+	details.SourceOfRequests = extractStringArray(extMap, "source_of_requests")
+	details.Components = extractStringArray(extMap, "components")
 	details.AdditionalNotes = extractString(extMap, "additional_notes")
 	details.ResolutionSummary = extractString(extMap, "resolution_summary")
 	details.RCADetails = extractString(extMap, "rca_details")
@@ -258,27 +258,6 @@ func extractString(m map[string]interface{}, key string) string {
 }
 
 func extractStringArray(m map[string]interface{}, key string) []string {
-	if m == nil {
-		return nil
-	}
-	v, ok := m[key]
-	if !ok {
-		return nil
-	}
-	arr, ok := v.([]interface{})
-	if !ok {
-		return nil
-	}
-	var result []string
-	for _, item := range arr {
-		if s, ok := item.(string); ok && s != "" {
-			result = append(result, s)
-		}
-	}
-	return result
-}
-
-func extractStringArrayMap(m map[string]interface{}, key string) []string {
 	if m == nil {
 		return nil
 	}
@@ -359,28 +338,32 @@ func appendADFParagraph(content []any, text string) []any {
 }
 
 func appendADFBulletList(content []any, items []string) []any {
+	if len(items) == 0 {
+		return content
+	}
+
+	var listItems []any
 	for _, item := range items {
-		content = append(content, map[string]any{
-			"type": "bulletList",
+		listItems = append(listItems, map[string]any{
+			"type": "listItem",
 			"content": []any{
 				map[string]any{
-					"type": "listItem",
+					"type": "paragraph",
 					"content": []any{
 						map[string]any{
-							"type": "paragraph",
-							"content": []any{
-								map[string]any{
-									"type": "text",
-									"text": item,
-								},
-							},
+							"type": "text",
+							"text": item,
 						},
 					},
 				},
 			},
 		})
 	}
-	return content
+
+	return append(content, map[string]any{
+		"type":    "bulletList",
+		"content": listItems,
+	})
 }
 
 func buildLabels(incident *models.Incident) []string {

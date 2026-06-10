@@ -89,9 +89,9 @@ func AuthMiddleware(parse ClaimsParser) gin.HandlerFunc {
 		c.Set("user_email", claims.Email)
 		c.Set("user_groups", claims.Groups)
 
-		userName := c.GetHeader("X-User-Display-Name")
+		userName := claims.Name
 		if userName == "" {
-			userName = claims.Name
+			userName = c.GetHeader("X-User-Display-Name")
 		}
 		c.Set("user_name", userName)
 

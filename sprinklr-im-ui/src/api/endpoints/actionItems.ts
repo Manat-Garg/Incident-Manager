@@ -21,9 +21,3 @@ export async function updateActionItem(actionItemId: string, payload: Partial<Ac
     body: JSON.stringify(payload),
   });
 }
-
-export async function deleteActionItem(actionItemId: string): Promise<void> {
-  await request<void>(`/api/action-items/${actionItemId}`, {
-    method: "DELETE",
-  });
-}

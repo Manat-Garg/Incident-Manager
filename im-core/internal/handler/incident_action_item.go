@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/logger"
 	"github.com/sprinklr/im-core/models"
 	"gorm.io/datatypes"
@@ -15,11 +16,12 @@ import (
 )
 
 type IncidentActionItemHandler struct {
-	db *gorm.DB
+	db       *gorm.DB
+	registry *engine.PluginRegistry
 }
 
-func NewIncidentActionItemHandler(db *gorm.DB) *IncidentActionItemHandler {
-	return &IncidentActionItemHandler{db: db}
+func NewIncidentActionItemHandler(db *gorm.DB, registry *engine.PluginRegistry) *IncidentActionItemHandler {
+	return &IncidentActionItemHandler{db: db, registry: registry}
 }
 
 // ----------------------------------------------------------------
@@ -34,11 +36,18 @@ type createActionItemRequest struct {
 }
 
 type updateActionItemRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Assignee    string `json:"assignee"`
-	Status      string `json:"status"`
-	DueDate     string `json:"due_date"`
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	Assignee    *string `json:"assignee"`
+	Status      *string `json:"status"`
+	DueDate     *string `json:"due_date"`
+}
+
+var validActionItemStatuses = map[string]struct{}{
+	"open":        {},
+	"in_progress": {},
+	"done":        {},
+	"cancelled":   {},
 }
 
 // ----------------------------------------------------------------
@@ -233,27 +242,31 @@ func (h *IncidentActionItemHandler) CreateActionItem(c *gin.Context) {
 		return
 	}
 
-	job := models.IntegrationJob{
-		ID:         uuid.New(),
-		IncidentID: incidentID,
-		Type:       "actionitem.create",
-		Provider:   "jira",
-		Status:     models.JobPending,
-		Metadata: datatypes.JSONMap{
-			"action_item_id": item.ID.String(),
-		},
-	}
+	if h.registry != nil {
+		if _, err := h.registry.GetTicketingPlugin(); err == nil {
+			job := models.IntegrationJob{
+				ID:         uuid.New(),
+				IncidentID: incidentID,
+				Type:       "actionitem.create",
+				Provider:   "jira",
+				Status:     models.JobPending,
+				Metadata: datatypes.JSONMap{
+					"action_item_id": item.ID.String(),
+				},
+			}
 
-	if err := tx.Create(&job).Error; err != nil {
-		tx.Rollback()
-		slog.ErrorContext(c.Request.Context(),
-			"Create action item integration job failed",
-			"incident_id", incidentID,
-			"action_item_id", item.ID,
-			"error", err,
-		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create sync job"})
-		return
+			if err := tx.Create(&job).Error; err != nil {
+				tx.Rollback()
+				slog.ErrorContext(c.Request.Context(),
+					"Create action item integration job failed",
+					"incident_id", incidentID,
+					"action_item_id", item.ID,
+					"error", err,
+				)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create sync job"})
+				return
+			}
+		}
 	}
 
 	if err := tx.Commit().Error; err != nil {
@@ -304,27 +317,38 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 		return
 	}
 
-	updates := make(map[string]interface{})
-
-	if req.Title != "" {
-		updates["title"] = req.Title
-	}
-	if req.Description != "" {
-		updates["description"] = req.Description
-	}
-	if req.Assignee != "" {
-		updates["assignee"] = req.Assignee
-	}
-	if req.Status != "" {
-		updates["status"] = req.Status
-	}
-	if req.DueDate != "" {
-		dueDate, err := parseOptionalDate(req.DueDate)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	if req.Status != nil {
+		if _, ok := validActionItemStatuses[*req.Status]; !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid status, must be one of: open, in_progress, done, cancelled"})
 			return
 		}
-		updates["due_date"] = dueDate
+	}
+
+	updates := make(map[string]interface{})
+
+	if req.Title != nil {
+		updates["title"] = *req.Title
+	}
+	if req.Description != nil {
+		updates["description"] = *req.Description
+	}
+	if req.Assignee != nil {
+		updates["assignee"] = *req.Assignee
+	}
+	if req.Status != nil {
+		updates["status"] = *req.Status
+	}
+	if req.DueDate != nil {
+		if *req.DueDate == "" {
+			updates["due_date"] = nil
+		} else {
+			dueDate, err := parseOptionalDate(*req.DueDate)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updates["due_date"] = dueDate
+		}
 	}
 
 	if len(updates) == 0 {
@@ -348,6 +372,29 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update action item"})
 		return
+	}
+
+	if h.registry != nil {
+		if _, err := h.registry.GetTicketingPlugin(); err == nil {
+			job := models.IntegrationJob{
+				ID:         uuid.New(),
+				IncidentID: item.IncidentID,
+				Type:       "actionitem.update",
+				Provider:   "jira",
+				Status:     models.JobPending,
+				Metadata: datatypes.JSONMap{
+					"action_item_id": item.ID.String(),
+				},
+			}
+
+			if err := h.db.Create(&job).Error; err != nil {
+				slog.ErrorContext(c.Request.Context(),
+					"Update action item integration job failed",
+					"action_item_id", actionItemID,
+					"error", err,
+				)
+			}
+		}
 	}
 
 	if err := h.db.First(&item, "id = ?", actionItemID).Error; err != nil {

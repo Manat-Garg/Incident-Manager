@@ -85,6 +85,12 @@ func main() {
 		summaryWorker,
 	)
 
+	teamsPollWorker := sumworker.NewTeamsPollWorker(
+		database,
+		server.Registry(),
+		summaryWorker,
+	)
+
 	//Integration worker
 	integrationWorker := intworker.NewIntegrationWorker(
 		database,
@@ -102,6 +108,7 @@ func main() {
 
 	manager.Register(integrationWorker)
 	manager.Register(jiraPollWorker)
+	manager.Register(teamsPollWorker)
 
 	manager.StartAll(ctx)
 }

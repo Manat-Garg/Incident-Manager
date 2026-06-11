@@ -3,7 +3,9 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -59,7 +61,7 @@ func (p *Plugin) CreateBridge(ctx context.Context, incident *models.Incident) (*
 		"incident_metadata", incident.Metadata,
 		"provider", p.Name(),
 	)
-	meetingURL, meetingID, err := p.graphClient.CreateMeeting(ctx, incident.Title)
+	meetingURL, meetingID, chatID, err := p.graphClient.CreateMeeting(ctx, incident.Title)
 	if err != nil {
 		slog.ErrorContext(ctx, "Teams bridge creation failed",
 			"incident_id", incident.ID,
@@ -83,6 +85,7 @@ func (p *Plugin) CreateBridge(ctx context.Context, incident *models.Incident) (*
 		URL:        meetingURL,
 		Metadata: datatypes.JSONMap{
 			"meeting_subject":   incident.Title,
+			"chat_id":           chatID,
 			"online_meeting_id": meetingID,
 		},
 		CreatedAt: time.Now(),
@@ -171,4 +174,163 @@ func (p *Plugin) AddParticipant(
 		"new_metadata", newMetadata,
 	)
 	return newMetadata, nil
+}
+
+func (p *Plugin) FetchChatEvents(
+	ctx context.Context,
+	incident *models.Incident,
+) ([]models.ContextEvent, error) {
+
+	var bridge *models.Bridge
+	for i := range incident.Bridges {
+		if incident.Bridges[i].Provider == "teams" {
+			bridge = &incident.Bridges[i]
+			break
+		}
+	}
+	if bridge == nil {
+		return nil, nil
+	}
+
+	meetingID := bridge.ExternalID
+
+	msgs, err := p.graphClient.GetMeetingChatMessages(ctx, meetingID)
+
+	if err != nil {
+		return nil, err
+	}
+
+	var events []models.ContextEvent
+
+	for _, m := range msgs {
+
+		body, _ := m["body"].(map[string]interface{})
+		content, _ := body["content"].(string)
+
+		ts, _ := m["createdDateTime"].(string)
+		t, _ := time.Parse(time.RFC3339, ts)
+
+		from := ""
+		if f, ok := m["from"].(map[string]interface{}); ok {
+			if u, ok := f["user"].(map[string]interface{}); ok {
+				from, _ = u["displayName"].(string)
+			}
+		}
+
+		events = append(events, models.ContextEvent{
+			ID:         uuid.New(),
+			IncidentID: incident.ID,
+			Source:     "teams",
+			SourceID:   fmt.Sprintf("%v", m["id"]),
+			EventType:  "chat",
+			Text:       content,
+			Author:     from,
+			OccurredAt: t,
+			IngestedAt: time.Now(),
+		})
+	}
+
+	return events, nil
+}
+
+func (p *Plugin) FetchTranscriptEvents(
+	ctx context.Context,
+	incident *models.Incident,
+) ([]models.ContextEvent, error) {
+
+	var bridge *models.Bridge
+	for i := range incident.Bridges {
+		if incident.Bridges[i].Provider == "teams" {
+			bridge = &incident.Bridges[i]
+			break
+		}
+	}
+	if bridge == nil {
+		return nil, nil
+	}
+
+	meetingID := bridge.ExternalID
+
+	transcripts, err := p.graphClient.GetTranscripts(ctx, meetingID)
+	if err != nil {
+		return nil, err
+	}
+
+	var events []models.ContextEvent
+
+	for _, tdata := range transcripts {
+
+		id := fmt.Sprintf("%v", tdata["id"])
+
+		content, err := p.graphClient.GetTranscriptContent(ctx, meetingID, id)
+		if err != nil {
+			continue
+		}
+
+		if content == "" {
+			continue
+		}
+
+		ts, _ := tdata["createdDateTime"].(string)
+
+		t := time.Now() //fallback
+
+		if ts != "" {
+			parsed, err := time.Parse(time.RFC3339, ts)
+			if err == nil {
+				t = parsed
+			}
+		}
+
+		events = append(events, models.ContextEvent{
+			ID:         uuid.New(),
+			IncidentID: incident.ID,
+			Source:     "teams",
+			SourceID:   fmt.Sprintf("transcript-%v", tdata["id"]),
+			EventType:  "transcript",
+			Text:       parseVTT(content),
+			Author:     "meeting",
+			OccurredAt: t,
+			IngestedAt: time.Now(),
+		})
+	}
+
+	return events, nil
+}
+
+func parseVTT(text string) string {
+
+	lines := strings.Split(text, "\n")
+
+	var cleaned []string
+
+	for _, line := range lines {
+
+		line = strings.TrimSpace(line)
+
+		// skip timestamps
+		if strings.Contains(line, "-->") {
+			continue
+		}
+
+		// skip WEBVTT header
+		if strings.HasPrefix(line, "WEBVTT") {
+			continue
+		}
+
+		// extract speaker + text
+		if strings.Contains(line, "<v") {
+
+			// remove tags
+			line = strings.ReplaceAll(line, "<v ", "")
+			line = strings.ReplaceAll(line, "</v>", "")
+
+			// convert > to :
+			line = strings.Replace(line, ">", ": ", 1)
+
+			cleaned = append(cleaned, line)
+		}
+	}
+
+	return strings.Join(cleaned, "\n")
 }

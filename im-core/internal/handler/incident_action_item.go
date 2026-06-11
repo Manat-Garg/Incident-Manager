@@ -123,14 +123,6 @@ func normalizeActionItemWithDisplayID(db *gorm.DB, item models.ActionItem) gin.H
 	return resp
 }
 
-func normalizeActionItems(items []models.ActionItem) []gin.H {
-	result := make([]gin.H, 0, len(items))
-	for _, item := range items {
-		result = append(result, normalizeActionItem(item))
-	}
-	return result
-}
-
 func normalizeActionItemsWithDisplayID(db *gorm.DB, items []models.ActionItem) []gin.H {
 	result := make([]gin.H, 0, len(items))
 	for _, item := range items {

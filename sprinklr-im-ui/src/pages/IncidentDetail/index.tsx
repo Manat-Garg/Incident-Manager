@@ -8,6 +8,7 @@ import { Incident } from "../../types/incident";
 
 import BasicDetailsSection from "../../features/incident-detail/components/sections/BasicDetailsSection";
 import IncidentLifecyclePanel from "../../features/incident-detail/components/sections/IncidentLifecyclePanel";
+import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
@@ -30,6 +31,9 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
+  // TODO(IM-XXX):
+  // Summary and RCA editors will be introduced once backend APIs
+  // for persistence and retrieval are available.
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -181,7 +185,6 @@ export default function IncidentDetail() {
 
       {activeTab === "overview" && (
         <>
-
           <BasicDetailsSection
             incident={incident}
             metadata={metadata}

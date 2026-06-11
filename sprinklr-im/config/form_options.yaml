@@ -1,0 +1,419 @@
+services:
+  display_name: Service
+  values:
+    - key: dashboard
+      label: Dashboard
+    - key: public_api
+      label: Public API
+    - key: messaging
+      label: Messaging
+    - key: ads
+      label: Ads
+    - key: billing
+      label: Billing
+
+teams:
+  display_name: Team
+  values:
+    - key: platform_ops
+      label: Platform Ops
+    - key: api_reliability
+      label: API Reliability
+    - key: messaging_sre
+      label: Messaging SRE
+    - key: billing_oncall
+      label: Billing On-Call
+
+severities:
+  display_name: Severity
+  values:
+    - key: SEV1
+      label: SEV1 - Critical
+    - key: SEV2
+      label: SEV2 - High
+    - key: SEV3
+      label: SEV3 - Medium
+    - key: SEV4
+      label: SEV4 - Low
+
+customers:
+  display_name: Customer
+  values:
+    - key: acme_retail
+      label: Acme Retail
+    - key: global_corp
+      label: Global Corp
+    - key: northwind
+      label: Northwind
+    - key: contoso
+      label: Contoso
+    - key: globex
+      label: Globex
+    - key: initech
+      label: Initech
+
+environments:
+  display_name: Environment
+  values:
+    - key: all
+      label: all
+    - key: azrqa
+      label: azrqa
+    - key: ba_prod
+      label: ba-prod
+    - key: ba_staging
+      label: ba-staging
+    - key: dev
+      label: dev
+    - key: gsdev
+      label: gsdev
+    - key: gsprod
+      label: gsprod
+    - key: hbl
+      label: hbl
+    - key: hbl_prod
+      label: hbl-prod
+    - key: hbl_uat
+      label: hbl-uat
+    - key: hdfc_cxm_prod
+      label: hdfc-cxm-prod
+    - key: hdfc_cxm_uat
+      label: hdfc-cxm-uat
+    - key: nba_perf
+      label: nba-perf
+    - key: nba_prod
+      label: nba-prod
+    - key: nba_qa
+      label: nba-qa
+    - key: nqa
+      label: nqa
+    - key: postano_prod
+      label: postano-prod
+    - key: postano_qa
+      label: postano-qa
+    - key: prod_oh
+      label: prod-oh
+    - key: prod_or
+      label: prod-or
+    - key: prod0
+      label: prod0
+    - key: prod1
+      label: prod1
+    - key: prod10
+      label: prod10
+    - key: prod11
+      label: prod11
+    - key: prod12
+      label: prod12
+    - key: prod13
+      label: prod13
+    - key: prod15
+      label: prod15
+    - key: prod16
+      label: prod16
+    - key: prod17
+      label: prod17
+    - key: prod18
+      label: Prod18
+    - key: prod2
+      label: prod2
+    - key: prod2_ia
+      label: prod2-ia
+    - key: prod3
+      label: prod3
+    - key: prod3_nl
+      label: prod3-nl
+    - key: prod4
+      label: prod4
+    - key: prod5
+      label: prod5
+    - key: prod6
+      label: prod6
+    - key: prod7
+      label: prod7
+    - key: prod8
+      label: prod8
+    - key: prod8_ia
+      label: prod8-ia
+    - key: prod9
+      label: prod9
+    - key: prod19
+      label: Prod19
+    - key: prod21
+      label: Prod21
+    - key: prod24
+      label: Prod24
+    - key: qa_apple
+      label: qa-apple
+    - key: qa_blueberry
+      label: qa-blueberry
+    - key: qa4
+      label: qa4
+    - key: qa5
+      label: qa5
+    - key: qa6
+      label: qa6
+    - key: staging
+      label: staging
+    - key: staging_or
+      label: staging-or
+    - key: spr_uat
+      label: SPR-UAT
+
+regions:
+  display_name: Region
+  values:
+    - key: us
+      label: US
+    - key: europe
+      label: EUROPE
+    - key: ap
+      label: AP
+    - key: middle_east
+      label: MIDDLE EAST
+
+sources:
+  display_name: Source of Request
+  values:
+    - key: none
+      label: NONE
+    - key: monitoring
+      label: MONITORING
+    - key: customer_ticket
+      label: CUSTOMER TICKET
+    - key: reported_by_sprinklr
+      label: REPORTED BY SPRINKLR
+
+causes:
+  display_name: Cause
+  values:
+    - key: dev_issue
+      label: Dev Issue
+    - key: infra_issue
+      label: Infra Issue
+    - key: config_issue
+      label: Config Issue
+    - key: alert_missing
+      label: Alert missing
+    - key: channel
+      label: Channel
+    - key: api
+      label: API
+    - key: ozontel_issue
+      label: Ozontel Issue
+    - key: noc
+      label: Noc
+    - key: release_issue
+      label: Release Issue
+    - key: ml
+      label: ML
+    - key: google
+      label: Google
+    - key: sbc_client
+      label: SBC-Client
+    - key: signal_wire
+      label: Signal Wire
+    - key: twillio_issue
+      label: Twillio Issue
+    - key: client
+      label: Client
+    - key: external_api
+      label: External API
+    - key: meta_side_issue
+      label: Meta Side Issue
+    - key: twitter_channel_issue
+      label: Twitter Channel Issue
+    - key: infra_issue_gcp
+      label: Infra issue GCP
+    - key: devops
+      label: DevOps
+    - key: code_issue
+      label: Code Issue
+    - key: voiceconnect
+      label: Voiceconnect
+    - key: open_internet
+      label: Open Internet
+    - key: infra_issue_ml
+      label: Infra Issue - ML
+
+solutions:
+  display_name: Functional Solution
+  values:
+    - key: advertising
+      label: Advertising
+    - key: advocacy
+      label: Advocacy
+    - key: ai
+      label: AI
+    - key: benchmarking
+      label: Benchmarking
+    - key: certificates
+      label: Certificates
+    - key: cfm
+      label: CFM
+    - key: cxm
+      label: CXM
+    - key: cxmw
+      label: CXMW - (HDFC CRM)
+    - key: display
+      label: Display
+    - key: distributed
+      label: Distributed
+    - key: elastic_search
+      label: Elastic-Search
+    - key: engagement
+      label: Engagement
+    - key: hyperspace_design_system
+      label: Hyperspace Design System
+    - key: implementation
+      label: Implementation
+    - key: incubation_platform
+      label: Incubation/Platform
+    - key: integrations
+      label: Integrations
+    - key: intuition
+      label: Intuition
+    - key: it_team
+      label: IT Team
+    - key: itops
+      label: ITOPS
+    - key: kubernetes
+      label: Kubernetes
+    - key: marketing
+      label: Marketing
+    - key: mobile
+      label: Mobile
+    - key: mongo
+      label: Mongo
+    - key: partner_creation
+      label: Partner-Creation
+    - key: partner_deletion
+      label: Partner-Deletion
+    - key: platform
+      label: Platform
+    - key: red
+      label: RED
+    - key: research
+      label: Research
+    - key: security
+      label: Security
+    - key: self_serve
+      label: Self Serve
+    - key: ses_sendgrid
+      label: SES/Sendgrid
+    - key: voice_telephony
+      label: Voice Telephony
+
+components:
+  display_name: Component
+  values:
+    - key: reporting
+      label: Reporting
+    - key: acw
+      label: ACW
+    - key: advocacy
+      label: Advocacy
+    - key: agent_console
+      label: Agent Console
+    - key: agent_status
+      label: Agent Status
+    - key: ai
+      label: AI
+    - key: all
+      label: All
+    - key: api
+      label: API
+    - key: api_guided_paths
+      label: API and Guided Paths
+    - key: asr_voice
+      label: ASR & Voice
+    - key: assignment
+      label: Assignment
+    - key: assignment_macros
+      label: Assignment and Macros
+    - key: benchmarking
+      label: Benchmarking (Listening)
+    - key: bot
+      label: Bot
+    - key: bots
+      label: Bots
+    - key: care_agents
+      label: Care agents
+    - key: case_creation
+      label: Case Creation
+    - key: case_reporting
+      label: Case Reporting
+    - key: channel
+      label: Channel
+    - key: community
+      label: Community
+    - key: console
+      label: console
+    - key: core_reporting
+      label: Core Reporting
+    - key: core_reporting_listening
+      label: Core Reporting and Listening ...
+    - key: deflection_api
+      label: Deflection API
+    - key: distributed
+      label: Distributed
+    - key: email
+      label: Email
+    - key: email_assignment
+      label: Email and Assignment
+    - key: engagement
+      label: Engagement
+    - key: export_issue
+      label: Export Issue
+    - key: external_case_sync
+      label: External case sync
+    - key: integrations_salesforce
+      label: Integrations (Salesforce)
+    - key: intent
+      label: Intent
+    - key: intents
+      label: Intents
+    - key: ivr
+      label: IVR
+    - key: jf
+      label: JF
+    - key: kb
+      label: KB
+    - key: link_in_bio
+      label: Link-In-Bio
+    - key: live_chat
+      label: Live Chat
+    - key: live_chat_assignment
+      label: Live Chat and Assignment
+    - key: live_chat_bots_assignment
+      label: Live Chat, Bots, Assignment
+    - key: load_balancer
+      label: Load Balancer Issue
+    - key: login_governance
+      label: Login Issue - Governance
+    - key: login_platform
+      label: Login/Platform
+    - key: ml
+      label: ML
+    - key: ocr
+      label: OCR
+    - key: persona
+      label: Persona
+    - key: platform
+      label: Platform
+    - key: platform_login
+      label: Platform (Login)
+    - key: platform_down
+      label: Platform down
+
+stakeholders:
+  display_name: Stakeholder
+  values:
+    - key: sre_oncall
+      label: SRE On-Call
+    - key: incident_commander
+      label: Incident Commander
+    - key: product_owner
+      label: Product Owner
+    - key: customer_success
+      label: Customer Success

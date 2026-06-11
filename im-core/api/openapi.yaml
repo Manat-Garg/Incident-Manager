@@ -57,6 +57,94 @@ paths:
                 $ref: "#/components/schemas/WorkflowTimingKeysResponse"
 
   # -------------------------------------------------
+  # FORM OPTIONS
+  # -------------------------------------------------
+
+  /api/form-options:
+    get:
+      tags: [im-core]
+      summary: Get all form options
+      operationId: getFormOptions
+      responses:
+        "200":
+          description: All form option categories
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormOptionsResponse"
+        "500":
+          description: Form options config not loaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/form-options/{category}:
+    get:
+      tags: [im-core]
+      summary: Get form options for a specific category
+      operationId: getFormOptionCategory
+      parameters:
+        - in: path
+          name: category
+          required: true
+          schema:
+            type: string
+            enum: [services, teams, severities, customers, environments, regions, sources, causes, solutions, components, stakeholders]
+      responses:
+        "200":
+          description: Form options for the requested category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FormOptionCategoryResponse"
+        "404":
+          description: Unknown category
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Form options config not loaded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # -------------------------------------------------
+  # DASHBOARD
+  # -------------------------------------------------
+
+  /api/dashboard:
+    get:
+      tags: [im-core]
+      summary: Get dashboard aggregation
+      operationId: getDashboard
+      description: >
+        Returns a complete dashboard payload with overview metrics,
+        workflow metrics (MTTx), and active incident summaries.
+        All workflow metrics are driven by workflow configuration
+        and are always returned regardless of data availability.
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, minimum: 1 }
+          description: Aggregation window in days (default: 30)
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardResponse"
+        "500":
+          description: Failed to aggregate dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # -------------------------------------------------
   # INCIDENTS
   # -------------------------------------------------
 
@@ -707,3 +795,139 @@ components:
         timing_keys:
           type: array
           items: { type: string }
+
+    FormOptionEntry:
+      type: object
+      properties:
+        key:
+          type: string
+          description: Machine-readable identifier
+        label:
+          type: string
+          description: Human-readable display label
+
+    FormOptionsCategory:
+      type: object
+      properties:
+        display_name:
+          type: string
+          description: Display name for the category
+        values:
+          type: array
+          items:
+            $ref: "#/components/schemas/FormOptionEntry"
+
+    FormOptionsResponse:
+      type: object
+      properties:
+        services:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        teams:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        severities:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        customers:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        environments:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        regions:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        sources:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        causes:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        solutions:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        components:
+          $ref: "#/components/schemas/FormOptionsCategory"
+        stakeholders:
+          $ref: "#/components/schemas/FormOptionsCategory"
+
+    FormOptionCategoryResponse:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          $ref: "#/components/schemas/FormOptionEntry"
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+    DashboardResponse:
+      type: object
+      properties:
+        overview:
+          $ref: "#/components/schemas/DashboardOverview"
+        workflow_metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardWorkflowMetric"
+        active_incidents:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardActiveIncident"
+
+    DashboardOverview:
+      type: object
+      properties:
+        active_incidents:
+          type: integer
+          description: Count of incidents not in terminal states
+        critical_incidents:
+          type: integer
+          description: Active incidents with P1/P2 severity
+        created_today:
+          type: integer
+          description: Incidents created within current UTC day
+        resolved_today:
+          type: integer
+          description: Incidents transitioned to terminal state today
+
+    DashboardWorkflowMetric:
+      type: object
+      properties:
+        key:
+          type: string
+          description: Workflow timing key (e.g., mitigated_at)
+        label:
+          type: string
+          description: Human-readable metric name from workflow config
+        value:
+          type: number
+          nullable: true
+          description: Average duration in seconds, null if no data
+        unit:
+          type: string
+          description: Unit of measurement (always "seconds")
+        samples:
+          type: integer
+          description: Number of incidents contributing to this metric
+
+    DashboardActiveIncident:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_id:
+          type: string
+          description: Human-readable incident number (e.g., INC-000001)
+        title:
+          type: string
+        severity:
+          type: string
+        team:
+          type: string
+        service:
+          type: string
+        current_state:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time

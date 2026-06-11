@@ -104,7 +104,9 @@ function TrendCard({ metric }: { metric: TrendMetric }) {
     <div className="cd-trend-card">
       <div className="cd-trend-header">
         <span className="cd-trend-label">{metric.label}</span>
-        <span className={`cd-trend-delta ${isDown ? "good" : "warn"}`}>{metric.changeLabel}</span>
+        {metric.changeLabel && (
+          <span className={`cd-trend-delta ${isDown ? "good" : "warn"}`}>{metric.changeLabel}</span>
+        )}
       </div>
       <div className="cd-trend-value">{metric.value}</div>
       <InteractiveSparkline data={metric.sparkline} tone={metric.tone} unit={metric.unit} />

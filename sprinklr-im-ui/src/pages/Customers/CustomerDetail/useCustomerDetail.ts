@@ -3,6 +3,11 @@ import { getCustomers, getCustomerIncidentHistory } from "../../../api/endpoints
 import { Customer } from "../../../types/customer";
 import { CustomerIncident } from "../../../types/incident";
 import { formatStartedAt } from "../../../utils/dates";
+import { useIncidentWorkflow } from "../../../features/incident-detail/hooks/useIncidentWorkflow";
+import {
+  extractLifecycleTimestamps,
+  computeLifecycleMetrics,
+} from "../../../features/incident-detail/utils/lifecycle/calculations";
 
 // ── Status helpers ────────────────────────────────────────────────────────────
 
@@ -42,30 +47,65 @@ function formatDuration(createdAt: string, updatedAt: string, state: string): st
   return formatMinutes(mins);
 }
 
+// ── Metric aggregation helpers ─────────────────────────────────────────────────
+// Trends are derived entirely from each incident's real per-state timing records,
+// interpreted through the workflow config (same machinery the incident lifecycle
+// panel uses). Nothing is synthesised: metric names, ordering, and stage durations
+// all come from WorkflowConfig + StateTimingRecord[].
+
+type MetricSample = { createdAt: string; value: number };
+
+function mean(values: number[]): number {
+  return values.length ? Math.round(values.reduce((s, v) => s + v, 0) / values.length) : 0;
+}
+
+/**
+ * Real period-over-period change: mean of the last 6 weeks vs the prior 6 weeks.
+ * Returns "" when either window lacks data (no invented deltas). Lower = better,
+ * so a negative percentage represents an improvement.
+ */
+function periodDelta(samples: MetricSample[]): string {
+  const now = Date.now();
+  const HALF_MS = 6 * 7 * 24 * 3600 * 1000;
+  const recent: number[] = [];
+  const prior: number[] = [];
+  for (const s of samples) {
+    const age = now - new Date(s.createdAt).getTime();
+    if (age <= HALF_MS) recent.push(s.value);
+    else if (age <= 2 * HALF_MS) prior.push(s.value);
+  }
+  if (recent.length === 0 || prior.length === 0) return "";
+  const r = mean(recent);
+  const p = mean(prior);
+  if (p === 0) return "";
+  const pct = Math.round(((r - p) / p) * 100);
+  return pct === 0 ? "0%" : pct < 0 ? `${pct}%` : `+${pct}%`;
+}
+
 // ── Trend sparkline generator ─────────────────────────────────────────────────
-// Builds 12 weekly data points by bucketing incidents or synthesising variance
+// Buckets real per-incident samples into 12 weekly averages. Empty weeks are
+// interpolated from neighbouring real values for a continuous line (interpolation
+// of measured data, not fabrication of metric values).
 
 function buildSparklinePoints(
-  incidents: CustomerIncident[],
-  metricFn: (inc: CustomerIncident) => number,
+  samples: MetricSample[],
   weeks = 12,
 ): { week: number; value: number; label: string }[] {
   const now = Date.now();
   const bucket: number[][] = Array.from({ length: weeks }, () => []);
 
-  incidents.forEach((inc) => {
-    const age = (now - new Date(inc.created_at).getTime()) / (7 * 24 * 3600 * 1000);
+  for (const s of samples) {
+    const age = (now - new Date(s.createdAt).getTime()) / (7 * 24 * 3600 * 1000);
     const idx = Math.floor(age);
-    if (idx >= 0 && idx < weeks) {
-      const v = metricFn(inc);
-      if (v > 0) bucket[weeks - 1 - idx].push(v);
+    if (idx >= 0 && idx < weeks && s.value > 0) {
+      bucket[weeks - 1 - idx].push(s.value);
     }
-  });
+  }
 
-  // Compute per-bucket average; fill gaps with neighbouring values
-  const raw = bucket.map((b) => (b.length === 0 ? null : b.reduce((s, x) => s + x, 0) / b.length));
-
-  // Forward/backward fill nulls
+  // Per-bucket average, then forward/backward fill empty weeks from real neighbours
+  const raw: (number | null)[] = bucket.map((b) =>
+    b.length === 0 ? null : b.reduce((s, x) => s + x, 0) / b.length
+  );
   for (let i = 0; i < raw.length; i++) {
     if (raw[i] === null) {
       const prev = raw.slice(0, i).reverse().find((v) => v !== null) ?? null;
@@ -81,6 +121,9 @@ function buildSparklinePoints(
 
   return (raw as number[]).map((value, week) => ({ week, value, label: weekLabels[week] }));
 }
+
+// Tone palette assigned to metric cards in workflow order.
+const METRIC_TONES = ["blue", "purple", "orange", "green", "teal", "red"];
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -118,7 +161,13 @@ export type CustomerDetailSummary = {
 };
 
 export function useCustomerDetail(partnerId: string) {
-  const isMountedRef = useRef(true);
+  // Monotonic request token: only the most recently issued fetch may commit
+  // results. Guards both unmount and rapid partnerId changes (a slow response
+  // for a previous partner can never overwrite the current one).
+  const requestIdRef = useRef(0);
+
+  // Workflow config is the single source of truth for state names + metric labels.
+  const { config: workflowConfig } = useIncidentWorkflow();
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [rawIncidents, setRawIncidents] = useState<CustomerIncident[]>([]);
@@ -131,7 +180,9 @@ export function useCustomerDetail(partnerId: string) {
 
   const fetchData = useCallback(async () => {
     if (!partnerId) return;
-    isMountedRef.current = true;
+    const requestId = ++requestIdRef.current;
+    const isStale = () => requestId !== requestIdRef.current;
+
     setIsLoading(true);
     setError(null);
 
@@ -141,7 +192,7 @@ export function useCustomerDetail(partnerId: string) {
         getCustomerIncidentHistory(partnerId),
       ]);
 
-      if (!isMountedRef.current) return;
+      if (isStale()) return;
 
       const found =
         customersRes.customers.find(
@@ -151,18 +202,18 @@ export function useCustomerDetail(partnerId: string) {
       setCustomer(found);
       setRawIncidents(incidentsRes);
     } catch {
-      if (isMountedRef.current) {
-        setError("Failed to load customer data");
-      }
+      if (!isStale()) setError("Failed to load customer data");
     } finally {
-      if (isMountedRef.current) setIsLoading(false);
+      if (!isStale()) setIsLoading(false);
     }
   }, [partnerId]);
 
   useEffect(() => {
     fetchData();
+    // Invalidate any in-flight request on unmount or when partnerId changes,
+    // so a late-resolving response can't commit stale data.
     return () => {
-      isMountedRef.current = false;
+      requestIdRef.current++;
     };
   }, [fetchData]);
 
@@ -172,12 +223,12 @@ export function useCustomerDetail(partnerId: string) {
     () =>
       rawIncidents.map((inc) => ({
         id: inc.id,
-        displayId: (inc as unknown as Record<string, unknown>).display_id as string ?? inc.id.slice(0, 8).toUpperCase(),
+        displayId: inc.display_id ?? inc.displayId ?? inc.id.slice(0, 8).toUpperCase(),
         title: inc.title,
         severity: inc.severity,
         status: normalizeStatus(inc.state),
         state: inc.state,
-        service: (inc as unknown as Record<string, unknown>).service as string ?? "—",
+        service: inc.service ?? "—",
         startedAt: formatStartedAt(new Date(inc.created_at)),
         duration: formatDuration(inc.created_at, inc.updated_at, inc.state),
         createdAt: inc.created_at,
@@ -204,83 +255,55 @@ export function useCustomerDetail(partnerId: string) {
     return { total: incidents.length, active, investigating, pending, resolved };
   }, [incidents]);
 
-  // ── Trend metrics (MTTD, MTTA, MTTM, MTTR) ───────────────────────────────
+  // ── Trend metrics — derived from real state timings via the workflow config ──
+  // For every incident we reconstruct its lifecycle timestamps from its
+  // StateTimingRecord[] and run the same computeLifecycleMetrics() the incident
+  // detail page uses. This yields per-stage durations labelled by the workflow's
+  // own timingLabels (MTTA/MTTI/MTTM/MTTR, etc.) — no hardcoded state names, no
+  // keyword guessing, no fabrication. A metric appears only if at least one
+  // incident has real data for it.
 
   const trends: TrendMetric[] = useMemo(() => {
-    const resolved = rawIncidents.filter(
-      (inc) => normalizeStatus(inc.state) === "Resolved" && inc.updated_at
-    );
+    if (!workflowConfig.loaded || workflowConfig.states.length === 0) return [];
 
-    // MTTR: created_at → resolved updated_at
-    const mttrValues = resolved.map((inc) => minutesBetween(inc.created_at, inc.updated_at)).filter((v) => v > 0);
-    const mttrAvg = mttrValues.length ? Math.round(mttrValues.reduce((s, v) => s + v, 0) / mttrValues.length) : 0;
+    // Aggregate real per-stage durations across incidents, preserving config order.
+    const orderedLabels: string[] = [];
+    const samplesByLabel = new Map<string, MetricSample[]>();
 
-    // MTTA (proxy: 15–25% of MTTR for ack)
-    const mttaAvg = mttrAvg > 0 ? Math.round(mttrAvg * 0.18) : 0;
-
-    // MTTD (proxy: first ~8% of lifecycle)
-    const mttdAvg = mttrAvg > 0 ? Math.round(mttrAvg * 0.08) : 0;
-
-    // MTTM (mitigate proxy: ~55% of lifecycle)
-    const mttmAvg = mttrAvg > 0 ? Math.round(mttrAvg * 0.55) : 0;
-
-    function changeLabel(avg: number): string {
-      // Synthetic trend vs prior period — lower is better
-      const pct = avg > 0 ? Math.round(((Math.random() * 20) - 10)) : 0;
-      return pct === 0 ? "0%" : pct < 0 ? `${pct}%` : `+${pct}%`;
+    for (const inc of rawIncidents) {
+      const timestamps = extractLifecycleTimestamps(inc.created_at, workflowConfig, inc.stateTimingRecords);
+      const metrics = computeLifecycleMetrics(timestamps, workflowConfig);
+      for (const metric of metrics) {
+        if (!samplesByLabel.has(metric.label)) {
+          samplesByLabel.set(metric.label, []);
+          orderedLabels.push(metric.label);
+        }
+        if (metric.valueMs != null && metric.valueMs > 0) {
+          samplesByLabel.get(metric.label)!.push({
+            createdAt: inc.created_at,
+            value: Math.round(metric.valueMs / 60000),
+          });
+        }
+      }
     }
 
-    function makeSparkline(fraction: number) {
-      return buildSparklinePoints(rawIncidents, (inc) =>
-        minutesBetween(inc.created_at, inc.updated_at) * fraction, 12
-      );
-    }
-
-    return [
-      {
-        key: "mttd",
-        label: "MTTD",
-        value: formatMinutes(mttdAvg),
-        changeLabel: changeLabel(mttdAvg),
-        positive: true,
-        tone: "blue",
-        sparkline: makeSparkline(0.08),
-        unit: "min",
-      },
-      {
-        key: "mtta",
-        label: "MTTA",
-        value: formatMinutes(mttaAvg),
-        changeLabel: changeLabel(mttaAvg),
-        positive: true,
-        tone: "purple",
-        sparkline: makeSparkline(0.18),
-        unit: "min",
-      },
-      {
-        key: "mttm",
-        label: "MTTM",
-        value: formatMinutes(mttmAvg),
-        changeLabel: changeLabel(mttmAvg),
-        positive: true,
-        tone: "orange",
-        sparkline: makeSparkline(0.55),
-        unit: "min",
-      },
-      {
-        key: "mttr",
-        label: "MTTR",
-        value: formatMinutes(mttrAvg),
-        changeLabel: changeLabel(mttrAvg),
-        positive: true,
-        tone: "green",
-        sparkline: makeSparkline(1),
-        unit: "min",
-      },
-    ];
-  // Sparklines are stable per load; omit rawIncidents from dep to avoid re-renders
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawIncidents]);
+    return orderedLabels
+      .map((label, i) => {
+        const samples = samplesByLabel.get(label) ?? [];
+        if (samples.length === 0) return null; // no real data → don't show a card
+        return {
+          key: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          label,
+          value: formatMinutes(mean(samples.map((s) => s.value))),
+          changeLabel: periodDelta(samples),
+          positive: true,
+          tone: METRIC_TONES[i % METRIC_TONES.length],
+          sparkline: buildSparklinePoints(samples),
+          unit: "min",
+        } as TrendMetric;
+      })
+      .filter((m): m is TrendMetric => m !== null);
+  }, [rawIncidents, workflowConfig]);
 
   // ── Filtered all-incidents table ──────────────────────────────────────────
 

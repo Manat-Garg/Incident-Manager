@@ -143,6 +143,14 @@ func (s *StakeholderService) RemoveStakeholder(ctx context.Context, incidentID u
 		return result.Error
 	}
 
+	if result.RowsAffected == 0 {
+		slog.InfoContext(ctx, "stakeholder service: remove no-op - stakeholder not found",
+			"incident_id", incidentID,
+			"user_id", userID,
+		)
+		return ErrStakeholderNotFound
+	}
+
 	duration := time.Since(start)
 	slog.InfoContext(ctx, "stakeholder service: remove complete",
 		"incident_id", incidentID,
@@ -193,4 +201,12 @@ type IncidentNotFoundError struct{}
 
 func (e *IncidentNotFoundError) Error() string {
 	return "incident not found"
+}
+
+var ErrStakeholderNotFound = &StakeholderNotFoundError{}
+
+type StakeholderNotFoundError struct{}
+
+func (e *StakeholderNotFoundError) Error() string {
+	return "stakeholder not found"
 }

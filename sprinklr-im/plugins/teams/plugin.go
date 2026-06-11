@@ -175,7 +175,7 @@ func (p *Plugin) AddParticipant(
 }
 
 func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.UserInfo, error) {
-	slog.InfoContext(ctx, "Teams user search started",
+	slog.DebugContext(ctx, "Teams user search started",
 		"query", query,
 	)
 
@@ -202,7 +202,7 @@ func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.UserI
 		})
 	}
 
-	slog.InfoContext(ctx, "Teams user search completed",
+	slog.DebugContext(ctx, "Teams user search completed",
 		"query", query,
 		"result_count", len(results),
 	)

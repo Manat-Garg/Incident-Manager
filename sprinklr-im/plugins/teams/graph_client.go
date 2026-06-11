@@ -74,7 +74,11 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 		}
 	}()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("failed to read response body", "error", err)
+		return "", err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("graph token request failed",
@@ -147,7 +151,11 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("failed to read response body", "error", err)
+		return "", "", err
+	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		slog.Error("graph create meeting failed",
@@ -223,7 +231,11 @@ func (gc *GraphClient) AddParticipantToMeeting(ctx context.Context, meetingID, e
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("failed to read response body", "error", err)
+		return fmt.Errorf("failed to read response body: %w", err)
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("graph add participant failed",
@@ -268,7 +280,11 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("failed to read response body", "error", err)
+		return nil, err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("graph user search failed",

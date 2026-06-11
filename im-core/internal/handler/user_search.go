@@ -27,7 +27,7 @@ func (h *UserSearchHandler) searchUsers(c *gin.Context) {
 		return
 	}
 
-	slog.InfoContext(c.Request.Context(), "user search endpoint: request received",
+	slog.DebugContext(c.Request.Context(), "user search endpoint: request received",
 		"query", query,
 	)
 

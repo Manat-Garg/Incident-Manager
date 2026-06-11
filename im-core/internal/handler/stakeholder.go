@@ -96,6 +96,10 @@ func (h *StakeholderHandler) RemoveStakeholder(c *gin.Context) {
 	actorEmail := c.GetString("user_email")
 
 	if err := h.service.RemoveStakeholder(c.Request.Context(), incidentID, userID); err != nil {
+		if _, ok := err.(*service.StakeholderNotFoundError); ok {
+			c.JSON(http.StatusNotFound, gin.H{"error": "stakeholder not found"})
+			return
+		}
 		slog.ErrorContext(c.Request.Context(), "stakeholder handler: remove failed",
 			"incident_id", incidentID,
 			"user_id", userID,

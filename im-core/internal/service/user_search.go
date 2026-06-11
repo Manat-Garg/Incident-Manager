@@ -37,7 +37,7 @@ func (s *UserSearchService) SearchUsers(ctx context.Context, query string) ([]pl
 		return nil, errors.New("search query exceeds maximum length")
 	}
 
-	slog.InfoContext(ctx, "user search service: calling users plugin",
+	slog.DebugContext(ctx, "user search service: calling users plugin",
 		"query", query,
 	)
 
@@ -53,7 +53,7 @@ func (s *UserSearchService) SearchUsers(ctx context.Context, query string) ([]pl
 		return nil, err
 	}
 
-	slog.InfoContext(ctx, "user search service: search complete",
+	slog.DebugContext(ctx, "user search service: search complete",
 		"query", query,
 		"result_count", len(results),
 		"duration_ms", duration.Milliseconds(),

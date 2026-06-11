@@ -1,12 +1,17 @@
+import { SelectOption } from "../../incident-form/hooks/useFormOptions";
+import { normalizeTeamValue } from "../../../utils/serviceTeamNormalize";
+
 type TeamSelectorProps = {
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: SelectOption[];
   error?: string;
   disabled?: boolean;
 };
 
 export default function TeamSelector({ value, onChange, options, error, disabled }: TeamSelectorProps) {
+  const normalizedValue = normalizeTeamValue(value);
+
   return (
     <div className="qic-field">
       <label htmlFor="team" className="qic-label">
@@ -15,14 +20,14 @@ export default function TeamSelector({ value, onChange, options, error, disabled
       <select
         id="team"
         className={`qic-select ${error ? "qic-select-error" : ""}`}
-        value={value}
+        value={normalizedValue}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
       >
         <option value="">Select owning team...</option>
-        {options.map((team) => (
-          <option key={team} value={team}>
-            {team}
+        {options.map((opt) => (
+          <option key={opt.key} value={opt.key}>
+            {opt.label}
           </option>
         ))}
       </select>

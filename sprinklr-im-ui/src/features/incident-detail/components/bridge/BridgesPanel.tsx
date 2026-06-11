@@ -1,5 +1,6 @@
-// NOTE: Bridge feature is NOT IMPLEMENTED. All bridge-related code is placeholder
-// and should be IGNORED during review until the bridge workflow is wired end-to-end.
+// Bridge form is actively iterated on — title-only input, Create/Cancel buttons,
+// active/inactive status badges. Meeting URL is intentionally omitted: the Teams
+// plugin backfills the URL server-side after bridge creation.
 import { useState } from "react";
 import { Bridge, BridgeInput } from "../../../../types/bridge";
 import BridgeCard from "./BridgeCard";

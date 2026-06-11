@@ -1,4 +1,5 @@
 import { SearchIcon } from "../../../components/icons/DashboardIcons";
+import { useFormOptions } from "../../incident-form/hooks/useFormOptions";
 
 type DashboardFiltersProps = {
   searchQuery: string;
@@ -17,6 +18,8 @@ export default function DashboardFilters({
   statusFilter,
   onStatusChange,
 }: DashboardFiltersProps) {
+  const { severityOptions } = useFormOptions();
+
   return (
     <div className="filter-row dashboard-filter-bar">
       <label className="search-field">
@@ -34,10 +37,9 @@ export default function DashboardFilters({
         onChange={(event) => onSeverityChange(event.target.value)}
       >
         <option value="All">All Severity</option>
-        <option value="SEV1">SEV1</option>
-        <option value="SEV2">SEV2</option>
-        <option value="SEV3">SEV3</option>
-        <option value="SEV4">SEV4</option>
+        {severityOptions.map((opt) => (
+          <option key={opt.key} value={opt.key}>{opt.label}</option>
+        ))}
       </select>
       <select
         className="filter-select"

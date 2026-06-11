@@ -37,8 +37,24 @@ type AddStakeholderEntry struct {
 func (s *StakeholderService) AddStakeholders(ctx context.Context, incidentID uuid.UUID, entries []AddStakeholderEntry, addedBy string) ([]StakeholderInfo, error) {
 	start := time.Now()
 
+	tx := s.db.Begin()
+	if tx.Error != nil {
+		slog.ErrorContext(ctx, "stakeholder service: failed to begin transaction",
+			"incident_id", incidentID,
+			"error", tx.Error,
+		)
+		return nil, tx.Error
+	}
+
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
 	var incident models.Incident
-	if err := s.db.Select("id").First(&incident, "id = ?", incidentID).Error; err != nil {
+	if err := tx.Select("id").First(&incident, "id = ?", incidentID).Error; err != nil {
+		tx.Rollback()
 		if err == gorm.ErrRecordNotFound {
 			return nil, ErrIncidentNotFound
 		}
@@ -53,11 +69,12 @@ func (s *StakeholderService) AddStakeholders(ctx context.Context, incidentID uui
 
 	for _, entry := range entries {
 		var existing models.IncidentStakeholder
-		err := s.db.Where("incident_id = ? AND user_id = ?", incidentID, entry.UserID).First(&existing).Error
+		err := tx.Where("incident_id = ? AND user_id = ?", incidentID, entry.UserID).First(&existing).Error
 		if err == nil {
 			continue
 		}
 		if err != gorm.ErrRecordNotFound {
+			tx.Rollback()
 			slog.ErrorContext(ctx, "stakeholder service: failed to check existing stakeholder",
 				"incident_id", incidentID,
 				"user_id", entry.UserID,
@@ -76,7 +93,8 @@ func (s *StakeholderService) AddStakeholders(ctx context.Context, incidentID uui
 			AddedAt:     time.Now().UTC(),
 		}
 
-		if err := s.db.Create(&stakeholder).Error; err != nil {
+		if err := tx.Create(&stakeholder).Error; err != nil {
+			tx.Rollback()
 			slog.ErrorContext(ctx, "stakeholder service: failed to add stakeholder",
 				"incident_id", incidentID,
 				"user_id", entry.UserID,
@@ -92,6 +110,14 @@ func (s *StakeholderService) AddStakeholders(ctx context.Context, incidentID uui
 			AddedBy:     addedBy,
 			AddedAt:     stakeholder.AddedAt,
 		})
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		slog.ErrorContext(ctx, "stakeholder service: failed to commit transaction",
+			"incident_id", incidentID,
+			"error", err,
+		)
+		return added, err
 	}
 
 	duration := time.Since(start)

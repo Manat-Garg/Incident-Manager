@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"log/slog"
+
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/internal/service"
@@ -40,25 +42,31 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 			middleware.RequirePermission("incident.read"),
 			userSearchHandler.searchUsers,
 		)
-
-		stakeholderService := service.NewStakeholderService(db)
-		stakeholderHandler := NewStakeholderHandler(db, stakeholderService)
-
-		api.POST("/incidents/:id/stakeholders",
-			middleware.RequirePermission("incident.update"),
-			stakeholderHandler.AddStakeholders,
-		)
-
-		api.DELETE("/incidents/:id/stakeholders/:userId",
-			middleware.RequirePermission("incident.update"),
-			stakeholderHandler.RemoveStakeholder,
-		)
-
-		api.GET("/incidents/:id/stakeholders",
-			middleware.RequirePermission("incident.read"),
-			stakeholderHandler.GetStakeholders,
+	} else {
+		slog.Warn("UsersPlugin not configured — /users/search endpoint unavailable",
+			"error", err,
 		)
 	}
+
+	stakeholderService := service.NewStakeholderService(db)
+	stakeholderHandler := NewStakeholderHandler(db, stakeholderService)
+
+	api.POST("/incidents/:id/stakeholders",
+		middleware.RequirePermission("incident.update"),
+		stakeholderHandler.AddStakeholders,
+	)
+
+	api.DELETE("/incidents/:id/stakeholders/:userId",
+		middleware.RequirePermission("incident.update"),
+		stakeholderHandler.RemoveStakeholder,
+	)
+
+	api.GET("/incidents/:id/stakeholders",
+		middleware.RequirePermission("incident.read"),
+		stakeholderHandler.GetStakeholders,
+	)
+
+	slog.Info("Stakeholder routes registered")
 
 	api.GET("/me", Me)
 

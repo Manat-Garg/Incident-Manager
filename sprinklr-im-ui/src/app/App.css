@@ -8638,3 +8638,23 @@ body,
 [data-theme="dark"] .stakeholder-remove:hover {
   background: rgba(229, 72, 77, 0.15);
 }
+
+.remove-stakeholder-modal {
+  width: min(380px, 90vw);
+  padding: 18px 20px;
+}
+
+.remove-stakeholder-text {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.remove-stakeholder-text strong {
+  font-weight: 600;
+}
+
+[data-theme="dark"] .remove-stakeholder-text {
+  color: var(--text-primary);
+}

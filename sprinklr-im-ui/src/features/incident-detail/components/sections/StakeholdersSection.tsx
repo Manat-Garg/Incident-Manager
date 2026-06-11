@@ -1,4 +1,5 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import PeoplePicker from "../../../../components/common/PeoplePicker";
@@ -27,6 +28,75 @@ function getAvatarColor(id: string): string {
   return colors[Math.abs(hash) % colors.length];
 }
 
+type RemoveConfirmDialogProps = {
+  stakeholderName: string;
+  isRemoving: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+function RemoveConfirmDialog({ stakeholderName, isRemoving, onConfirm, onCancel }: RemoveConfirmDialogProps) {
+  const removeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    removeButtonRef.current?.focus();
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onCancel]);
+
+  const dialog = (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="remove-stakeholder-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div className="modal-card remove-stakeholder-modal">
+        <div className="modal-header">
+          <h3 id="remove-stakeholder-title">Remove Stakeholder?</h3>
+        </div>
+        <div className="modal-section">
+          <p className="remove-stakeholder-text">
+            <strong>{stakeholderName}</strong> will be removed from this incident.
+            This action can be reversed by adding them again.
+          </p>
+        </div>
+        <div className="modal-actions">
+          <button
+            className="topbar-button"
+            type="button"
+            onClick={onCancel}
+            disabled={isRemoving}
+          >
+            Cancel
+          </button>
+          <button
+            ref={removeButtonRef}
+            className="topbar-button danger"
+            type="button"
+            onClick={onConfirm}
+            disabled={isRemoving}
+            aria-busy={isRemoving}
+          >
+            {isRemoving ? "Removing..." : "Remove"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : null;
+}
+
 export default function StakeholdersSection({
   stakeholders,
   loading,
@@ -35,6 +105,9 @@ export default function StakeholdersSection({
 }: StakeholdersSectionProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState<PeoplePickerUser[]>([]);
+  const [pendingRemove, setPendingRemove] = useState<{ id: string; name: string } | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const triggerButtonRef = useRef<HTMLButtonElement>(null);
 
   const safeStakeholders = stakeholders ?? [];
   const existingStakeholderIds = new Set(safeStakeholders.map((s) => s.id));
@@ -70,12 +143,32 @@ export default function StakeholdersSection({
     setIsAdding(false);
   }, []);
 
-  const handleRemoveStakeholder = useCallback(
-    (userId: string) => {
-      onRemove(userId);
-    },
-    [onRemove]
-  );
+  const requestRemove = useCallback((userId: string, name: string) => {
+    setPendingRemove({ id: userId, name });
+  }, []);
+
+  const confirmRemove = useCallback(async () => {
+    if (!pendingRemove || isRemoving) return;
+    setIsRemoving(true);
+    setPendingRemove(null);
+    try {
+      await onRemove(pendingRemove.id);
+    } catch (err) {
+      console.error("Failed to remove stakeholder:", pendingRemove.name, err);
+    } finally {
+      setIsRemoving(false);
+    }
+  }, [pendingRemove, isRemoving, onRemove]);
+
+  const cancelRemove = useCallback(() => {
+    setPendingRemove(null);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingRemove) {
+      triggerButtonRef.current?.focus();
+    }
+  }, [pendingRemove]);
 
   return (
     <div className="surface-card stakeholders-section">
@@ -182,7 +275,7 @@ export default function StakeholdersSection({
                   requires={INCIDENT_UPDATE}
                   mode="hidden"
                   className="stakeholder-remove"
-                  onClick={() => handleRemoveStakeholder(stakeholder.id)}
+                  onClick={() => requestRemove(stakeholder.id, stakeholder.displayName)}
                   aria-label={`Remove ${stakeholder.displayName}`}
                 >
                   &times;
@@ -191,6 +284,15 @@ export default function StakeholdersSection({
             );
           })}
         </ul>
+      )}
+
+      {pendingRemove && (
+        <RemoveConfirmDialog
+          stakeholderName={pendingRemove.name}
+          isRemoving={isRemoving}
+          onConfirm={confirmRemove}
+          onCancel={cancelRemove}
+        />
       )}
     </div>
   );

@@ -1,33 +1,11 @@
-import { useNavigate } from "react-router-dom";
-import { useDashboard } from "../../features/incidents/hooks/useDashboard";
-import DashboardHealthMetrics from "../../features/incidents/components/DashboardHealthMetrics";
-import DashboardFilters from "../../features/incidents/components/DashboardFilters";
-import IncidentOverviewCards from "../../features/incidents/components/IncidentOverviewCards";
-import DashboardActivity from "../../features/incidents/components/DashboardActivity";
 import PageLayout from "../../components/layout/PageLayout";
+import { useDashboardData } from "../../features/dashboard/hooks/useDashboardData";
+import OverviewCards from "../../features/dashboard/components/OverviewCards";
+import WorkflowMetrics from "../../features/dashboard/components/WorkflowMetrics";
+import ActiveIncidentsTable from "../../features/dashboard/components/ActiveIncidentsTable";
 
 export default function Dashboard() {
-  const navigate = useNavigate();
-  const {
-    isLoadingIncidents,
-    incidentLoadError,
-    searchQuery,
-    setSearchQuery,
-    severityFilter,
-    setSeverityFilter,
-    statusFilter,
-    setStatusFilter,
-    summary,
-    incidents,
-    filteredIncidents,
-  } = useDashboard();
-
-  const severityOrder: Record<string, number> = { SEV1: 1, SEV2: 2, SEV3: 3, SEV4: 4 };
-  const sortedIncidents = [...filteredIncidents].sort(
-    (a, b) => (severityOrder[a.severity] || 5) - (severityOrder[b.severity] || 5)
-  );
-
-  const recentIncidents = sortedIncidents.slice(0, 5);
+  const { data, loading, error, refetch } = useDashboardData();
 
   return (
     <PageLayout
@@ -36,47 +14,46 @@ export default function Dashboard() {
         title: "Dashboard",
         subtitle: "Operational overview · Real-time incident health",
       }}
-      className="dashboard command-center"
+      className="dashboard-v1"
     >
-      <DashboardHealthMetrics summary={summary} incidents={incidents} />
+      <section className="dashboard-section">
+        <div className="section-header">
+          <div>
+            <h2>Incident Overview</h2>
+          </div>
+        </div>
+        <OverviewCards overview={data?.overview ?? { active_incidents: 0, critical_incidents: 0, created_today: 0, resolved_today: 0 }} loading={loading} />
+      </section>
 
-      <DashboardFilters
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        severityFilter={severityFilter}
-        onSeverityChange={setSeverityFilter}
-        statusFilter={statusFilter}
-        onStatusChange={setStatusFilter}
-      />
+      <section className="dashboard-section">
+        <div className="section-header">
+          <div>
+            <h2>Workflow Metrics</h2>
+            <div className="muted-text">Mean time to x · Computed from workflow state transitions</div>
+          </div>
+        </div>
+        <WorkflowMetrics metrics={data?.workflow_metrics ?? []} loading={loading} />
+      </section>
 
-      <div className="dashboard-main">
-        <section className="dashboard-overview">
-          <div className="section-header">
-            <div>
-              <h2>Ongoing Incidents</h2>
-              <div className="muted-text">
-                {isLoadingIncidents
-                  ? "Loading incidents..."
-                  : incidentLoadError ?? `${filteredIncidents.length} incidents · Click any card to view details`}
-              </div>
+      <section className="dashboard-section">
+        <div className="section-header">
+          <div>
+            <h2>Active Incidents</h2>
+            <div className="muted-text">
+              {loading
+                ? "Loading incidents..."
+                : error
+                  ? error
+                  : `${data?.active_incidents.length ?? 0} active incidents · Click any row to view details`}
             </div>
           </div>
-
-          <IncidentOverviewCards
-            isLoading={isLoadingIncidents}
-            error={incidentLoadError}
-            incidents={sortedIncidents}
-            onSelectIncident={(id) => navigate(`/incident/${id}`)}
-          />
-        </section>
-
-        <aside className="dashboard-activity-panel">
-          <div className="section-header">
-            <h2>Recent Activity</h2>
-          </div>
-          <DashboardActivity incidents={recentIncidents} />
-        </aside>
-      </div>
+        </div>
+        <ActiveIncidentsTable
+          incidents={data?.active_incidents ?? []}
+          loading={loading}
+          error={error}
+        />
+      </section>
     </PageLayout>
   );
 }

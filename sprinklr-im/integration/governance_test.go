@@ -36,8 +36,9 @@ func setupServer(t *testing.T) (http.Handler, *gorm.DB) {
 	}
 
 	wfPath := root + "sprinklr-im/config/sprinklr_workflow.yaml"
+	foPath := root + "sprinklr-im/config/form_options.yaml"
 
-	server := core.NewServer(db, wfPath)
+	server := core.NewServer(db, wfPath, foPath)
 
 	// Stub auth: injects a test user with all permissions — no real JWT needed.
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(_ string) (*core.Claims, error) {

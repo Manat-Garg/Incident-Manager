@@ -147,14 +147,9 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		actionItemHandler.CreateActionItem,
 	)
 
-	api.PUT("/action-items/:actionItemId",
+	api.PUT("/incidents/:id/action-items/:actionItemId",
 		middleware.RequirePermission("incident.update"),
 		actionItemHandler.UpdateActionItem,
-	)
-
-	api.DELETE("/action-items/:actionItemId",
-		middleware.RequirePermission("incident.update"),
-		actionItemHandler.DeleteActionItem,
 	)
 	if extraRoutes != nil {
 		extraRoutes(api)

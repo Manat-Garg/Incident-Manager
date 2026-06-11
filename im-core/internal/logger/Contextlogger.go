@@ -4,46 +4,123 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	// "golang-service/internal/utils"
+	"sync"
+	"time"
+
+	"gorm.io/gorm/logger"
 )
 
-type ContextHandler struct {
-	slog.Handler
+var (
+	defaultLogger *slog.Logger
+	loggerOnce    sync.Once
+	logLevel      slog.Level
+	logFormat     string
+	sqlLogLevel   logger.LogLevel
+)
+
+func init() {
+	logLevel = parseLogLevel(os.Getenv("LOG_LEVEL"))
+	logFormat = os.Getenv("LOG_FORMAT")
+	if logFormat == "" {
+		logFormat = "json"
+	}
+	sqlLogLevel = parseSQLLogLevel(os.Getenv("SQL_LOG_LEVEL"))
 }
 
-// Handle overrides the default Handle method to add context values.
-// This includes user context (user_id, tenant_id, etc.) and trace correlation
-// (trace_id, span_id) for distributed tracing log correlation.
-func (h *ContextHandler) Handle(ctx context.Context, r slog.Record) error {
-	// if trace_id, ok := ctx.Value(utils.TRACE_ID).(string); ok {
-	// 	r.AddAttrs(slog.String("trace_id", trace_id))
-	// }
-	// if span_id, ok := ctx.Value(utils.SPAN_ID).(string); ok {
-	// 	r.AddAttrs(slog.String("span_id", span_id))
-	// }
+func parseLogLevel(level string) slog.Level {
+	switch level {
+	case "debug", "DEBUG":
+		return slog.LevelDebug
+	case "warn", "WARN":
+		return slog.LevelWarn
+	case "error", "ERROR":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
+}
 
-	// // Add user context fields
-	// if user_id, ok := ctx.Value(utils.USER_ID).(string); ok {
-	// 	r.AddAttrs(slog.String("user_id", user_id))
-	// }
-	// if tenant_id, ok := ctx.Value(utils.TENANT_ID).(string); ok {
-	// 	r.AddAttrs(slog.String("tenant_id", tenant_id))
-	// }
-	// if client_id, ok := ctx.Value(utils.CLIENT_ID).(string); ok {
-	// 	r.AddAttrs(slog.String("client_id", client_id))
-	// }
-	// if environment, ok := ctx.Value(utils.ENVIRONMENT).(string); ok {
-	// 	r.AddAttrs(slog.String("environment", environment))
-	// }
-	return h.Handler.Handle(ctx, r)
+func parseSQLLogLevel(level string) logger.LogLevel {
+	switch level {
+	case "silent", "SILENT", "off", "OFF":
+		return logger.Silent
+	case "error", "ERROR":
+		return logger.Error
+	case "warn", "WARN":
+		return logger.Warn
+	case "info", "INFO", "all", "ALL":
+		return logger.Info
+	default:
+		return logger.Warn
+	}
+}
+
+func buildHandler() slog.Handler {
+	opts := &slog.HandlerOptions{
+		Level:     logLevel,
+		AddSource: true,
+	}
+
+	var base slog.Handler
+	if logFormat == "text" {
+		base = slog.NewTextHandler(os.Stdout, opts)
+	} else {
+		base = slog.NewJSONHandler(os.Stdout, opts)
+	}
+	return &RequestIDHandler{Handler: base}
+}
+
+func DefaultLogger() *slog.Logger {
+	loggerOnce.Do(func() {
+		defaultLogger = slog.New(buildHandler())
+	})
+	return defaultLogger
 }
 
 func GetSLogger() *slog.Logger {
-	baseHandler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{AddSource: true})
-	customHandler := &ContextHandler{Handler: baseHandler}
-	return slog.New(customHandler)
+	return DefaultLogger()
 }
 
 func SetDefaultLogger() {
-	slog.SetDefault(GetSLogger())
+	slog.SetDefault(DefaultLogger())
+}
+
+func GORMLogger() logger.Interface {
+	return logger.New(
+		slog.NewLogLogger(DefaultLogger().Handler(), slog.LevelInfo),
+		logger.Config{
+			SlowThreshold:             500 * time.Millisecond,
+			LogLevel:                  sqlLogLevel,
+			IgnoreRecordNotFoundError: true,
+			Colorful:                  false,
+		},
+	)
+}
+
+type contextKey string
+
+const requestIDKey contextKey = "request_id"
+
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, requestIDKey, requestID)
+}
+
+func RequestIDFromContext(ctx context.Context) string {
+	if v := ctx.Value(requestIDKey); v != nil {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+type RequestIDHandler struct {
+	slog.Handler
+}
+
+func (h *RequestIDHandler) Handle(ctx context.Context, r slog.Record) error {
+	if rid := RequestIDFromContext(ctx); rid != "" {
+		r.AddAttrs(slog.String("request_id", rid))
+	}
+	return h.Handler.Handle(ctx, r)
 }

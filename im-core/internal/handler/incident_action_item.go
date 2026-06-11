@@ -112,10 +112,29 @@ func normalizeActionItem(item models.ActionItem) gin.H {
 	return resp
 }
 
+func normalizeActionItemWithDisplayID(db *gorm.DB, item models.ActionItem) gin.H {
+	resp := normalizeActionItem(item)
+
+	var incident models.Incident
+	if err := db.Select("display_id").First(&incident, "id = ?", item.IncidentID).Error; err == nil {
+		resp["incident_display_id"] = incident.DisplayID
+	}
+
+	return resp
+}
+
 func normalizeActionItems(items []models.ActionItem) []gin.H {
 	result := make([]gin.H, 0, len(items))
 	for _, item := range items {
 		result = append(result, normalizeActionItem(item))
+	}
+	return result
+}
+
+func normalizeActionItemsWithDisplayID(db *gorm.DB, items []models.ActionItem) []gin.H {
+	result := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		result = append(result, normalizeActionItemWithDisplayID(db, item))
 	}
 	return result
 }
@@ -153,7 +172,7 @@ func (h *IncidentActionItemHandler) ListActionItems(c *gin.Context) {
 		"count", len(items),
 	)
 
-	c.JSON(http.StatusOK, gin.H{"action_items": normalizeActionItems(items)})
+	c.JSON(http.StatusOK, gin.H{"action_items": normalizeActionItemsWithDisplayID(h.db, items)})
 }
 
 // ----------------------------------------------------------------
@@ -285,7 +304,7 @@ func (h *IncidentActionItemHandler) CreateActionItem(c *gin.Context) {
 		"action_item_id", item.ID,
 	)
 
-	c.JSON(http.StatusCreated, normalizeActionItem(item))
+	c.JSON(http.StatusCreated, normalizeActionItemWithDisplayID(h.db, item))
 }
 
 // ----------------------------------------------------------------
@@ -294,6 +313,12 @@ func (h *IncidentActionItemHandler) CreateActionItem(c *gin.Context) {
 
 func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 	slog := logger.GetSLogger()
+
+	incidentID, err := validateActionItemIncidentID(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	actionItemID, err := validateActionItemID(c.Param("actionItemId"))
 	if err != nil {
@@ -308,7 +333,7 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 	}
 
 	var item models.ActionItem
-	if err := h.db.First(&item, "id = ?", actionItemID).Error; err != nil {
+	if err := h.db.First(&item, "id = ? AND incident_id = ?", actionItemID, incidentID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "action item not found"})
 			return
@@ -324,36 +349,29 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 		}
 	}
 
-	updates := make(map[string]interface{})
-
 	if req.Title != nil {
-		updates["title"] = *req.Title
+		item.Title = *req.Title
 	}
 	if req.Description != nil {
-		updates["description"] = *req.Description
+		item.Description = *req.Description
 	}
 	if req.Assignee != nil {
-		updates["assignee"] = *req.Assignee
+		item.Assignee = *req.Assignee
 	}
 	if req.Status != nil {
-		updates["status"] = *req.Status
+		item.Status = *req.Status
 	}
 	if req.DueDate != nil {
 		if *req.DueDate == "" {
-			updates["due_date"] = nil
+			item.DueDate = nil
 		} else {
 			dueDate, err := parseOptionalDate(*req.DueDate)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
 			}
-			updates["due_date"] = dueDate
+			item.DueDate = dueDate
 		}
-	}
-
-	if len(updates) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "no valid fields to update"})
-		return
 	}
 
 	actorID := uuid.Nil
@@ -361,12 +379,13 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 		actorID, _ = uuid.Parse(oid)
 	}
 
-	updates["updated_at"] = time.Now()
-	updates["updated_by"] = actorID
+	item.UpdatedAt = time.Now()
+	item.UpdatedBy = actorID
 
-	if err := h.db.Model(&item).Updates(updates).Error; err != nil {
+	if err := h.db.Save(&item).Error; err != nil {
 		slog.ErrorContext(c.Request.Context(),
 			"Update action item failed",
+			"incident_id", incidentID,
 			"action_item_id", actionItemID,
 			"error", err,
 		)
@@ -397,56 +416,11 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 		}
 	}
 
-	if err := h.db.First(&item, "id = ?", actionItemID).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch updated action item"})
-		return
-	}
-
 	slog.InfoContext(c.Request.Context(),
 		"Update action item completed",
+		"incident_id", incidentID,
 		"action_item_id", actionItemID,
 	)
 
-	c.JSON(http.StatusOK, normalizeActionItem(item))
-}
-
-// ----------------------------------------------------------------
-// DELETE
-// ----------------------------------------------------------------
-
-func (h *IncidentActionItemHandler) DeleteActionItem(c *gin.Context) {
-	slog := logger.GetSLogger()
-
-	actionItemID, err := validateActionItemID(c.Param("actionItemId"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	var item models.ActionItem
-	if err := h.db.First(&item, "id = ?", actionItemID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "action item not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	if err := h.db.Delete(&item).Error; err != nil {
-		slog.ErrorContext(c.Request.Context(),
-			"Delete action item failed",
-			"action_item_id", actionItemID,
-			"error", err,
-		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete action item"})
-		return
-	}
-
-	slog.InfoContext(c.Request.Context(),
-		"Delete action item completed",
-		"action_item_id", actionItemID,
-	)
-
-	c.JSON(http.StatusOK, gin.H{"message": "action item deleted"})
+	c.JSON(http.StatusOK, normalizeActionItemWithDisplayID(h.db, item))
 }

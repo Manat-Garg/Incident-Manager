@@ -517,8 +517,9 @@ export function useIncidentDetail(
   }
 
   async function handleUpdateActionItem(actionItemId: string, payload: { title?: string; description?: string; assignee?: string; status?: string; due_date?: string }) {
+    if (!incident) return;
     try {
-      const updated = await updateActionItem(actionItemId, payload);
+      const updated = await updateActionItem(incident.id, actionItemId, payload);
       setActionItems((prev) => prev.map((item) => item.id === actionItemId ? updated : item));
     } catch (error) {
       console.error("Error updating action item:", error);

@@ -1256,7 +1256,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		"important_urls":       incident.ImportantURLs,
 		"state_timing_records": incident.StateTimingRecords,
 		"notes":                normalizeNotes(incident.Notes),
-		"action_items":         normalizeActionItems(incident.ActionItems),
+		"action_items":         normalizeActionItemsWithDisplayID(h.db, incident.ActionItems),
 	}
 
 	c.JSON(http.StatusOK, response)

@@ -387,12 +387,13 @@ paths:
                     items:
                       $ref: "#/components/schemas/ActionItem"
 
-  /api/action-items/{action_item_id}:
+  /api/incidents/{incident_id}/action-items/{action_item_id}:
     put:
       tags: [im-core]
       summary: Update action item
       operationId: updateActionItem
       parameters:
+        - $ref: "#/components/parameters/IncidentId"
         - in: path
           name: action_item_id
           required: true
@@ -410,19 +411,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ActionItem"
-
-    delete:
-      tags: [im-core]
-      summary: Delete action item
-      operationId: deleteActionItem
-      parameters:
-        - in: path
-          name: action_item_id
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        "200":
-          description: Action item deleted
 
   # -------------------------------------------------
   # CUSTOMERS

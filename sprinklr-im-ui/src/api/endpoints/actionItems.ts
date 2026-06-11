@@ -15,8 +15,8 @@ export async function listActionItems(incidentId: string): Promise<ActionItem[]>
   return response.action_items;
 }
 
-export async function updateActionItem(actionItemId: string, payload: Partial<ActionItemInput> & { status?: string }): Promise<ActionItem> {
-  return request<ActionItem>(`/api/action-items/${actionItemId}`, {
+export async function updateActionItem(incidentId: string, actionItemId: string, payload: Partial<ActionItemInput> & { status?: string }): Promise<ActionItem> {
+  return request<ActionItem>(`/api/incidents/${incidentId}/action-items/${actionItemId}`, {
     method: "PUT",
     body: JSON.stringify(payload),
   });

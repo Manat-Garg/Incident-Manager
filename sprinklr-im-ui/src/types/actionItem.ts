@@ -8,6 +8,7 @@ export type ActionItemInput = {
 export type ActionItem = {
   id: string;
   incident_id: string;
+  incident_display_id?: string;
   title: string;
   description: string;
   assignee: string;

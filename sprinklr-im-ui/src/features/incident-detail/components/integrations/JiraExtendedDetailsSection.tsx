@@ -51,6 +51,8 @@ export default function JiraExtendedDetailsSection({
     componentOptions,
   } = useFormOptions();
 
+  const labelsFrom = (opts: { label: string }[]) => opts.map((o) => o.label);
+
   const fieldConfig: Array<{
     key: keyof OperationalMetadata;
     label: string;
@@ -58,13 +60,13 @@ export default function JiraExtendedDetailsSection({
     options?: string[];
   }> = [
     { key: "assignee", label: "Assignee", isArray: false },
-    { key: "functionalSolutions", label: "Functional Solution", isArray: true, options: solutionOptions },
-    { key: "causes", label: "Cause", isArray: true, options: causeOptions },
-    { key: "customers", label: "Customer/s", isArray: true, options: extendedCustomerOptions },
-    { key: "impactedEnvironments", label: "Impacted Environment/s", isArray: true, options: environmentOptions },
-    { key: "regions", label: "Region", isArray: true, options: regionOptions },
-    { key: "sourceOfRequests", label: "Source of Request", isArray: true, options: sourceOptions },
-    { key: "components", label: "Components", isArray: true, options: componentOptions },
+    { key: "functionalSolutions", label: "Functional Solution", isArray: true, options: labelsFrom(solutionOptions) },
+    { key: "causes", label: "Cause", isArray: true, options: labelsFrom(causeOptions) },
+    { key: "customers", label: "Customer/s", isArray: true, options: labelsFrom(extendedCustomerOptions) },
+    { key: "impactedEnvironments", label: "Impacted Environment/s", isArray: true, options: labelsFrom(environmentOptions) },
+    { key: "regions", label: "Region", isArray: true, options: labelsFrom(regionOptions) },
+    { key: "sourceOfRequests", label: "Source of Request", isArray: true, options: labelsFrom(sourceOptions) },
+    { key: "components", label: "Components", isArray: true, options: labelsFrom(componentOptions) },
   ];
 
   const enterEdit = useCallback(() => {

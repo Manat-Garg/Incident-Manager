@@ -8,6 +8,7 @@ import { Incident } from "../../types/incident";
 
 import BasicDetailsSection from "../../features/incident-detail/components/sections/BasicDetailsSection";
 import IncidentLifecyclePanel from "../../features/incident-detail/components/sections/IncidentLifecyclePanel";
+import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
@@ -18,6 +19,7 @@ import StakeholdersSection from "../../features/incident-detail/components/secti
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
+import ActionItemsTab from "../../features/incident-detail/components/sections/ActionItemsTab";
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
@@ -30,6 +32,9 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
+  // TODO(IM-XXX):
+  // Summary and RCA editors will be introduced once backend APIs
+  // for persistence and retrieval are available.
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -62,6 +67,9 @@ export default function IncidentDetail() {
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    actionItems,
+    handleCreateActionItem,
+    handleUpdateActionItem,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const {
@@ -167,6 +175,7 @@ export default function IncidentDetail() {
           { key: "overview", label: "Overview" },
           { key: "summary", label: "Summary" },
           { key: "rca", label: "RCA" },
+          { key: "action-items", label: "Action Items" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -181,7 +190,6 @@ export default function IncidentDetail() {
 
       {activeTab === "overview" && (
         <>
-
           <BasicDetailsSection
             incident={incident}
             metadata={metadata}
@@ -266,8 +274,6 @@ export default function IncidentDetail() {
               onCancel={() => setShowStatusModal(false)}
             />
           ) : null}
-
-          <ToastContainer toasts={toasts} onDismiss={removeToast} />
         </>
       )}
 
@@ -298,6 +304,18 @@ export default function IncidentDetail() {
           </div>
         </div>
       )}
+
+      {activeTab === "action-items" && (
+        <ActionItemsTab
+          actionItems={actionItems}
+          integrationJobs={incident?.integrationJobs}
+          loading={loading}
+          onCreate={handleCreateActionItem}
+          onUpdate={handleUpdateActionItem}
+        />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </div>
   );
 }

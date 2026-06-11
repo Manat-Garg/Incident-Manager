@@ -99,18 +99,20 @@ export default function ImportantUrlsSection({ urls, onSave }: ImportantUrlsSect
     return items.filter((item) => !isValidUrl(item.url));
   }, [items]);
 
+  const isEditingMode = isEditing;
+
   return (
     <EditableSectionShell
       title="Important URLs"
       count={items.length}
-      isEditing={isEditing}
+      isEditing={isEditingMode}
       isSaving={isSaving}
       hasChanges={hasChanges}
       onAdd={canEdit ? handleAddClick : undefined}
       onSave={handleSave}
       onCancel={cancel}
     >
-      {items.length === 0 && !isEditing ? (
+      {items.length === 0 && !isEditingMode ? (
         <div className="muted-text section-empty-state-compact">
           No important URLs added.
         </div>
@@ -215,7 +217,7 @@ export default function ImportantUrlsSection({ urls, onSave }: ImportantUrlsSect
         </ul>
       )}
 
-      {isEditing && (
+      {isEditingMode && (
         <div className="editable-add-form">
           <div className="editable-list-row">
             <input

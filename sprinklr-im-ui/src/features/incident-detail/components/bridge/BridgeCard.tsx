@@ -23,13 +23,13 @@ export default function BridgeCard({ bridge, isActive = false, onJoin }: BridgeC
   };
 
   const statusLabel = bridge.active ? "Active" : "Ended";
-  const statusClass = bridge.active ? "value-green" : "value-orange";
+  const statusClass = bridge.active ? "badge green" : "badge red";
 
   return (
     <div className={`bridge-card ${isActive ? "bridge-card-active" : ""}`}>
       <div className="bridge-card-header">
         <span className="bridge-card-title">{bridge.title}</span>
-        <span className={`integration-field-value ${statusClass}`}>{statusLabel}</span>
+        <span className={statusClass}>{statusLabel}</span>
       </div>
 
       <div className="bridge-card-body">

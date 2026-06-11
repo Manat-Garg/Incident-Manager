@@ -125,9 +125,44 @@ func normalizeActionItemWithDisplayID(db *gorm.DB, item models.ActionItem) gin.H
 
 func normalizeActionItemsWithDisplayID(db *gorm.DB, items []models.ActionItem) []gin.H {
 	result := make([]gin.H, 0, len(items))
-	for _, item := range items {
-		result = append(result, normalizeActionItemWithDisplayID(db, item))
+
+	if len(items) == 0 {
+		return result
 	}
+
+	// Collect unique incident IDs
+	idSet := make(map[uuid.UUID]struct{})
+	ids := make([]uuid.UUID, 0)
+	for _, item := range items {
+		if _, ok := idSet[item.IncidentID]; !ok {
+			idSet[item.IncidentID] = struct{}{}
+			ids = append(ids, item.IncidentID)
+		}
+	}
+
+	// Query incidents once to fetch display IDs
+	var incidents []models.Incident
+	if err := db.Select("id, display_id").Where("id IN ?", ids).Find(&incidents).Error; err != nil {
+		// Fall back to per-item resolution on error
+		for _, item := range items {
+			result = append(result, normalizeActionItemWithDisplayID(db, item))
+		}
+		return result
+	}
+
+	displayMap := make(map[uuid.UUID]string, len(incidents))
+	for _, inc := range incidents {
+		displayMap[inc.ID] = inc.DisplayID
+	}
+
+	for _, item := range items {
+		r := normalizeActionItem(item)
+		if d, ok := displayMap[item.IncidentID]; ok {
+			r["incident_display_id"] = d
+		}
+		result = append(result, r)
+	}
+
 	return result
 }
 
@@ -321,6 +356,12 @@ func (h *IncidentActionItemHandler) UpdateActionItem(c *gin.Context) {
 	var req updateActionItemRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Reject empty PATCH body — no fields provided
+	if req.Title == nil && req.Description == nil && req.Assignee == nil && req.Status == nil && req.DueDate == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "empty patch body"})
 		return
 	}
 

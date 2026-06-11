@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 func ConnectDB() *gorm.DB {
@@ -17,7 +18,9 @@ func ConnectDB() *gorm.DB {
 		os.Getenv("DB_NAME") +
 		"?sslmode=" + os.Getenv("DB_SSLMODE")
 
-	db, err := gorm.Open(postgres.Open(dbUrl), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dbUrl), &gorm.Config{
+		Logger: gormlogger.Default.LogMode(gormlogger.Info),
+	})
 	if err != nil {
 		log.Fatalf("failed to connect database: %v", err)
 	}

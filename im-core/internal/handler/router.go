@@ -27,7 +27,8 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	incidentHandler := NewIncidentHandler(db, registry)
 	timelineHandler := NewIncidentTimelineHandler(db)
 	timingHandler := NewIncidentTimingHandler(db)
-	noteHandler := NewIncidentNoteHandler(db)
+	noteHandler := NewIncidentNoteHandler(db, registry)
+	actionItemHandler := NewIncidentActionItemHandler(db, registry)
 
 	attachmentService := service.NewAttachmentService(db, storageProvider)
 	attachmentHandler := NewAttachmentHandler(attachmentService)
@@ -152,6 +153,20 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		attachmentHandler.DeleteAttachment,
 	)
 
+	api.GET("/incidents/:id/action-items",
+		middleware.RequirePermission("incident.read"),
+		actionItemHandler.ListActionItems,
+	)
+
+	api.POST("/incidents/:id/action-items",
+		middleware.RequirePermission("incident.update"),
+		actionItemHandler.CreateActionItem,
+	)
+
+	api.PUT("/incidents/:id/action-items/:actionItemId",
+		middleware.RequirePermission("incident.update"),
+		actionItemHandler.UpdateActionItem,
+	)
 	if extraRoutes != nil {
 		extraRoutes(api)
 	}

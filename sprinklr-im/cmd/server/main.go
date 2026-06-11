@@ -73,6 +73,7 @@ func main() {
 		return &core.Claims{
 			OID:    claims.OID,
 			Email:  claims.Email,
+			Name:   claims.Name,
 			Groups: claims.Groups,
 		}, nil
 	}))

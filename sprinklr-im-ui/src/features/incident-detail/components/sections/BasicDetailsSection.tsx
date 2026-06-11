@@ -116,7 +116,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
             placeholder="Incident title"
             disabled={isSaving}
           />
-          <span className="basic-details-id">{incident.id}</span>
+          <span className="basic-details-id">{incident.displayId ?? incident.id}</span>
         </div>
 
         <textarea
@@ -198,7 +198,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
       <div className="basic-details-title-row">
         <div className="basic-details-title-group">
           <h2 className="basic-details-title">{incident.title}</h2>
-          <span className="basic-details-id">{incident.id}</span>
+          <span className="basic-details-id">{incident.displayId ?? incident.id}</span>
         </div>
         <QuickLinks jiraUrl={jiraUrl} bridgeUrl={bridgeUrl} />
       </div>

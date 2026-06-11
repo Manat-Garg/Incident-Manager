@@ -991,6 +991,9 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
+		Preload("ActionItems", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC")
+		}).
 		Preload("Bridges").
 		First(&updated, "id = ?", incidentID).Error; err != nil {
 
@@ -1168,7 +1171,7 @@ func normalizeNote(n models.Note) noteResponse {
 	return noteResponse{
 		ID:        n.ID.String(),
 		Text:      n.Text,
-		Author:    n.Author,
+		Author:    n.AuthorDisplayName,
 		CreatedAt: n.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt: n.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		Edited:    !n.CreatedAt.Equal(n.UpdatedAt),
@@ -1205,6 +1208,9 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		Preload("ImportantURLs").
 		Preload("StateTimingRecords").
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC")
+		}).
+		Preload("ActionItems", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).
 		Preload("Bridges").
@@ -1250,6 +1256,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		"important_urls":       incident.ImportantURLs,
 		"state_timing_records": incident.StateTimingRecords,
 		"notes":                normalizeNotes(incident.Notes),
+		"action_items":         normalizeActionItemsWithDisplayID(h.db, incident.ActionItems),
 	}
 
 	c.JSON(http.StatusOK, response)

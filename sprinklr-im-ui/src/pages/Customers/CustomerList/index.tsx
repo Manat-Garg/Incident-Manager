@@ -7,11 +7,11 @@ import "./Customers.css";
 
 /* ── Env badge tone ───────────────────────────────── */
 const PROD_RE = /^prod/i;
-const QA_RE   = /^qa/i;
+const QA_RE = /^qa/i;
 
 function envTone(env: string): string {
   if (PROD_RE.test(env)) return "blue";
-  if (QA_RE.test(env))   return "purple";
+  if (QA_RE.test(env)) return "purple";
   if (/staging|azrqa/i.test(env)) return "orange";
   return "green";
 }
@@ -81,16 +81,16 @@ function useDebounced<T>(value: T, delay: number): T {
 
 /* ── Page ─────────────────────────────────────────── */
 export default function CustomerList() {
-  const navigate   = useNavigate();
+  const navigate = useNavigate();
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [total, setTotal]         = useState(0);
+  const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading]     = useState(true);
-  const [search, setSearch]       = useState("");
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
   const [envFilter, setEnvFilter] = useState("all");
-  const [sortKey, setSortKey]     = useState<SortKey>("partner");
-  const [sortDir, setSortDir]     = useState<SortDir>("asc");
-  const [page, setPage]           = useState(1);
+  const [sortKey, setSortKey] = useState<SortKey>("partner");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [page, setPage] = useState(1);
   const [envOptions, setEnvOptions] = useState<string[]>(["all"]);
 
   const debouncedSearch = useDebounced(search, 300);
@@ -149,7 +149,7 @@ export default function CustomerList() {
       const envs = Array.from(new Set(r.customers.map((c) => c.env))).sort();
       setEnvOptions(["all", ...envs]);
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function toggleSort(key: SortKey) {
@@ -195,8 +195,8 @@ export default function CustomerList() {
         <div className="stat-card blue summary-card">
           <div className="summary-icon">
             <svg className="summary-svg" viewBox="0 0 20 20" fill="none">
-              <circle cx="8" cy="7" r="4" stroke="currentColor" strokeWidth="1.6"/>
-              <path d="M2 17c0-3.3 2.7-6 6-6h4c3.3 0 6 2.7 6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+              <circle cx="8" cy="7" r="4" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M2 17c0-3.3 2.7-6 6-6h4c3.3 0 6 2.7 6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </div>
           <div className="summary-value">{loading ? "—" : total.toLocaleString()}</div>
@@ -205,7 +205,7 @@ export default function CustomerList() {
         <div className="stat-card purple summary-card">
           <div className="summary-icon">
             <svg className="summary-svg" viewBox="0 0 20 20" fill="none">
-              <path d="M3 6l7-4 7 4v8l-7 4-7-4V6z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/>
+              <path d="M3 6l7-4 7 4v8l-7 4-7-4V6z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
             </svg>
           </div>
           <div className="summary-value">{loading ? "—" : (envOptions.length - 1)}</div>
@@ -214,8 +214,8 @@ export default function CustomerList() {
         <div className="stat-card blue summary-card">
           <div className="summary-icon">
             <svg className="summary-svg" viewBox="0 0 20 20" fill="none">
-              <rect x="3" y="3" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="1.6"/>
-              <path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+              <rect x="3" y="3" width="14" height="14" rx="3" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M7 10l2 2 4-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </div>
           <div className="summary-value">{loading ? "—" : prodCount.toLocaleString()}</div>
@@ -224,8 +224,8 @@ export default function CustomerList() {
         <div className="stat-card orange summary-card">
           <div className="summary-icon">
             <svg className="summary-svg" viewBox="0 0 20 20" fill="none">
-              <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6"/>
-              <path d="M10 6v4l3 2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+              <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10 6v4l3 2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </div>
           <div className="summary-value">{loading ? "—" : `${page} / ${totalPages}`}</div>
@@ -238,8 +238,8 @@ export default function CustomerList() {
         <div className="search-field cust-search-field">
           <span className="search-icon">
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none">
-              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.8"/>
-              <path d="M14 14l3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M14 14l3 3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
           </span>
           <input
@@ -313,43 +313,43 @@ export default function CustomerList() {
             <tbody>
               {loading
                 ? Array.from({ length: 10 }).map((_, i) => (
-                    <tr key={i} className="cust-skeleton-row">
-                      <td><span className="cust-skeleton-cell cust-skeleton-wide" /></td>
-                      <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
-                      <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
-                      <td><span className="cust-skeleton-cell cust-skeleton-medium" /></td>
-                      <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
-                    </tr>
-                  ))
+                  <tr key={i} className="cust-skeleton-row">
+                    <td><span className="cust-skeleton-cell cust-skeleton-wide" /></td>
+                    <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
+                    <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
+                    <td><span className="cust-skeleton-cell cust-skeleton-medium" /></td>
+                    <td><span className="cust-skeleton-cell cust-skeleton-narrow" /></td>
+                  </tr>
+                ))
                 : customers.length === 0
-                ? (
-                  <tr>
-                    <td colSpan={5} className="cust-empty-cell">
-                      No partners match your filters.
-                    </td>
-                  </tr>
-                )
-                : customers.map((c) => (
-                  <tr
-                    key={c.id}
-                    className="cust-row"
-                    onClick={() => handleRowClick(c)}
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === "Enter" && handleRowClick(c)}
-                    aria-label={`Open ${c.partner}`}
-                  >
-                    <td>
-                      <div className="cust-name-cell">
-                        <CustomerAvatar name={c.partner} />
-                        <span className="cust-partner-name">{c.partner}</span>
-                      </div>
-                    </td>
-                    <td><span className="cust-mono">#{c.partnerId}</span></td>
-                    <td><span className={`badge ${envTone(c.env)}`}>{c.env}</span></td>
-                    <td><span className="cust-dns">{c.dns || "—"}</span></td>
-                    <td><span className="badge blue">{c.type}</span></td>
-                  </tr>
-                ))}
+                  ? (
+                    <tr>
+                      <td colSpan={5} className="cust-empty-cell">
+                        No partners match your filters.
+                      </td>
+                    </tr>
+                  )
+                  : customers.map((c) => (
+                    <tr
+                      key={c.id}
+                      className="cust-row"
+                      onClick={() => handleRowClick(c)}
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === "Enter" && handleRowClick(c)}
+                      aria-label={`Open ${c.partner}`}
+                    >
+                      <td>
+                        <div className="cust-name-cell">
+                          <CustomerAvatar name={c.partner} />
+                          <span className="cust-partner-name">{c.partner}</span>
+                        </div>
+                      </td>
+                      <td><span className="cust-mono">#{c.partnerId}</span></td>
+                      <td><span className={`badge ${envTone(c.env)}`}>{c.env}</span></td>
+                      <td><span className="cust-dns">{c.dns || "—"}</span></td>
+                      <td><span className="badge blue">{c.type}</span></td>
+                    </tr>
+                  ))}
             </tbody>
           </table>
         </div>
@@ -363,10 +363,10 @@ export default function CustomerList() {
 
               {Array.from({ length: Math.min(7, totalPages) }, (_, i) => {
                 let p: number;
-                if (totalPages <= 7)        p = i + 1;
-                else if (page <= 4)         p = i + 1;
+                if (totalPages <= 7) p = i + 1;
+                else if (page <= 4) p = i + 1;
                 else if (page >= totalPages - 3) p = totalPages - 6 + i;
-                else                        p = page - 3 + i;
+                else p = page - 3 + i;
                 return (
                   <button
                     key={p}

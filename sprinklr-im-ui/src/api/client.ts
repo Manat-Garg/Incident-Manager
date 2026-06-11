@@ -1,7 +1,7 @@
 export const IM_CORE_BASE_URL =
   (import.meta.env.VITE_IM_CORE_BASE_URL as string | undefined)?.replace(/\/$/, "") || "";
 
-import { getAccessToken } from "../auth/tokenManager";
+import { getAccessToken, getUserDisplayName } from "../auth/tokenManager";
 
 
 function buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
@@ -27,11 +27,14 @@ async function executeRequest(path: string, init?: RequestInit, query?: Record<s
     throw new Error("Authentication required: access token is not available.");
   }
 
+  const displayName = getUserDisplayName();
+
   const isFormData = init?.body instanceof FormData;
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(displayName ? { "X-User-Display-Name": displayName } : {}),
     ...((init?.headers as Record<string, string>) ?? {}),
   };
 

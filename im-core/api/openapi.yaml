@@ -441,14 +441,20 @@ paths:
         required: true
         content:
           application/json:
+            schema:
+              $ref: "#/components/schemas/CreateActionItemRequest"
             example:
-              action_items:
-                - description: "Fix alerting gap"
-                  assigned_to: "user_123"
-                  due_date: "2026-04-30"
+              title: "Fix alerting gap"
+              description: "Update alerting thresholds for service X"
+              assignee: "user_123"
+              due_date: "2026-04-30"
       responses:
         "201":
-          description: Action items created
+          description: Action item created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionItem"
 
     get:
       tags: [im-core]
@@ -461,23 +467,25 @@ paths:
           description: Action items list
           content:
             application/json:
-              example:
-                action_items:
-                  - description: "Fix alerting gap"
-                    assigned_to: "user_123"
-                    due_date: "2026-04-30"
-                    jiraUrl: "string"
+              schema:
+                type: object
+                properties:
+                  action_items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ActionItem"
 
-  /api/action-items/{action_item_id}:
-    patch:
+  /api/incidents/{incident_id}/action-items/{action_item_id}:
+    put:
       tags: [im-core]
       summary: Update action item
       operationId: updateActionItem
       parameters:
+        - $ref: "#/components/parameters/IncidentId"
         - in: path
           name: action_item_id
           required: true
-          schema: { type: string }
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -487,6 +495,10 @@ paths:
       responses:
         "200":
           description: Action item updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionItem"
 
   # -------------------------------------------------
   # CUSTOMERS
@@ -727,10 +739,37 @@ components:
     UpdateActionItemRequest:
       type: object
       properties:
+        title: { type: string }
         description: { type: string }
+        assignee: { type: string }
         status: { type: string }
-        assigned_to: { type: string }
-        due_date: { type: string }
+        due_date: { type: string, format: date }
+
+    CreateActionItemRequest:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        assignee: { type: string }
+        due_date: { type: string, format: date }
+
+    ActionItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        incident_id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        assignee: { type: string }
+        status: { type: string }
+        due_date: { type: string, format: date }
+        external_ticket_id: { type: string }
+        external_ticket_url: { type: string }
+        created_by: { type: string, format: uuid }
+        updated_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
 
     WorkflowStatesResponse:
       type: object

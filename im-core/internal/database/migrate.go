@@ -1,6 +1,9 @@
 package database
 
 import (
+	"fmt"
+
+	"github.com/sprinklr/im-core/models"
 	"gorm.io/gorm"
 )
 
@@ -23,5 +26,32 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	defer func() { _ = sqlDB.Close() }()
-	return migrateDB.AutoMigrate(registeredModels...)
+
+	migrator := migrateDB.Migrator()
+
+	if !migrator.HasColumn(&models.Note{}, "author_id") {
+		if err := migrateDB.Exec("ALTER TABLE incident_notes ADD COLUMN IF NOT EXISTS author_id TEXT").Error; err != nil {
+			return fmt.Errorf("add author_id column to incident_notes: %w", err)
+		}
+	}
+	if !migrator.HasColumn(&models.Note{}, "author_email") {
+		if err := migrateDB.Exec("ALTER TABLE incident_notes ADD COLUMN IF NOT EXISTS author_email TEXT").Error; err != nil {
+			return fmt.Errorf("add author_email column to incident_notes: %w", err)
+		}
+	}
+	if !migrator.HasColumn(&models.Note{}, "author_display_name") {
+		if err := migrateDB.Exec("ALTER TABLE incident_notes ADD COLUMN IF NOT EXISTS author_display_name TEXT").Error; err != nil {
+			return fmt.Errorf("add author_display_name column to incident_notes: %w", err)
+		}
+	}
+
+	if err := migrateDB.AutoMigrate(registeredModels...); err != nil {
+		return err
+	}
+
+	if err := migrateDB.Exec("UPDATE important_urls SET title = name WHERE title = '' AND name IS NOT NULL AND name != ''").Error; err != nil {
+		return fmt.Errorf("backfill important_urls title from name: %w", err)
+	}
+
+	return nil
 }

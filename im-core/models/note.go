@@ -13,6 +13,10 @@ type Note struct {
 	Text   string `gorm:"not null" json:"text"`
 	Author string `gorm:"not null" json:"author"`
 
+	AuthorID          string `json:"author_id"`
+	AuthorEmail       string `json:"author_email"`
+	AuthorDisplayName string `json:"author_display_name"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

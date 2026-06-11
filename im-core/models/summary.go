@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 )
 
 type Summary struct {
@@ -13,7 +14,7 @@ type Summary struct {
 	Version int
 	Status  string
 
-	SummaryJSON map[string]interface{} `gorm:"type:jsonb"`
+	SummaryJSON datatypes.JSONMap `gorm:"type:jsonb"`
 
 	GeneratedAt time.Time
 }

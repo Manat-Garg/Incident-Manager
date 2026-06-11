@@ -38,6 +38,11 @@ type Server struct {
 
 	eventService interface {
 		AddNoteEvent(note *models.Note) error
+
+		AddTimelineEvent(entry *models.TimelineEntry) error
+		AddIncidentCreatedEvent(incident *models.Incident) error
+		AddIncidentUpdatedEvent(id uuid.UUID) error
+		AddStateChangeEvent(id uuid.UUID, from, to, author string) error
 	}
 	summaryTrigger func(uuid.UUID)
 }
@@ -118,6 +123,10 @@ func (s *Server) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
 func (s *Server) SetSummaryDependencies(
 	eventService interface {
 		AddNoteEvent(note *models.Note) error
+		AddTimelineEvent(entry *models.TimelineEntry) error
+		AddIncidentCreatedEvent(incident *models.Incident) error
+		AddIncidentUpdatedEvent(id uuid.UUID) error
+		AddStateChangeEvent(id uuid.UUID, from, to, author string) error
 	},
 	trigger func(uuid.UUID),
 ) {
@@ -192,7 +201,7 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 		return nil, err
 	}
 
-	router, noteHandler := handler.SetupRouter(
+	router, noteHandler, timelineHandler, incidentHandler := handler.SetupRouter(
 		s.db,
 		s.registry,
 		s.authMiddleware,
@@ -200,9 +209,37 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {
+		eventService := s.eventService
+		trigger := s.summaryTrigger
+
+		//NOTE
 		noteHandler.SetOnNoteCreatedHook(func(note *models.Note) {
-			_ = s.eventService.AddNoteEvent(note)
-			s.summaryTrigger(note.IncidentID)
+			_ = eventService.AddNoteEvent(note)
+			trigger(note.IncidentID)
+		})
+
+		//TIMELINE
+		timelineHandler.SetOnTimelineCreatedHook(func(entry *models.TimelineEntry) {
+			_ = eventService.AddTimelineEvent(entry)
+			trigger(entry.IncidentID)
+		})
+
+		//INCIDENT CREATED
+		incidentHandler.SetOnIncidentCreatedHook(func(incident *models.Incident) {
+			_ = eventService.AddIncidentCreatedEvent(incident)
+			trigger(incident.ID)
+		})
+
+		//INCIDENT UPDATED
+		incidentHandler.SetOnIncidentUpdatedHook(func(id uuid.UUID) {
+			_ = eventService.AddIncidentUpdatedEvent(id)
+			trigger(id)
+		})
+
+		//STATE CHANGE
+		incidentHandler.SetOnStateChangeHook(func(id uuid.UUID, from, to, author string) {
+			_ = eventService.AddStateChangeEvent(id, from, to, author)
+			trigger(id)
 		})
 	}
 
@@ -214,7 +251,7 @@ func (s *Server) Run() error {
 		return err
 	}
 
-	router, noteHandler := handler.SetupRouter(
+	router, noteHandler, timelineHandler, incidentHandler := handler.SetupRouter(
 		s.db,
 		s.registry,
 		s.authMiddleware,
@@ -222,11 +259,35 @@ func (s *Server) Run() error {
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {
+		eventService := s.eventService
+		trigger := s.summaryTrigger
+
 		noteHandler.SetOnNoteCreatedHook(func(note *models.Note) {
-			_ = s.eventService.AddNoteEvent(note)
-			s.summaryTrigger(note.IncidentID)
+			_ = eventService.AddNoteEvent(note)
+			trigger(note.IncidentID)
+		})
+
+		timelineHandler.SetOnTimelineCreatedHook(func(entry *models.TimelineEntry) {
+			_ = eventService.AddTimelineEvent(entry)
+			trigger(entry.IncidentID)
+		})
+
+		incidentHandler.SetOnIncidentCreatedHook(func(incident *models.Incident) {
+			_ = eventService.AddIncidentCreatedEvent(incident)
+			trigger(incident.ID)
+		})
+
+		incidentHandler.SetOnIncidentUpdatedHook(func(id uuid.UUID) {
+			_ = eventService.AddIncidentUpdatedEvent(id)
+			trigger(id)
+		})
+
+		incidentHandler.SetOnStateChangeHook(func(id uuid.UUID, from, to, author string) {
+			_ = eventService.AddStateChangeEvent(id, from, to, author)
+			trigger(id)
 		})
 	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"

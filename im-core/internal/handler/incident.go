@@ -28,6 +28,11 @@ type IncidentHandler struct {
 	db             *gorm.DB
 	wf             *config.WorkflowConfig
 	pluginRegistry *engine.PluginRegistry
+
+	//(event hooks)
+	onIncidentCreated func(*models.Incident)
+	onIncidentUpdated func(uuid.UUID)
+	onStateChange     func(uuid.UUID, string, string, string)
 }
 
 func NewIncidentHandler(db *gorm.DB, registry *engine.PluginRegistry) *IncidentHandler {
@@ -36,6 +41,18 @@ func NewIncidentHandler(db *gorm.DB, registry *engine.PluginRegistry) *IncidentH
 		wf:             config.GetWorkflow(),
 		pluginRegistry: registry,
 	}
+}
+
+func (h *IncidentHandler) SetOnIncidentCreatedHook(fn func(*models.Incident)) {
+	h.onIncidentCreated = fn
+}
+
+func (h *IncidentHandler) SetOnIncidentUpdatedHook(fn func(uuid.UUID)) {
+	h.onIncidentUpdated = fn
+}
+
+func (h *IncidentHandler) SetOnStateChangeHook(fn func(uuid.UUID, string, string, string)) {
+	h.onStateChange = fn
 }
 
 // ----------------------------------------------------------------
@@ -744,7 +761,9 @@ func (h *IncidentHandler) Create(c *gin.Context) {
 		"Create incident transaction committed",
 		"incident_id", incident.ID,
 	)
-
+	if h.onIncidentCreated != nil {
+		h.onIncidentCreated(incident)
+	}
 	// ----------------------------------------------------------------
 	// Response
 	// ----------------------------------------------------------------
@@ -1051,6 +1070,10 @@ func (h *IncidentHandler) Update(c *gin.Context) {
 	)
 
 	backfillImportantURLs(&updated)
+
+	if h.onIncidentUpdated != nil {
+		h.onIncidentUpdated(updated.ID)
+	}
 
 	c.JSON(http.StatusOK, updated)
 }
@@ -1622,7 +1645,9 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit transition"})
 		return
 	}
-
+	if h.onStateChange != nil {
+		h.onStateChange(incident.ID, from, to, c.GetString("user_email"))
+	}
 	backfillImportantURLs(&incident)
 
 	c.JSON(http.StatusOK, incident)

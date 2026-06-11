@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 )
 
 type ContextEvent struct {
@@ -20,7 +21,7 @@ type ContextEvent struct {
 	ContentHash string
 	Text        string
 
-	Metadata map[string]interface{} `gorm:"type:jsonb"`
+	Metadata datatypes.JSONMap `gorm:"type:jsonb"`
 
 	IngestedAt time.Time
 }

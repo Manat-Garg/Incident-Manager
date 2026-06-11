@@ -10,9 +10,14 @@ import (
 	core "github.com/sprinklr/im-core/api"
 
 	"github.com/joho/godotenv"
+	"github.com/sprinklr/im-core/workers"
+
 	"github.com/sprinklr/sprinklr-im/db"
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
+	sumservice "github.com/sprinklr/sprinklr-im/internal/summary/service"
+	sumworker "github.com/sprinklr/sprinklr-im/internal/summary/worker"
 	intworker "github.com/sprinklr/sprinklr-im/internal/worker"
+
 	pagerduty "github.com/sprinklr/sprinklr-im/plugins/pagerduty"
 	"github.com/sprinklr/sprinklr-im/plugins/summary"
 	"github.com/sprinklr/sprinklr-im/plugins/teams"
@@ -21,8 +26,6 @@ import (
 func main() {
 
 	//Load env
-	// Load local environment files: prefer .env.local (optional), then load .env.
-	// Do not fail when .env.local is missing.
 	_ = godotenv.Load(".env.local")
 	if err := godotenv.Load(".env"); err != nil {
 		log.Fatal("failed to load .env:", err)
@@ -31,56 +34,74 @@ func main() {
 	//DB init
 	database := db.ConnectDB()
 
-	// Load RBAC/group permissions from env (after .env has been loaded).
+	//RBAC
 	appAuthz.LoadFromEnv()
 
-	//Workflow config path
+	//Workflow config
 	wfCfgPath := os.Getenv("WORKFLOW_CONFIG_PATH")
 	if wfCfgPath == "" {
 		log.Fatal("WORKFLOW_CONFIG_PATH is not set")
 	}
 
-	//Create server
+	//Server setup
 	server := core.NewServer(database, wfCfgPath)
-
-	//Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
 
 	//Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
-		log.Fatal("failed to register default plugins:", err)
+		log.Fatal(err)
 	}
 
 	if err := server.RegisterBridgePlugin(
 		teams.NewPlugin(teams.LoadConfigFromEnv()),
 	); err != nil {
-		log.Fatal("failed to register bridge plugin:", err)
+		log.Fatal(err)
 	}
 
 	if err := server.RegisterSummaryPlugin(
 		summary.NewPlugin(),
 	); err != nil {
-		log.Fatal("failed to register summary plugin:", err)
+		log.Fatal(err)
 	}
 
-	//PagerDuty integration
-	pdPlugin := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())
-	if err := server.RegisterNotifierPlugin(pdPlugin); err != nil {
-		log.Fatal("failed to register pagerduty plugin:", err)
+	pd := pagerduty.NewPlugin(pagerduty.LoadConfigFromEnv())
+	if err := server.RegisterNotifierPlugin(pd); err != nil {
+		log.Fatal(err)
 	}
 
-	//SINGLE initialization point for worker: initialize engine only
+	//Init engine
 	if err := server.InitializeEngine(); err != nil {
-		log.Fatal("failed to initialize engine:", err)
+		log.Fatal(err)
 	}
 
-	//Graceful shutdown
+	//Summary setup
+	summaryService := sumservice.NewSummaryService(database, server.Registry())
+	summaryWorker := sumworker.NewSummaryWorker(summaryService)
+
+	//Jira polling worker
+	jiraPollWorker := sumworker.NewJiraPollWorker(
+		database,
+		server.Registry(),
+		summaryWorker,
+	)
+
+	//Integration worker
+	integrationWorker := intworker.NewIntegrationWorker(
+		database,
+		server.Registry(),
+	)
+
+	//graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	log.Println("worker starting...")
 
-	// Start Jira, Teams, and PagerDuty integration jobs through one resilient worker.
-	integrationWorker := intworker.NewIntegrationWorker(database, server.Registry())
-	integrationWorker.Start(ctx)
+	// Worker manager (CRITICAL FIX)
+	manager := workers.NewWorkerManager()
+
+	manager.Register(integrationWorker)
+	manager.Register(jiraPollWorker)
+
+	manager.StartAll(ctx)
 }

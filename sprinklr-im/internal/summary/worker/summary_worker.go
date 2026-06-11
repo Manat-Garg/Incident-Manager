@@ -18,7 +18,7 @@ func NewSummaryWorker(s *service.SummaryService) *SummaryWorker {
 	}
 }
 
-// ✅ Trigger runs async summary generation
+// Trigger runs async summary generation
 func (w *SummaryWorker) Trigger(incidentID uuid.UUID) {
 
 	go func() {

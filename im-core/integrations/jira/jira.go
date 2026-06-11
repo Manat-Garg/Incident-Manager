@@ -363,3 +363,91 @@ func (j *JiraPlugin) OnActionItemCreated(
 ) error {
 	return nil
 }
+
+func (j *JiraPlugin) FetchComments(
+	ctx context.Context,
+	incident *models.Incident,
+) ([]models.ContextEvent, error) {
+
+	//find Jira ticket
+	var ticket *models.Ticket
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
+			break
+		}
+	}
+
+	if ticket == nil {
+		return nil, fmt.Errorf("no jira ticket found")
+	}
+
+	comments, err := j.client.GetIssueComments(ctx, ticket.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+
+	events := make([]models.ContextEvent, 0, len(comments))
+
+	for _, cmt := range comments {
+
+		body, _ := cmt["body"].(map[string]interface{})
+		content := ""
+
+		// Extract ADF text (simplified)
+		if body != nil {
+			if arr, ok := body["content"].([]interface{}); ok {
+				for _, blk := range arr {
+					if block, ok := blk.(map[string]interface{}); ok {
+						if inner, ok := block["content"].([]interface{}); ok {
+							for _, txt := range inner {
+								if t, ok := txt.(map[string]interface{}); ok {
+									if text, ok := t["text"].(string); ok {
+										content += text
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		createdStr, ok := cmt["created"].(string)
+		var created time.Time
+
+		if ok {
+			t, err := time.Parse(time.RFC3339, createdStr)
+			if err == nil {
+				created = t
+			} else {
+				created = time.Now()
+			}
+		} else {
+			created = time.Now()
+		}
+
+		//CLEAN AUTHOR (ONLY displayName)
+		authorName := ""
+		if author, ok := cmt["author"].(map[string]interface{}); ok {
+			if name, ok := author["displayName"].(string); ok {
+				authorName = name
+			}
+		}
+		event := models.ContextEvent{
+			ID:         uuid.New(),
+			IncidentID: incident.ID,
+			Source:     "jira",
+			SourceID:   fmt.Sprintf("%v", cmt["id"]),
+			EventType:  "comment",
+			Text:       content,
+			Author:     authorName,
+			OccurredAt: created,
+			IngestedAt: time.Now(),
+		}
+
+		events = append(events, event)
+	}
+
+	return events, nil
+}

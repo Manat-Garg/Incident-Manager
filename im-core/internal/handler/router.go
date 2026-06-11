@@ -13,7 +13,7 @@ import (
 // Pass nil if no extra routes are needed.
 type RouteRegistrar func(api *gin.RouterGroup)
 
-func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider) (*gin.Engine, *IncidentNoteHandler) {
+func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider) (*gin.Engine, *IncidentNoteHandler, *IncidentTimelineHandler, *IncidentHandler) {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.GET("/healthz", HealthCheck)
@@ -135,5 +135,5 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		attachmentHandler.DeleteAttachment,
 	)
 
-	return router, noteHandler
+	return router, noteHandler, timelineHandler, incidentHandler
 }

@@ -22,6 +22,8 @@ func Init(db *gorm.DB) error {
 		&models.StateTiming{},
 		&models.Note{},
 		&models.IncidentStakeholder{},
+		&models.BridgeGroup{},
+		&models.BridgeGroupMember{},
 	)
 	return database.Migrate(db)
 }

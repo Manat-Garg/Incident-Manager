@@ -68,6 +68,46 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 
 	slog.Info("Stakeholder routes registered")
 
+	bridgeGroupService := service.NewBridgeGroupService(db)
+	bridgeGroupHandler := NewBridgeGroupHandler(db, bridgeGroupService)
+
+	api.GET("/groups",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.List,
+	)
+
+	api.POST("/groups",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.Create,
+	)
+
+	api.GET("/groups/:id",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.GetByID,
+	)
+
+	api.PUT("/groups/:id",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.Update,
+	)
+
+	api.DELETE("/groups/:id",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.Delete,
+	)
+
+	api.POST("/groups/:id/members",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.AddMembers,
+	)
+
+	api.DELETE("/groups/:id/members/:memberId",
+		middleware.RequirePermission("bridge.groups.manage"),
+		bridgeGroupHandler.RemoveMember,
+	)
+
+	slog.Info("Bridge group routes registered")
+
 	api.GET("/me", Me)
 
 	api.GET("/workflow/states", getStates)

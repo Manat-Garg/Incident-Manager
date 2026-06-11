@@ -29,6 +29,14 @@
 import type { ComponentType } from "react";
 import type { Permission } from "../rbac/types";
 
+/* Permission constants */
+import {
+  INCIDENT_LIST,
+  INCIDENT_CREATE,
+  INCIDENT_READ,
+  BRIDGE_GROUPS_MANAGE,
+} from "../rbac/permissions";
+
 /* Pages */
 import Dashboard from "../pages/Dashboard/index";
 import IncidentsList from "../pages/Incidents/index";
@@ -39,17 +47,11 @@ import CSOPage from "../pages/IncidentForm/index";
 import RCAPage from "../pages/RCApage/index";
 import AdvancedAnalytics from "../pages/AdvancedAnalytics/index";
 import Unauthorized from "../pages/Unauthorized/index";
+import GroupsPage from "../pages/Groups";
 
 /* Icons */
-import { LayoutDashboard, Siren, Users, TrendingUp, FilePlus, FileSearch, ShieldAlert } from "lucide-react";
+import { LayoutDashboard, Siren, Users, TrendingUp, FilePlus, FileSearch, ShieldAlert, UserCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-
-/* Permission constants */
-import {
-  INCIDENT_LIST,
-  INCIDENT_CREATE,
-  INCIDENT_READ,
-} from "../rbac/permissions";
 
 export interface RouteConfig {
   path: string;
@@ -114,6 +116,14 @@ export const routeConfigs: RouteConfig[] = [
     Component: CustomerList,
     showInNav: true,
     matchPrefix: "/customer",
+  },
+  {
+    path: "/groups",
+    label: "Groups",
+    icon: UserCircle,
+    Component: GroupsPage,
+    requires: BRIDGE_GROUPS_MANAGE,
+    showInNav: true,
   },
   {
     path: "/customer/:customerId",

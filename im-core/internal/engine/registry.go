@@ -10,12 +10,13 @@ import (
 // PluginRegistry manages the ticketing plugin.
 // Only one ticketing plugin can be registered.
 type PluginRegistry struct {
-	ticketingPlugin          plugins.TicketingPlugin
-	notifierPlugin           plugins.NotifierPlugin
-	serviceDiscoveryPlugin   plugins.ServiceDiscoveryPlugin
-	bridgePlugins            map[string]plugins.BridgePlugin
-	governanceRules          map[string]plugins.GovernanceRule
-	mu                       sync.RWMutex
+	ticketingPlugin        plugins.TicketingPlugin
+	notifierPlugin         plugins.NotifierPlugin
+	serviceDiscoveryPlugin plugins.ServiceDiscoveryPlugin
+	usersPlugin            plugins.UsersPlugin
+	bridgePlugins          map[string]plugins.BridgePlugin
+	governanceRules        map[string]plugins.GovernanceRule
+	mu                     sync.RWMutex
 }
 
 // NewPluginRegistry creates a new plugin registry.
@@ -164,4 +165,25 @@ func (pr *PluginRegistry) ListBridgePlugins() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+// RegisterUsersPlugin registers the Users plugin for user search.
+func (pr *PluginRegistry) RegisterUsersPlugin(plugin plugins.UsersPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.usersPlugin = plugin
+	return nil
+}
+
+// GetUsersPlugin returns the registered Users plugin.
+func (pr *PluginRegistry) GetUsersPlugin() (plugins.UsersPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.usersPlugin == nil {
+		return nil, fmt.Errorf("users plugin not registered")
+	}
+
+	return pr.usersPlugin, nil
 }

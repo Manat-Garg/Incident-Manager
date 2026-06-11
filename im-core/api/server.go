@@ -105,6 +105,10 @@ func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }
 
+func (s *Server) RegisterUsersPlugin(p plugins.UsersPlugin) error {
+	return s.registry.RegisterUsersPlugin(p)
+}
+
 /* ---------- AUTH + RBAC ---------- */
 
 func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {

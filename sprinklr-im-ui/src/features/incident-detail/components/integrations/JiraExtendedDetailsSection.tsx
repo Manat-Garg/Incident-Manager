@@ -7,6 +7,8 @@ import DetailLink from "../../../../components/shared/DetailLink";
 import { useCan } from "../../../../rbac/hooks";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
+import PeoplePicker from "../../../../components/common/PeoplePicker";
+import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 
 type JiraExtendedDetailsSectionProps = {
   incident: Incident | null;
@@ -118,12 +120,12 @@ export default function JiraExtendedDetailsSection({
 
     if (field.key === "assignee") {
       return (
-        <input
-          className="search-input"
-          value={value as string}
-          onChange={(e) => updateDraft("assignee", e.target.value)}
+        <PeoplePicker
+          value={(value as string)
+            ? { id: "", displayName: value as string, email: value as string }
+            : null}
+          onChange={(user: PeoplePickerUser | null) => updateDraft("assignee", user?.displayName ?? "")}
           placeholder="Assignee"
-          disabled={isSaving}
         />
       );
     }

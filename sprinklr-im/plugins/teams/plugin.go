@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/models"
+	"github.com/sprinklr/im-core/plugins"
 	"gorm.io/datatypes"
 )
 
@@ -171,4 +172,40 @@ func (p *Plugin) AddParticipant(
 		"new_metadata", newMetadata,
 	)
 	return newMetadata, nil
+}
+
+func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.UserInfo, error) {
+	slog.DebugContext(ctx, "Teams user search started",
+		"query", query,
+	)
+
+	graphUsers, err := p.graphClient.SearchUsers(ctx, query)
+	if err != nil {
+		slog.ErrorContext(ctx, "Teams user search Graph call failed",
+			"query", query,
+			"error", err,
+		)
+		return nil, err
+	}
+
+	results := make([]plugins.UserInfo, 0, len(graphUsers))
+	for _, u := range graphUsers {
+		email := u.Mail
+		if email == "" {
+			email = u.UPN
+		}
+
+		results = append(results, plugins.UserInfo{
+			ID:          u.ID,
+			DisplayName: u.DisplayName,
+			Email:       email,
+		})
+	}
+
+	slog.DebugContext(ctx, "Teams user search completed",
+		"query", query,
+		"result_count", len(results),
+	)
+
+	return results, nil
 }

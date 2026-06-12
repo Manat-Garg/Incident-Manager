@@ -600,6 +600,7 @@ func (w *IntegrationWorker) handleNotificationTrigger(
 	var incident models.Incident
 
 	if err := w.db.
+		Preload("Bridges").
 		First(&incident, "id = ?", job.IncidentID).
 		Error; err != nil {
 		return err
@@ -636,6 +637,7 @@ func (w *IntegrationWorker) handleNotificationResolve(
 	var incident models.Incident
 
 	if err := w.db.
+		Preload("Bridges").
 		First(&incident, "id = ?", job.IncidentID).
 		Error; err != nil {
 		return err

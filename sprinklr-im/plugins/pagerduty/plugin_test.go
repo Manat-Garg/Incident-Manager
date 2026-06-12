@@ -1,6 +1,57 @@
 package pagerduty
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/sprinklr/im-core/models"
+)
+
+func TestIncidentSummary_BridgeURL(t *testing.T) {
+	incidentID := uuid.New()
+	cases := []struct {
+		name     string
+		incident *models.Incident
+		want     string
+	}{
+		{
+			name:     "no display_id, no bridge",
+			incident: &models.Incident{Title: "DB outage"},
+			want:     "DB outage",
+		},
+		{
+			name:     "display_id, no bridge",
+			incident: &models.Incident{Title: "DB outage", DisplayID: "INC-001"},
+			want:     "DB outage (INC-001)",
+		},
+		{
+			name: "display_id + bridge URL",
+			incident: &models.Incident{
+				Title:     "DB outage",
+				DisplayID: "INC-001",
+				Bridges:   []models.Bridge{{ID: uuid.New(), IncidentID: incidentID, Provider: "teams", URL: "https://teams.microsoft.com/l/meetup-join/abc"}},
+			},
+			want: "DB outage (INC-001) | Bridge: https://teams.microsoft.com/l/meetup-join/abc",
+		},
+		{
+			name: "bridge with empty URL — not appended",
+			incident: &models.Incident{
+				Title:     "DB outage",
+				DisplayID: "INC-001",
+				Bridges:   []models.Bridge{{ID: uuid.New(), IncidentID: incidentID, Provider: "teams", URL: ""}},
+			},
+			want: "DB outage (INC-001)",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := incidentSummary(tc.incident); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestMapSeverity(t *testing.T) {
 	cases := []struct {
@@ -25,6 +76,68 @@ func TestMapSeverity(t *testing.T) {
 		if got := mapSeverity(tc.input); got != tc.expected {
 			t.Errorf("%s: expected %q, got %q", tc.name, tc.expected, got)
 		}
+	}
+}
+
+func TestCustomDetailsForIncident_BridgeURL(t *testing.T) {
+	incidentID := uuid.New()
+	bridgeID := uuid.New()
+
+	cases := []struct {
+		name            string
+		bridges         []models.Bridge
+		wantBridgeURL   string
+		wantBridgeProvider string
+	}{
+		{
+			name:    "no bridges — bridge_url absent",
+			bridges: nil,
+		},
+		{
+			name: "bridge with URL — included in details",
+			bridges: []models.Bridge{
+				{ID: bridgeID, IncidentID: incidentID, Provider: "teams", URL: "https://teams.microsoft.com/l/meetup-join/abc123"},
+			},
+			wantBridgeURL:      "https://teams.microsoft.com/l/meetup-join/abc123",
+			wantBridgeProvider: "teams",
+		},
+		{
+			name: "bridge with empty URL — skipped",
+			bridges: []models.Bridge{
+				{ID: bridgeID, IncidentID: incidentID, Provider: "teams", URL: ""},
+			},
+		},
+		{
+			name: "multiple bridges — first URL wins",
+			bridges: []models.Bridge{
+				{ID: uuid.New(), IncidentID: incidentID, Provider: "teams", URL: "https://teams.microsoft.com/first"},
+				{ID: uuid.New(), IncidentID: incidentID, Provider: "zoom", URL: "https://zoom.us/second"},
+			},
+			wantBridgeURL:      "https://teams.microsoft.com/first",
+			wantBridgeProvider: "teams",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			incident := &models.Incident{
+				ID:      incidentID,
+				Title:   "test incident",
+				Bridges: tc.bridges,
+			}
+
+			details := customDetailsForIncident(incident)
+
+			gotURL, _ := details["bridge_url"].(string)
+			gotProvider, _ := details["bridge_provider"].(string)
+
+			if gotURL != tc.wantBridgeURL {
+				t.Errorf("bridge_url = %q, want %q", gotURL, tc.wantBridgeURL)
+			}
+			if gotProvider != tc.wantBridgeProvider {
+				t.Errorf("bridge_provider = %q, want %q", gotProvider, tc.wantBridgeProvider)
+			}
+		})
 	}
 }
 

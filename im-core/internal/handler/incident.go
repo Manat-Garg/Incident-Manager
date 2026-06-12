@@ -244,6 +244,13 @@ func (h *IncidentHandler) enqueueNotificationJob(
 		Metadata:   metadata,
 	}
 
+	// Delay the initial trigger notification by 15 s so bridge.create has time
+	// to complete first and the meeting URL is included in the alert.
+	if jobType == "notification.trigger" {
+		t := time.Now().Add(15 * time.Second)
+		job.NextRetry = &t
+	}
+
 	if err := tx.Create(&job).Error; err != nil {
 		return nil, err
 	}

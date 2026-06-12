@@ -35,6 +35,8 @@ node_modules
 AGENTS.md
 .opencode
 
+/server
+/worker
 /sprinklr-im/server
 /sprinklr-im/worker
 

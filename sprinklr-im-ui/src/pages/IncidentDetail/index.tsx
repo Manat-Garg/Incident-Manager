@@ -1,4 +1,6 @@
 import { useState } from "react";
+import SummaryTab from "./SummaryTab";
+import RCATab from "./RCATab";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
 import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
@@ -32,9 +34,11 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
-  // TODO(IM-XXX):
-  // Summary and RCA editors will be introduced once backend APIs
-  // for persistence and retrieval are available.
+  const [savedSummaryText, setSavedSummaryText] = useState(() => {
+    // Pre-load from localStorage so RCATab has the summary immediately on first render
+    const stored = localStorage.getItem(`im_summary_${incidentID ?? ""}`);
+    return stored ?? "";
+  });
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -278,31 +282,21 @@ export default function IncidentDetail() {
       )}
 
       {activeTab === "summary" && (
-        <div className="document-tab">
-          <div className="document-tab-header">
-            <div>
-              <h2 className="document-tab-title">Summary</h2>
-            </div>
-          </div>
-          <div className="document-tab-empty">
-            <p className="muted-text">Summary generation is not yet wired to the backend.</p>
-            <p className="muted-text">This feature will be available in a future release.</p>
-          </div>
-        </div>
+        <SummaryTab
+          incident={incident}
+          bridgeStartedAt={bridges[0]?.startedAt}
+          onSummarySaved={(text) => setSavedSummaryText(text)}
+        />
       )}
 
       {activeTab === "rca" && (
-        <div className="document-tab">
-          <div className="document-tab-header">
-            <div>
-              <h2 className="document-tab-title">Root Cause Analysis</h2>
-            </div>
-          </div>
-          <div className="document-tab-empty">
-            <p className="muted-text">RCA editing is not yet wired to the backend.</p>
-            <p className="muted-text">This feature will be available in a future release.</p>
-          </div>
-        </div>
+        <RCATab
+          incidentId={activeIncidentId ?? incidentID ?? ""}
+          displayId={incident?.displayId ?? incidentID}
+          incidentTitle={incident?.title}
+          severity={incident?.severity}
+          prefilledSummary={savedSummaryText}
+        />
       )}
 
       {activeTab === "action-items" && (

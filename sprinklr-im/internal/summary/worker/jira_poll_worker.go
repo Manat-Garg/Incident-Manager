@@ -26,7 +26,7 @@ func NewJiraPollWorker(
 		db:            db,
 		registry:      registry,
 		summaryWorker: summaryWorker,
-		pollInterval:  2 * time.Minute,
+		pollInterval:  20 * time.Minute,
 	}
 }
 

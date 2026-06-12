@@ -35,7 +35,7 @@ func (w *TeamsPollWorker) Name() string {
 func (w *TeamsPollWorker) Start(ctx context.Context) {
 
 	//your time requirement
-	ticker := time.NewTicker(2 * time.Minute)
+	ticker := time.NewTicker(20 * time.Minute)
 	defer ticker.Stop()
 
 	log.Println("teams poll worker started")

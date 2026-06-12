@@ -1,7 +1,7 @@
 import { useState } from "react";
 import SummaryTab from "./SummaryTab";
 import RCATab from "./RCATab";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
 import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
@@ -13,7 +13,6 @@ import IncidentLifecyclePanel from "../../features/incident-detail/components/se
 import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
-import RCASection from "../../features/incident-detail/components/integrations/RCASection";
 // NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
@@ -29,7 +28,6 @@ import { deriveTitleFromUrl } from "../../utils/normalize";
 
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
@@ -50,16 +48,9 @@ export default function IncidentDetail() {
     bridgeLoading,
     participantName,
     setParticipantName,
-    timelineTitle,
-    setTimelineTitle,
-    timelineDescription,
-    setTimelineDescription,
-    isRcaApproved,
     activeIncidentId,
     handleAddParticipant,
-    handleAddTimelineEntry,
     handleCreateNote,
-    handleApproveRCA,
     handleUpdateIncident,
     handleUpdateMetadata,
     handleStatusTransition,
@@ -120,10 +111,6 @@ export default function IncidentDetail() {
       addToast(message, "error");
       throw err;
     }
-  };
-
-  const handleOpenRca = () => {
-    navigate(`/incident/${activeIncidentId}/rca`);
   };
 
   const handleStatusSubmit = async (newState: string, description: string) => {
@@ -217,11 +204,6 @@ export default function IncidentDetail() {
             <div className="card-grid">
               <TimelineSection
                 timelineEntries={timelineEntries}
-                timelineTitle={timelineTitle}
-                timelineDescription={timelineDescription}
-                onTimelineTitleChange={setTimelineTitle}
-                onTimelineDescriptionChange={setTimelineDescription}
-                onAddEntry={handleAddTimelineEntry}
                 loading={loading}
               />
               <BridgesPanel
@@ -242,11 +224,6 @@ export default function IncidentDetail() {
                 incident={incident}
                 metadata={metadata}
                 onUpdateMetadata={handleUpdateMetadataBatch}
-              />
-              <RCASection
-                isRcaApproved={isRcaApproved}
-                onApproveRCA={handleApproveRCA}
-                onOpenRca={handleOpenRca}
               />
             </div>
 

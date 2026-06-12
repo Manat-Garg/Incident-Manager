@@ -45,6 +45,8 @@ export type OperationalMetadata = {
   customers: string[];
   impactedEnvironments: string[];
   sourceOfRequests: string[];
+  impacts: string[];
+  classifications: string[];
 };
 
 const initialMetadata: OperationalMetadata = {
@@ -59,6 +61,8 @@ const initialMetadata: OperationalMetadata = {
   customers: [],
   impactedEnvironments: [],
   sourceOfRequests: [],
+  impacts: [],
+  classifications: [],
 };
 
 const INTEGRATION_POLL_INTERVAL_MS = 3000;
@@ -153,6 +157,8 @@ function buildMetadataPatch(
     customers: "customers",
     impactedEnvironments: "impacted_environments",
     sourceOfRequests: "source_of_requests",
+    impacts: "impacts",
+    classifications: "classifications",
   };
 
   for (const [frontendKey, backendKey] of Object.entries(metaStringMap)) {
@@ -601,6 +607,8 @@ function extractMetadata(api: IncidentDetailApi): OperationalMetadata {
     customers: (flat as Record<string, unknown>).customers as string[] ?? [],
     impactedEnvironments: (flat as Record<string, unknown>).impacted_environments as string[] ?? [],
     sourceOfRequests: (flat as Record<string, unknown>).source_of_requests as string[] ?? [],
+    impacts: (flat as Record<string, unknown>).impacts as string[] ?? [],
+    classifications: (flat as Record<string, unknown>).classifications as string[] ?? [],
   };
 }
 

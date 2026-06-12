@@ -35,6 +35,8 @@ export interface FormOptions {
   regionOptions: SelectOption[];
   sourceOptions: SelectOption[];
   componentOptions: SelectOption[];
+  impactOptions: SelectOption[];
+  classificationOptions: SelectOption[];
   isLoading: boolean;
   error: Error | null;
 }
@@ -64,6 +66,15 @@ const initialOptions: FormOptions = {
   regionOptions: fallbackRegionOptions.map((v) => ({ key: v, label: v })),
   sourceOptions: fallbackSourceOptions.map((v) => ({ key: v, label: v })),
   componentOptions: fallbackComponentOptions.map((v) => ({ key: v, label: v })),
+  impactOptions: [
+    { key: "completely_unavailable", label: "Completely Unavailable" },
+    { key: "performance_degradation", label: "Performance Degradation" },
+    { key: "intermittent_impact", label: "Intermittent Impact" },
+  ],
+  classificationOptions: [
+    { key: "in_scope_critical", label: "In-Scope (Critical)" },
+    { key: "out_of_scope_non_critical", label: "Out of Scope (Non-Critical)" },
+  ],
   isLoading: true,
   error: null,
 };
@@ -96,6 +107,8 @@ async function loadOptions(): Promise<FormOptions> {
       const solutionOpts = toSelectOptions(data?.solutions?.values);
       const componentOpts = toSelectOptions(data?.components?.values);
       const stakeholderOpts = toSelectOptions(data?.stakeholders?.values);
+      const impactOpts = toSelectOptions(data?.impacts?.values);
+      const classificationOpts = toSelectOptions(data?.classifications?.values);
 
       cachedOptions = {
         serviceOptions: serviceOpts.length ? serviceOpts : initialOptions.serviceOptions,
@@ -113,6 +126,8 @@ async function loadOptions(): Promise<FormOptions> {
         regionOptions: regionOpts.length ? regionOpts : initialOptions.regionOptions,
         sourceOptions: sourceOpts.length ? sourceOpts : initialOptions.sourceOptions,
         componentOptions: componentOpts.length ? componentOpts : initialOptions.componentOptions,
+        impactOptions: impactOpts.length ? impactOpts : initialOptions.impactOptions,
+        classificationOptions: classificationOpts.length ? classificationOpts : initialOptions.classificationOptions,
         isLoading: false,
         error: null,
       };
@@ -130,11 +145,11 @@ async function loadOptions(): Promise<FormOptions> {
       };
     }
 
-    return cachedOptions;
+    return cachedOptions!;
   })();
 
   try {
-    return await loadPromise;
+    return await loadPromise!;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error("[useFormOptions] Failed to load form options:", err);

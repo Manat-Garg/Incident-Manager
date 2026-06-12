@@ -23,6 +23,7 @@ func Init(db *gorm.DB) error {
 		&models.Note{},
 		&models.ContextEvent{},
 		&models.Summary{},
+		&models.SummaryCursor{},
 	)
 	return database.Migrate(db)
 }

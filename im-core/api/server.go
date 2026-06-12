@@ -206,6 +206,7 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 		s.registry,
 		s.authMiddleware,
 		s.storageProvider,
+		s.summaryTrigger,
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {
@@ -256,6 +257,7 @@ func (s *Server) Run() error {
 		s.registry,
 		s.authMiddleware,
 		s.storageProvider,
+		s.summaryTrigger,
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {

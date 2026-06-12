@@ -19,6 +19,7 @@ type SummaryInput struct {
 }
 
 type SummaryOutput struct {
+	Status         string
 	CurrentState   string
 	WhatHappened   string
 	CurrentImpact  string

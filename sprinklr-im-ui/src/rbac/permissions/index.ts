@@ -13,4 +13,3 @@
 
 export * from "./incident";
 export * from "./bridge";
-export * from "./bridgeGroups";

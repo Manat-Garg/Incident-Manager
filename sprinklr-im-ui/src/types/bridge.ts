@@ -1,27 +1,54 @@
-// NOTE: Bridge feature is NOT IMPLEMENTED. These types are placeholder
-// and should be IGNORED during review until the bridge workflow is wired end-to-end.
-
 export interface BridgeParticipant {
-  participant_id: string;
-  name: string;
-  joined_at: string;
+  email: string;
+  displayName: string;
+  source: "group" | "individual" | "legacy";
+  sourceId?: string;
 }
 
 export interface Bridge {
   id: string;
-  title: string;
+  incidentId: string;
   provider: string;
+  externalId: string;
   url: string;
-  purpose?: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  title: string;
   active: boolean;
-  startedAt: string;
-  endedAt?: string;
   participants: BridgeParticipant[];
 }
 
-export type BridgeInput = {
-  title: string;
-  provider: string;
-  url: string;
-  purpose?: string;
-};
+export interface CreateBridgeInput {
+  name: string;
+  groupIds: string[];
+  participants: {
+    id: string;
+    displayName: string;
+    email: string;
+  }[];
+}
+
+export interface AddParticipantsInput {
+  participants: {
+    id: string;
+    displayName: string;
+    email: string;
+  }[];
+}
+
+export interface AddGroupsInput {
+  groupIds: string[];
+}
+
+export interface ParticipantResult {
+  added: { email: string; displayName: string; source: string; sourceId?: string }[];
+  skipped: { email: string; displayName: string; reason: string }[];
+  failed: { email: string; displayName: string; error: string }[];
+}
+
+export interface MeetingParticipant {
+  id: string;
+  display_name: string;
+  email: string;
+  status?: string;
+}

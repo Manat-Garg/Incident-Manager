@@ -11,7 +11,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/sprinklr/im-core/plugins"
 )
 
 type GraphUser struct {
@@ -28,6 +31,7 @@ type GraphUserSearchResponse struct {
 type GraphClient struct {
 	cfg        *Config
 	httpClient *http.Client
+	locks      sync.Map
 }
 
 func NewGraphClient(cfg *Config) *GraphClient {
@@ -152,9 +156,8 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		slog.Error("graph create meeting failed",
 			"status_code", resp.StatusCode,
-			"response_body", string(respBody),
 		)
-		return "", "", fmt.Errorf("graph create meeting failed")
+		return "", "", fmt.Errorf("graph create meeting failed: status %d", resp.StatusCode)
 	}
 
 	var meeting struct {
@@ -170,24 +173,81 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 }
 
 // ADD PARTICIPANT
-func (gc *GraphClient) AddParticipantToMeeting(ctx context.Context, meetingID, email string) error {
+func (gc *GraphClient) AddParticipantToMeeting(
+	ctx context.Context,
+	meetingID,
+	email string,
+) error {
+
+	// Per-meeting lock to prevent concurrent attendee replacement
+	lockIface, _ := gc.locks.LoadOrStore(meetingID, &sync.Mutex{})
+	lock := lockIface.(*sync.Mutex)
+	lock.Lock()
+	defer lock.Unlock()
 
 	token, err := gc.acquireGraphToken(ctx)
 	if err != nil {
 		return err
 	}
 
+	existingAttendees, err := gc.getMeetingAttendees(ctx, token, meetingID)
+	if err != nil {
+		slog.ErrorContext(ctx, "graph get meeting attendees failed",
+			"meeting_id", meetingID, "error", err)
+		return fmt.Errorf("failed to get attendees: %w", err)
+	}
+
+	slog.InfoContext(ctx, "graph get meeting attendees response",
+		"meeting_id", meetingID,
+		"attendee_count", len(existingAttendees),
+	)
+
+	// Build attendee map for O(1) duplicate detection
+	attendeeMap := map[string]map[string]any{}
+	var existingUPNs []string
+	for _, attendee := range existingAttendees {
+		if upn, ok := attendee["upn"].(string); ok {
+			key := strings.ToLower(upn)
+			attendeeMap[key] = attendee
+			existingUPNs = append(existingUPNs, upn)
+		}
+	}
+
+	// Check duplicate by UPN (case-insensitive)
+	emailLower := strings.ToLower(email)
+	if _, exists := attendeeMap[emailLower]; exists {
+		slog.InfoContext(ctx,
+			"user already attendee (upn match)",
+			"meeting_id", meetingID,
+			"email", email,
+		)
+		return nil
+	}
+
+	// Construct new attendee using UPN format
+	newAttendee := map[string]any{
+		"upn":  email,
+		"role": "attendee",
+	}
+	attendeeMap[emailLower] = newAttendee
+
+	// Rebuild full collection from map
+	var allAttendees []map[string]any
+	for _, attendee := range attendeeMap {
+		allAttendees = append(allAttendees, attendee)
+	}
+
+	slog.InfoContext(ctx,
+		"graph patch attendees request",
+		"meeting_id", meetingID,
+		"existing_count", len(existingUPNs),
+		"new_email", email,
+		"final_count", len(allAttendees),
+	)
+
 	payload := map[string]any{
 		"participants": map[string]any{
-			"attendees": []map[string]any{
-				{
-					"identity": map[string]any{
-						"user": map[string]any{
-							"id": email,
-						},
-					},
-				},
-			},
+			"attendees": allAttendees,
 		},
 	}
 
@@ -217,23 +277,98 @@ func (gc *GraphClient) AddParticipantToMeeting(ctx context.Context, meetingID, e
 	if err != nil {
 		return err
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Error("failed to close response body", "error", err)
-		}
-	}()
+	defer resp.Body.Close()
+
+	// respBody, _ := io.ReadAll(resp.Body)
+
+	slog.InfoContext(ctx,
+		"graph patch attendees response",
+		"meeting_id", meetingID,
+		"status_code", resp.StatusCode,
+	)
+
+	if resp.StatusCode != http.StatusOK {
+		slog.ErrorContext(ctx, "graph add participant failed",
+			"meeting_id", meetingID,
+			"email", email,
+			"status_code", resp.StatusCode,
+		)
+		return fmt.Errorf(
+			"graph add participant failed: status %d",
+			resp.StatusCode,
+		)
+	}
+
+	slog.InfoContext(ctx, "graph add participant succeeded",
+		"meeting_id", meetingID,
+		"email", email,
+		"total_attendees", len(allAttendees),
+	)
+
+	return nil
+}
+
+func (gc *GraphClient) getMeetingAttendees(
+	ctx context.Context,
+	token,
+	meetingID string,
+) ([]map[string]any, error) {
+
+	endpoint := fmt.Sprintf(
+		"%s/users/%s/onlineMeetings/%s",
+		gc.cfg.GraphAPIBaseURL,
+		gc.cfg.OrganizerID,
+		meetingID,
+	)
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		endpoint,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := gc.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 
 	respBody, _ := io.ReadAll(resp.Body)
 
+	slog.InfoContext(ctx,
+		"graph get meeting response",
+		"meeting_id", meetingID,
+		"status_code", resp.StatusCode,
+	)
+
 	if resp.StatusCode != http.StatusOK {
-		slog.Error("graph add participant failed",
-			"status_code", resp.StatusCode,
-			"response_body", string(respBody),
+		return nil, fmt.Errorf(
+			"graph get meeting failed: status %d",
+			resp.StatusCode,
 		)
-		return fmt.Errorf("graph add participant failed")
 	}
 
-	return nil
+	var meeting struct {
+		Participants struct {
+			Attendees []map[string]any `json:"attendees"`
+		} `json:"participants"`
+	}
+
+	if err := json.Unmarshal(respBody, &meeting); err != nil {
+		return nil, err
+	}
+
+	if meeting.Participants.Attendees == nil {
+		return []map[string]any{}, nil
+	}
+
+	return meeting.Participants.Attendees, nil
 }
 
 func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUser, error) {
@@ -273,9 +408,8 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("graph user search failed",
 			"status_code", resp.StatusCode,
-			"response_body", string(respBody),
 		)
-		return nil, fmt.Errorf("graph user search failed")
+		return nil, fmt.Errorf("graph user search failed: status %d", resp.StatusCode)
 	}
 
 	var searchResp GraphUserSearchResponse
@@ -284,4 +418,55 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 	}
 
 	return searchResp.Value, nil
+}
+
+func (gc *GraphClient) GetMeetingParticipants(ctx context.Context, meetingID string) ([]plugins.MeetingParticipant, error) {
+	token, err := gc.acquireGraphToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	attendees, err := gc.getMeetingAttendees(ctx, token, meetingID)
+	if err != nil {
+		slog.ErrorContext(ctx, "graph get meeting participants failed",
+			"meeting_id", meetingID, "error", err)
+		return nil, err
+	}
+
+	participants := make([]plugins.MeetingParticipant, 0, len(attendees))
+	for _, attendee := range attendees {
+		p := plugins.MeetingParticipant{}
+		slog.Info("meeting attendee raw",
+			"attendee", attendee,
+		)
+
+		if upn, ok := attendee["upn"].(string); ok {
+			p.Email = upn
+		}
+
+		if identity, ok := attendee["identity"].(map[string]interface{}); ok {
+			if user, ok := identity["user"].(map[string]interface{}); ok {
+				if displayName, ok := user["displayName"].(string); ok {
+					p.DisplayName = displayName
+				}
+
+				if id, ok := user["id"].(string); ok {
+					p.ID = id // if your struct has an ID field
+				}
+			}
+		}
+
+		if p.DisplayName == "" && p.Email != "" {
+			p.DisplayName = p.Email
+		}
+
+		participants = append(participants, p)
+	}
+
+	slog.InfoContext(ctx, "graph get meeting participants completed",
+		"meeting_id", meetingID,
+		"participant_count", len(participants),
+	)
+
+	return participants, nil
 }

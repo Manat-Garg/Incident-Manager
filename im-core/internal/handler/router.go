@@ -69,45 +69,27 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 
 	slog.Info("Stakeholder routes registered")
 
-	bridgeGroupService := service.NewBridgeGroupService(db)
-	bridgeGroupHandler := NewBridgeGroupHandler(db, bridgeGroupService)
+	// Directory plugin routes (Entra ID user/group discovery)
+	directoryPlugin, err := registry.GetDirectoryPlugin()
 
-	api.GET("/groups",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.List,
+	directoryHandler := NewDirectoryHandler(directoryPlugin)
+
+	api.GET("/directory/users/search",
+		middleware.RequirePermission("incident.read"),
+		directoryHandler.SearchUsers,
 	)
 
-	api.POST("/groups",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.Create,
+	api.GET("/directory/groups/search",
+		middleware.RequirePermission("bridge.manage"),
+		directoryHandler.SearchGroups,
 	)
 
-	api.GET("/groups/:id",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.GetByID,
+	api.GET("/directory/groups/:id/members",
+		middleware.RequirePermission("bridge.manage"),
+		directoryHandler.GetGroupMembers,
 	)
 
-	api.PUT("/groups/:id",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.Update,
-	)
-
-	api.DELETE("/groups/:id",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.Delete,
-	)
-
-	api.POST("/groups/:id/members",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.AddMembers,
-	)
-
-	api.DELETE("/groups/:id/members/:memberId",
-		middleware.RequirePermission("bridge.groups.manage"),
-		bridgeGroupHandler.RemoveMember,
-	)
-
-	slog.Info("Bridge group routes registered")
+	slog.Info("Directory routes registered")
 
 	api.GET("/me", Me)
 
@@ -162,6 +144,36 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		middleware.RequirePermission("bridge.manage"),
 		incidentHandler.AddBridgeParticipant,
 	)
+
+	bridgeParticipantService := service.NewBridgeParticipantService(db, registry)
+	bridgeParticipantHandler := NewBridgeParticipantHandler(db, bridgeParticipantService, registry)
+
+	api.GET("/incidents/:id/bridges",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.ListBridges,
+	)
+
+	api.POST("/incidents/:id/bridges",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.CreateBridge,
+	)
+
+	api.POST("/bridges/:bridgeId/participants",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.AddParticipants,
+	)
+
+	api.POST("/bridges/:bridgeId/groups",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.AddGroups,
+	)
+
+	api.GET("/bridges/:bridgeId/participants",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.GetBridgeParticipants,
+	)
+
+	slog.Info("Bridge participant routes registered")
 
 	api.POST("/incidents/:id/transition",
 		middleware.RequirePermission("incident.transition"),

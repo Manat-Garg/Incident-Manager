@@ -8,6 +8,7 @@
 
 import type { PeoplePickerUser } from "../types/peoplePicker";
 import { searchUsers as searchUsersApi } from "../api/endpoints/users";
+import { searchDirectoryUsers } from "../api/endpoints/directory";
 
 export { searchUsersApi };
 
@@ -30,11 +31,19 @@ export async function searchUsers(
   }
 
   try {
-    const users = await searchUsersApi(trimmed, signal);
+    const users = await searchDirectoryUsers(trimmed, signal);
     return users ?? [];
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
       throw err;
+    }
+    try {
+      const users = await searchUsersApi(trimmed, signal);
+      return users ?? [];
+    } catch (fallbackErr) {
+      if (fallbackErr instanceof DOMException && fallbackErr.name === "AbortError") {
+        throw fallbackErr;
+      }
     }
     throw new PeopleSearchError(
       err instanceof Error ? err.message : "Failed to search users",

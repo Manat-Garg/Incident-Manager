@@ -59,6 +59,7 @@ export default function IncidentDetail() {
     handleUpdateMetadata,
     handleStatusTransition,
     handleAddBridge,
+    handleAddBridgeParticipants,
     handleJoinBridge,
     handleUpdateLifecycleTimestamp,
     lifecycleTimestamps,
@@ -217,7 +218,9 @@ export default function IncidentDetail() {
               />
               <BridgesPanel
                 bridges={bridges}
-                onAddBridge={handleAddBridge}
+                incidentId={activeIncidentId}
+                onCreateBridge={handleAddBridge}
+                onAddParticipants={handleAddBridgeParticipants}
                 onJoinBridge={handleJoinBridge}
                 loading={loading}
                 bridgeLoading={bridgeLoading}
@@ -247,6 +250,12 @@ export default function IncidentDetail() {
                 loading={stakeholdersLoading}
                 onAdd={handleAddStakeholders}
                 onRemove={handleRemoveStakeholder}
+              />
+              <TeamSection
+                participants={participants}
+                participantName={participantName}
+                onParticipantNameChange={setParticipantName}
+                onAddParticipant={handleAddParticipant}
               />
               <ImportantUrlsSection
                 urls={incident?.importantUrls ?? []}

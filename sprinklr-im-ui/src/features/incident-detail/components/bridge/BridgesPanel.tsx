@@ -1,16 +1,25 @@
-// Bridge form is actively iterated on — title-only input, Create/Cancel buttons,
-// active/inactive status badges. Meeting URL is intentionally omitted: the Teams
-// plugin backfills the URL server-side after bridge creation.
 import { useState } from "react";
-import { Bridge, BridgeInput } from "../../../../types/bridge";
-import BridgeCard from "./BridgeCard";
+import type { Bridge, ParticipantResult } from "../../../../types/bridge";
+import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { BRIDGE_MANAGE } from "../../../../rbac/permissions";
+import CreateBridgeModal from "./CreateBridgeModal";
+import ManageParticipantsModal from "./ManageParticipantsModal";
 
 type BridgesPanelProps = {
   bridges: Bridge[];
-  onAddBridge?: (input: BridgeInput) => Promise<void> | void;
-  onJoinBridge?: (bridge: Bridge) => void;
+  incidentId: string;
+  onCreateBridge: (
+    name: string,
+    groupIds: string[],
+    individuals: PeoplePickerUser[]
+  ) => Promise<void>;
+  onAddParticipants: (
+    bridgeId: string,
+    groupIds: string[],
+    individuals: PeoplePickerUser[]
+  ) => Promise<ParticipantResult | null>;
+  onJoinBridge: (bridge: Bridge) => void;
   loading?: boolean;
   bridgeLoading?: boolean;
   bridgeSyncStatus?: "pending" | "failed" | "synced" | "not_linked";
@@ -19,107 +28,116 @@ type BridgesPanelProps = {
 
 export default function BridgesPanel({
   bridges,
-  onAddBridge,
+  incidentId,
+  onCreateBridge,
+  onAddParticipants,
   onJoinBridge,
   loading = false,
   bridgeLoading = false,
   bridgeSyncStatus = "not_linked",
   bridgeSyncError,
 }: BridgesPanelProps) {
-  const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState("");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [managingBridge, setManagingBridge] = useState<Bridge | null>(null);
 
-  const activeBridges = bridges.filter((b) => b.active);
-  const inactiveBridges = bridges.filter((b) => !b.active);
+  const handleCreate = async (
+    name: string,
+    groupIds: string[],
+    individuals: PeoplePickerUser[]
+  ) => {
+    await onCreateBridge(name, groupIds, individuals);
+    setShowCreateModal(false);
+  };
 
-  const handleCreate = async () => {
-    if (!title.trim()) return;
-    try {
-      await onAddBridge?.({
-        title: title.trim(),
-        provider: "teams",
-        url: "",
-      });
-      setTitle("");
-      setShowForm(false);
-    } catch {
-      // Error is surfaced by the caller
-    }
+  const handleManageSubmit = async (
+    bridgeId: string,
+    groupIds: string[],
+    individuals: PeoplePickerUser[]
+  ): Promise<ParticipantResult | null> => {
+    return onAddParticipants(bridgeId, groupIds, individuals);
   };
 
   return (
     <div className="bridges-panel surface-card">
-      <div className="table-header">
+      <div className="bridges-panel-header">
         <h3>Bridges</h3>
-        <span className="badge blue">{activeBridges.length} active</span>
+        <PermissionButton
+          requires={BRIDGE_MANAGE}
+          mode="hidden"
+          className="topbar-button"
+          onClick={() => setShowCreateModal(true)}
+        >
+          Create Bridge
+        </PermissionButton>
       </div>
 
       {loading && bridges.length === 0 ? (
         <div className="muted-text section-empty-state">Loading bridges...</div>
       ) : bridges.length === 0 && bridgeSyncStatus === "pending" ? (
         <div className="integration-empty">
-          <span className="muted-text">Creating Teams bridge...</span>
+          <span className="muted-text">Creating bridge...</span>
           <span className="badge orange">Pending</span>
         </div>
       ) : bridges.length === 0 && bridgeSyncStatus === "failed" ? (
         <div className="integration-empty">
           <span className="muted-text">Bridge creation failed.</span>
-          {bridgeSyncError ? <span className="muted-text">{bridgeSyncError}</span> : null}
+          {bridgeSyncError ? (
+            <span className="muted-text">{bridgeSyncError}</span>
+          ) : null}
           <span className="badge red">Failed</span>
         </div>
       ) : bridges.length === 0 ? (
-        <div className="integration-empty">
-          <span className="muted-text">No bridge meetings configured.</span>
-          <span className="muted-text">Create a bridge to coordinate response.</span>
+        <div className="bridges-empty">
+          <span className="muted-text">No bridges have been created.</span>
         </div>
       ) : (
         <div className="bridges-list">
-          {activeBridges.map((bridge) => (
-            <BridgeCard key={bridge.id} bridge={bridge} isActive={true} onJoin={onJoinBridge} />
-          ))}
-          {inactiveBridges.map((bridge) => (
-            <BridgeCard key={bridge.id} bridge={bridge} isActive={false} onJoin={onJoinBridge} />
-          ))}
+          {bridges.map((bridge) => {
+            return (
+              <div key={bridge.id} className="bridge-list-item">
+                <div className="bridge-list-item-info">
+                  <span className="bridge-list-item-name">{bridge.title}</span>
+                </div>
+                <div className="bridge-list-item-actions">
+                  {bridge.url && (
+                    <button
+                      className="topbar-button"
+                      onClick={() => onJoinBridge(bridge)}
+                    >
+                      Join Bridge
+                    </button>
+                  )}
+                  <PermissionButton
+                    requires={BRIDGE_MANAGE}
+                    mode="hidden"
+                    className="topbar-button ghost"
+                    onClick={() => setManagingBridge(bridge)}
+                  >
+                    Manage Participants
+                  </PermissionButton>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {showForm ? (
-        <div className="bridge-add-form">
-          <div className="bridge-add-form-fields">
-            <input
-              className="search-input"
-              placeholder="Bridge title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              autoFocus
-              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-            />
-          </div>
-          <div className="integration-actions-row">
-            <button
-              className="topbar-button"
-              type="button"
-              onClick={handleCreate}
-              disabled={!title.trim() || bridgeLoading}
-            >
-              {bridgeLoading ? "Creating..." : "Create"}
-            </button>
-            <button className="topbar-button ghost" type="button" onClick={() => { setTitle(""); setShowForm(false); }}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="integration-card-actions">
-          <PermissionButton
-            requires={BRIDGE_MANAGE}
-            mode="hidden"
-            className="topbar-button"
-            onClick={() => setShowForm(true)}
-          >
-            Add Bridge
-          </PermissionButton>
-        </div>
+      {showCreateModal && (
+        <CreateBridgeModal
+          incidentId={incidentId}
+          onSubmit={handleCreate}
+          onCancel={() => setShowCreateModal(false)}
+          loading={bridgeLoading}
+        />
+      )}
+
+      {managingBridge && (
+        <ManageParticipantsModal
+          bridge={managingBridge}
+          onSubmit={handleManageSubmit}
+          onCancel={() => setManagingBridge(null)}
+          loading={bridgeLoading}
+        />
       )}
     </div>
   );

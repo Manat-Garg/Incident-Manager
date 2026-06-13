@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -147,28 +148,64 @@ func (p *Plugin) AddParticipant(
 		return nil, err
 	}
 
-	// - Build new metadata (NO MUTATION)
-	newMetadata := bridge.Metadata
+	// - Build new metadata (deep copy to avoid mutation)
+	newMetadata := datatypes.JSONMap{}
+	for k, v := range bridge.Metadata {
+		newMetadata[k] = v
+	}
 
-	participants := []string{}
+	// Extract existing participant emails from any format
+	participantEmails := []string{}
 	if existing, found := newMetadata["participants"].([]interface{}); found {
 		for _, item := range existing {
-			if e, ok := item.(string); ok {
-				participants = append(participants, e)
+			switch v := item.(type) {
+			case string:
+				participantEmails = append(participantEmails, v)
+			case map[string]interface{}:
+				if e, ok := v["email"].(string); ok && e != "" {
+					participantEmails = append(participantEmails, e)
+				}
+			case datatypes.JSONMap:
+				if e, ok := v["email"].(string); ok && e != "" {
+					participantEmails = append(participantEmails, e)
+				}
 			}
+		}
+	} else if existing, found := newMetadata["participants"].([]string); found {
+		participantEmails = append(participantEmails, existing...)
+	}
+
+	// Check if already present
+	for _, e := range participantEmails {
+		if strings.EqualFold(e, email) {
+			slog.InfoContext(ctx, "Teams add participant skipped: already present",
+				"bridge_id", bridge.ID,
+				"email", email,
+			)
+			return newMetadata, nil
 		}
 	}
 
-	participants = append(participants, email)
+	participantEmails = append(participantEmails, email)
 
-	newMetadata["participants"] = participants
+	// Store as structured format for frontend compatibility
+	structuredParticipants := []map[string]interface{}{}
+	for _, e := range participantEmails {
+		structuredParticipants = append(structuredParticipants, map[string]interface{}{
+			"email":       e,
+			"displayName": "",
+			"source":      "legacy",
+		})
+	}
+
+	newMetadata["participants"] = structuredParticipants
 
 	slog.InfoContext(ctx, "Teams add participant completed",
 		"bridge_id", bridge.ID,
 		"meeting_id", meetingID,
 		"email", email,
 		"name", name,
-		"participants", participants,
+		"participant_count", len(participantEmails),
 		"new_metadata", newMetadata,
 	)
 	return newMetadata, nil
@@ -208,4 +245,50 @@ func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.UserI
 	)
 
 	return results, nil
+}
+
+func (p *Plugin) GetMeetingParticipants(ctx context.Context, bridge *models.Bridge) ([]plugins.MeetingParticipant, error) {
+	slog.InfoContext(ctx, "Teams get meeting participants started",
+		"bridge_id", bridge.ID,
+		"bridge_incident_id", bridge.IncidentID,
+		"bridge_provider", bridge.Provider,
+		"bridge_external_id", bridge.ExternalID,
+	)
+
+	meetingID, ok := bridge.Metadata["online_meeting_id"].(string)
+	if !ok || meetingID == "" {
+		slog.ErrorContext(ctx, "Teams get meeting participants failed: missing meeting ID",
+			"bridge_id", bridge.ID,
+			"bridge_metadata", bridge.Metadata,
+		)
+		return nil, errors.New("missing Teams meeting ID")
+	}
+
+	participants, err := p.graphClient.GetMeetingParticipants(ctx, meetingID)
+	if err != nil {
+		slog.ErrorContext(ctx, "Teams get meeting participants Graph call failed",
+			"bridge_id", bridge.ID,
+			"meeting_id", meetingID,
+			"error", err,
+		)
+		return nil, err
+	}
+
+	result := make([]plugins.MeetingParticipant, len(participants))
+	for i, p := range participants {
+		result[i] = plugins.MeetingParticipant{
+			ID:          p.ID,
+			DisplayName: p.DisplayName,
+			Email:       p.Email,
+			Status:      p.Status,
+		}
+	}
+
+	slog.InfoContext(ctx, "Teams get meeting participants completed",
+		"bridge_id", bridge.ID,
+		"meeting_id", meetingID,
+		"participant_count", len(result),
+	)
+
+	return result, nil
 }

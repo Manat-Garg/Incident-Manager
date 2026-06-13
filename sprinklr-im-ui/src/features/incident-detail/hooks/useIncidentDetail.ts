@@ -10,7 +10,12 @@ import {
   updateIncident,
   updateIncidentStatus,
 } from "../../../api/incidents";
-import { createBridge } from "../../../api/endpoints/bridges";
+import {
+  createBridge,
+  addBridgeParticipants,
+  addBridgeGroups,
+  getIncidentBridges,
+} from "../../../api/endpoints/bridges";
 import {
   Incident,
   IncidentDetailApi,
@@ -19,7 +24,8 @@ import {
   ImportantUrlRecord,
 } from "../../../types/incident";
 import type { StateTimingRecord } from "../../../types/timeline";
-import { Bridge, BridgeInput } from "../../../types/bridge";
+import { Bridge, ParticipantResult } from "../../../types/bridge";
+import type { PeoplePickerUser } from "../../../types/peoplePicker";
 import { Participant } from "../../../types/participant";
 import { TimelineEntry } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
@@ -236,7 +242,28 @@ export function useIncidentDetail(
       const mapped = mapIncidentDetailApiToIncident(api);
       setIncident(mapped);
       setMetadata(extractMetadata(api));
-      setBridges(extractBridges(api));
+
+      const bridgesFromApi = extractBridges(api);
+      try {
+        const bridgesResponse = await getIncidentBridges(mapped.id);
+        if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
+          const normalizedBridges = bridgesResponse.bridges.map((b) => ({
+            id: b.id,
+            title: (b.metadata as Record<string, unknown>)?.meeting_subject as string ?? b.externalId,
+            provider: b.provider,
+            url: b.url,
+            active: true,
+            startedAt: b.createdAt,
+            endedAt: undefined,
+            participants: extractBridgeParticipants(b.metadata),
+          }));
+          setBridges(normalizedBridges);
+        } else {
+          setBridges(bridgesFromApi);
+        }
+      } catch {
+        setBridges(bridgesFromApi);
+      }
 
       await Promise.allSettled([
         (async () => {
@@ -294,7 +321,28 @@ export function useIncidentDetail(
       };
     });
     setMetadata(extractMetadata(api));
-    setBridges(extractBridges(api));
+
+    const bridgesFromApi = extractBridges(api);
+    try {
+      const bridgesResponse = await getIncidentBridges(mapped.id);
+      if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
+        const normalizedBridges = bridgesResponse.bridges.map((b) => ({
+          id: b.id,
+          title: (b.metadata as Record<string, unknown>)?.meeting_subject as string ?? b.externalId,
+          provider: b.provider,
+          url: b.url,
+          active: true,
+          startedAt: b.createdAt,
+          endedAt: undefined,
+          participants: extractBridgeParticipants(b.metadata),
+        }));
+        setBridges(normalizedBridges);
+      } else {
+        setBridges(bridgesFromApi);
+      }
+    } catch {
+      setBridges(bridgesFromApi);
+    }
   }, [incidentId]);
 
   useEffect(() => {
@@ -464,11 +512,23 @@ export function useIncidentDetail(
   }
 
   const handleAddBridge = useCallback(
-    async (input: BridgeInput) => {
+    async (
+      name: string,
+      groupIds: string[],
+      individuals: PeoplePickerUser[]
+    ) => {
       if (!incident) return;
       setBridgeLoading(true);
       try {
-        await createBridge(incident.id, input);
+        await createBridge(incident.id, {
+          name,
+          groupIds,
+          participants: individuals.map((u) => ({
+            id: u.id,
+            displayName: u.displayName,
+            email: u.email,
+          })),
+        });
         await refreshIncident();
       } catch (err) {
         console.error("Failed to create bridge:", err);
@@ -478,6 +538,51 @@ export function useIncidentDetail(
       }
     },
     [incident, refreshIncident]
+  );
+
+  const handleAddBridgeParticipants = useCallback(
+    async (
+      bridgeId: string,
+      groupIds: string[],
+      individuals: PeoplePickerUser[]
+    ): Promise<ParticipantResult | null> => {
+      setBridgeLoading(true);
+      try {
+        let combinedResult: ParticipantResult = { added: [], skipped: [], failed: [] };
+
+        if (individuals.length > 0) {
+          const individualsResult = await addBridgeParticipants(bridgeId, {
+            participants: individuals.map((u) => ({
+              id: u.id,
+              displayName: u.displayName,
+              email: u.email,
+            })),
+          });
+          combinedResult.added.push(...individualsResult.added);
+          combinedResult.skipped.push(...individualsResult.skipped);
+          combinedResult.failed.push(...individualsResult.failed);
+        }
+
+        if (groupIds.length > 0) {
+          const groupsResult = await addBridgeGroups(bridgeId, {
+            groupIds,
+          });
+          combinedResult.added.push(...groupsResult.added);
+          combinedResult.skipped.push(...groupsResult.skipped);
+          combinedResult.failed.push(...groupsResult.failed);
+        }
+
+        await refreshIncident();
+        return combinedResult;
+      } catch (err) {
+        console.error("Failed to add bridge participants:", err);
+        onError?.("Failed to add participants to bridge.");
+        return null;
+      } finally {
+        setBridgeLoading(false);
+      }
+    },
+    [refreshIncident, onError]
   );
 
   const handleJoinBridge = useCallback((bridge: Bridge) => {
@@ -527,6 +632,7 @@ export function useIncidentDetail(
     handleUpdateMetadata,
     handleStatusTransition,
     handleAddBridge,
+    handleAddBridgeParticipants,
     handleJoinBridge,
     handleUpdateLifecycleTimestamp,
     lifecycleTimestamps,
@@ -596,4 +702,24 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
   }
 
   return [];
+}
+
+function extractBridgeParticipants(metadata: Record<string, unknown> | undefined): import("../../../types/bridge").BridgeParticipant[] {
+  if (!metadata) return [];
+
+  const participants = metadata.participants;
+  if (!Array.isArray(participants)) return [];
+
+  return participants.map((p) => {
+    if (typeof p === "string") {
+      return { email: p, displayName: "", source: "legacy" };
+    }
+    const obj = p as Record<string, unknown>;
+    return {
+      email: (obj.email as string) ?? "",
+      displayName: (obj.displayName as string) ?? "",
+      source: (obj.source as "group" | "individual" | "legacy") ?? "legacy",
+      sourceId: obj.sourceId as string | undefined,
+    };
+  });
 }

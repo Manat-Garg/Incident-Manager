@@ -8,4 +8,5 @@ type PluginRegistry interface {
 	GetBridgePlugin(provider string) (BridgePlugin, error)
 	GetNotifierPlugin() (NotifierPlugin, error)
 	GetUsersPlugin() (UsersPlugin, error)
+	GetDirectoryPlugin() (DirectoryPlugin, error)
 }

@@ -109,6 +109,10 @@ func (s *Server) RegisterUsersPlugin(p plugins.UsersPlugin) error {
 	return s.registry.RegisterUsersPlugin(p)
 }
 
+func (s *Server) RegisterDirectoryPlugin(p plugins.DirectoryPlugin) error {
+	return s.registry.RegisterDirectoryPlugin(p)
+}
+
 /* ---------- AUTH + RBAC ---------- */
 
 func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {

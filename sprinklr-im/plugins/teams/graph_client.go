@@ -331,7 +331,11 @@ func (gc *GraphClient) GetMeetingChatMessages(
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	var result struct {
 		Value []map[string]interface{} `json:"value"`
@@ -377,7 +381,11 @@ func (gc *GraphClient) GetTranscripts(
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	var result struct {
 		Value []map[string]interface{} `json:"value"`
@@ -424,7 +432,11 @@ func (gc *GraphClient) GetTranscriptContent(
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

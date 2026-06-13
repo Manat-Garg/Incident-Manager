@@ -21,6 +21,22 @@ import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 import { deriveTitleFromUrl } from "../../utils/normalize";
 
+function formatRelativeTime(value: string | null | undefined) {
+  if (!value) return "just now";
+
+  const diffMs = Date.now() - new Date(value).getTime();
+  const diffMinutes = Math.max(0, Math.floor(diffMs / 60000));
+
+  if (diffMinutes < 1) return "just now";
+  if (diffMinutes < 60) return `${diffMinutes} min ago`;
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours} hr ago`;
+
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} day${diffDays === 1 ? "" : "s"} ago`;
+}
+
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
   const navigate = useNavigate();
@@ -60,7 +76,14 @@ export default function IncidentDetail() {
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    summary,
+    summaryStatus,
+    summaryVersion,
+    summaryLoading,
+    summaryUpdatedAt,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
+
+  const summaryData = (summary ?? {}) as Record<string, unknown>;
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
   const bridgeJob = incident?.integrationJobs?.find((job) => job.provider === "teams" || job.type === "bridge");
@@ -266,13 +289,78 @@ export default function IncidentDetail() {
         <div className="document-tab">
           <div className="document-tab-header">
             <div>
-              <h2 className="document-tab-title">Summary</h2>
+              <h2 className="document-tab-title">Live Summary</h2>
+              <p className="muted-text">Automatically refreshes every 30 minutes and on demand.</p>
             </div>
+            <div className="muted-text">Status: {summaryStatus || "pending"}</div>
           </div>
-          <div className="document-tab-empty">
-            <p className="muted-text">Summary generation is not yet wired to the backend.</p>
-            <p className="muted-text">This feature will be available in a future release.</p>
-          </div>
+          {summaryLoading ? (
+            <div className="document-tab-empty">
+              <p className="muted-text">Loading the latest summary…</p>
+            </div>
+          ) : summary ? (
+            <div className="card-grid">
+              <article className="card summary-card summary-card-surface">
+                <div className="summary-card-header">
+                  <div>
+                    <div className="summary-card-eyebrow">Live incident digest</div>
+                    <h3 className="card-title summary-card-title">Latest summary</h3>
+                    <p className="muted-text summary-card-subtitle">Version {summaryVersion ?? "—"} · {summaryStatus || "pending"}</p>
+                  </div>
+                  <div className="summary-meta-row">
+                    <span className="summary-meta-pill summary-meta-pill-blue">🕒 Updated {formatRelativeTime(summaryUpdatedAt)}</span>
+                    <span className="summary-meta-pill summary-meta-pill-green">● {summaryStatus || "pending"}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: "0.75rem" }}>
+                  {([
+                    ["🧭 Current state", summaryData.current_state],
+                    ["📌 What happened", summaryData.what_happened],
+                    ["📈 Current impact", summaryData.current_impact],
+                    ["✅ Actions taken", summaryData.actions_taken],
+                  ] as Array<[string, unknown]>).map(([label, value]) => value ? (
+                    <section key={label} className="summary-field-card">
+                      <strong className="summary-field-label">{label}</strong>
+                      <p className="summary-field-copy">{String(value)}</p>
+                    </section>
+                  ) : null)}
+
+                  <section className="summary-field-card">
+                    <strong className="summary-field-label">❓ Open questions</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.open_questions) && summaryData.open_questions.length > 0
+                        ? summaryData.open_questions.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>None noted yet.</li>}
+                    </ul>
+                  </section>
+
+                  <section className="summary-field-card">
+                    <strong className="summary-field-label">🛠️ Next steps</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.next_steps) && summaryData.next_steps.length > 0
+                        ? summaryData.next_steps.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>No next steps captured yet.</li>}
+                    </ul>
+                  </section>
+
+                  <section className="summary-field-card summary-field-card-warning">
+                    <strong className="summary-field-label">⚠️ Missing sources</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.missing_sources) && summaryData.missing_sources.length > 0
+                        ? summaryData.missing_sources.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>No missing sources recorded.</li>}
+                    </ul>
+                  </section>
+                </div>
+              </article>
+            </div>
+          ) : (
+            <div className="document-tab-empty">
+              <p className="muted-text">No summary has been generated yet for this incident.</p>
+              <p className="muted-text">The worker will refresh it when new context is available.</p>
+            </div>
+          )}
         </div>
       )}
 

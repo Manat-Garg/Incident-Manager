@@ -73,7 +73,53 @@ Frontend runs on:
 
 ----------
 
-## 6. Done -
+## 6. Start local LLM for summary generation
+
+Install and run Ollama locally, then pull the model used by the summary worker:
+
+```bash
+brew install ollama
+ollama serve
+ollama pull mistral:latest
+```
+
+Set the environment variables in `.env`:
+
+```bash
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=mistral:latest
+```
+
+## 7. Verify live summary generation end to end
+
+1. Start the DB and services:
+   ```bash
+   make db-up
+   make run
+   ```
+2. In another terminal, start the worker:
+   ```bash
+   cd sprinklr-im
+   go run ./cmd/worker
+   ```
+3. Open the UI:
+   ```bash
+   cd sprinklr-im-ui
+   npm install
+   npm run dev
+   ```
+4. Create or open an incident, then add:
+   - a note
+   - a timeline update
+   - a Jira comment (if Jira is configured)
+   - an incident status update
+5. Visit the incident summary tab and confirm the summary appears and refreshes.
+6. To force a refresh, call the endpoint directly:
+   ```bash
+   curl -H "Authorization: Bearer <token>" http://localhost:8000/api/incidents/<incident-id>/summary
+   ```
+
+## 8. Done -
 
 -   Frontend →  [http://localhost:5173](http://localhost:5173/)
     

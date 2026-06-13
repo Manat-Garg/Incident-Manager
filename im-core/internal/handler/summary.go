@@ -16,10 +16,6 @@ func getIncidentSummary(c *gin.Context, db *gorm.DB, trigger func(uuid.UUID)) {
 		return
 	}
 
-	if trigger != nil {
-		trigger(incidentID)
-	}
-
 	var latest models.Summary
 	if err := db.Where("incident_id = ?", incidentID).Order("version DESC").First(&latest).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -40,5 +36,6 @@ func getIncidentSummary(c *gin.Context, db *gorm.DB, trigger func(uuid.UUID)) {
 		"status":       latest.Status,
 		"generated_at": latest.GeneratedAt,
 		"summary":      latest.SummaryJSON,
+		"summary_json": latest.SummaryJSON,
 	})
 }

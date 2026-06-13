@@ -31,7 +31,21 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 
-	//2. Fetch all context events (FULL CONTEXT)
+	//2. Load the latest summary so we can generate only from genuinely new events.
+	var latest models.Summary
+	var incident models.Incident
+	previous := (*plugins.SummaryOutput)(nil)
+	if err := s.db.Where("incident_id = ?", incidentID).Order("version DESC").First(&latest).Error; err == nil {
+		previous = summaryOutputFromJSON(latest.SummaryJSON)
+	} else if err != gorm.ErrRecordNotFound {
+		log.Println("failed to read previous summary for incremental context:", err)
+	}
+
+	if err := s.db.Preload("Tickets").Preload("Bridges").Where("id = ?", incidentID).First(&incident).Error; err != nil {
+		return err
+	}
+
+	//3. Fetch all context events for this incident and keep only the ones ingested after the last summary.
 	var events []models.ContextEvent
 	if err := s.db.
 		Where("incident_id = ?", incidentID).
@@ -40,18 +54,11 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 
-	//SAFETY: no events → skip generation
+	events = filterNewEvents(events, latest)
+
+	//SAFETY: no new events → skip generation and storage
 	if len(events) == 0 {
 		return nil
-	}
-
-	//3. Load previous summary for incremental context
-	var latest models.Summary
-	previous := (*plugins.SummaryOutput)(nil)
-	if err := s.db.Where("incident_id = ?", incidentID).Order("version DESC").First(&latest).Error; err == nil {
-		previous = summaryOutputFromJSON(latest.SummaryJSON)
-	} else if err != gorm.ErrRecordNotFound {
-		log.Println("failed to read previous summary for incremental context:", err)
 	}
 
 	input := &plugins.SummaryInput{
@@ -64,6 +71,9 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	output, err := plugin.Generate(ctx, input)
 	if err != nil {
 		return err
+	}
+	if len(output.MissingSources) == 0 {
+		output.MissingSources = inferMissingSources(incident, events)
 	}
 
 	//5. VERSIONING FIX (IMPORTANT)
@@ -127,6 +137,61 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 }
 
 // helper: map DB events → plugin events
+func filterNewEvents(events []models.ContextEvent, latest models.Summary) []models.ContextEvent {
+	if latest.ID == uuid.Nil || latest.GeneratedAt.IsZero() {
+		return events
+	}
+
+	filtered := make([]models.ContextEvent, 0, len(events))
+	for _, event := range events {
+		if !event.IngestedAt.IsZero() && event.IngestedAt.After(latest.GeneratedAt) {
+			filtered = append(filtered, event)
+			continue
+		}
+		if !event.OccurredAt.IsZero() && event.OccurredAt.After(latest.GeneratedAt) {
+			filtered = append(filtered, event)
+		}
+	}
+	return filtered
+}
+
+func inferMissingSources(incident models.Incident, events []models.ContextEvent) []string {
+	missing := make([]string, 0, 2)
+
+	hasJira := false
+	for _, ticket := range incident.Tickets {
+		if ticket.PluginName == "jira" {
+			hasJira = true
+			break
+		}
+	}
+	if hasJira && !hasEvent(events, "jira", "comment") {
+		missing = append(missing, "jira_comments")
+	}
+
+	hasTeams := false
+	for _, bridge := range incident.Bridges {
+		if bridge.Provider == "teams" {
+			hasTeams = true
+			break
+		}
+	}
+	if hasTeams && !hasEvent(events, "teams", "transcript") {
+		missing = append(missing, "teams_transcript")
+	}
+
+	return missing
+}
+
+func hasEvent(events []models.ContextEvent, source, eventType string) bool {
+	for _, event := range events {
+		if event.Source == source && event.EventType == eventType {
+			return true
+		}
+	}
+	return false
+}
+
 func summaryOutputFromJSON(data map[string]interface{}) *plugins.SummaryOutput {
 	out := &plugins.SummaryOutput{}
 	if status, ok := data["status"].(string); ok {

@@ -350,7 +350,7 @@ func (gc *GraphClient) getMeetingAttendees(
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		slog.Error("failed to read response body", "error", err)
-		return fmt.Errorf("failed to read response body: %w", err)
+		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
 	slog.InfoContext(ctx,

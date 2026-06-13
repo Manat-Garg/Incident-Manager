@@ -326,7 +326,7 @@ func (gc *GraphClient) GetGroupMembers(ctx context.Context, groupID string) ([]G
 		}
 
 		respBody, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
 			slog.Error("directory graph: get group members failed",

@@ -285,7 +285,11 @@ func (gc *GraphClient) AddParticipantToMeeting(
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	// respBody, _ := io.ReadAll(resp.Body)
 
@@ -345,7 +349,11 @@ func (gc *GraphClient) getMeetingAttendees(
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

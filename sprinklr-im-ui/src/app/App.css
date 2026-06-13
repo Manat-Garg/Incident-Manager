@@ -8589,7 +8589,6 @@ body,
 .rca-approved-check { color: #2E7D32; font-weight: 800; font-size: 14px; }
 .rca-approved-time  { color: #9ca3af; font-weight: 400; }
 
-}
 /* ═══════════════════════════════════════════════════════════════════════════
    SummaryTab
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -9206,14 +9205,16 @@ body,
 
 [data-theme="dark"] .remove-stakeholder-text {
   color: var(--text-primary);
-  /* ============================================================
+}
+
+/* ============================================================
    Dashboard V1
    ============================================================ */
 
-  .dashboard-v1 {
-    display: grid;
-    gap: 28px;
-  }
+.dashboard-v1 {
+  display: grid;
+  gap: 28px;
+}
 
   .dashboard-section {
     display: grid;
@@ -10266,12 +10267,12 @@ body,
 }
 
 /* ── Floating menu ── */
-.multi-select-menu {
+.multi-select .multi-select-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 50;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
   max-height: 280px;
@@ -10314,8 +10315,9 @@ body,
   text-transform: capitalize;
 }
 
-.multi-select-list {
-  flex: 1;
+.multi-select .multi-select-list {
+  display: block;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: 4px;
@@ -10327,7 +10329,7 @@ body,
   font-size: 13px;
 }
 
-.multi-select-option {
+.multi-select .multi-select-option {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -10344,11 +10346,11 @@ body,
   transition: background 0.12s ease;
 }
 
-.multi-select-option:hover {
+.multi-select .multi-select-option:hover {
   background: #f3f6fb;
 }
 
-.multi-select-option.selected {
+.multi-select .multi-select-option.selected {
   background: #f3f6fb;
   border-left-color: #1976d2;
   font-weight: 500;

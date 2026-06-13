@@ -6,6 +6,7 @@ import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timin
 import { updateOrApproveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
+import { createActionItem, listActionItems, updateActionItem } from "../../../api/endpoints/actionItems";
 import {
   updateIncident,
   updateIncidentStatus,
@@ -29,6 +30,7 @@ import type { PeoplePickerUser } from "../../../types/peoplePicker";
 import { Participant } from "../../../types/participant";
 import { TimelineEntry } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
+import type { ActionItem } from "../../../types/actionItem";
 import { mapIncidentDetailApiToIncident } from "../../incidents/mappers/apiToView";
 import { normalizeImportantUrls, NormalizedImportantUrl } from "../../../utils/normalize";
 import {
@@ -208,6 +210,7 @@ export function useIncidentDetail(
   const [showCloseCsoModal, setShowCloseCsoModal] = useState(false);
   const [metadata, setMetadata] = useState<OperationalMetadata>(initialMetadata);
   const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+  const [actionItems, setActionItems] = useState<ActionItem[]>([]);
 
   const activeIncidentId = incident?.id ?? incidentId ?? "";
 
@@ -230,6 +233,7 @@ export function useIncidentDetail(
     setMetadata(initialMetadata);
     setIsRcaApproved(null);
     setAttachmentsLoading(true);
+    setActionItems([]);
 
     try {
       if (!incidentId) {
@@ -290,6 +294,14 @@ export function useIncidentDetail(
             console.error("Failed to load attachments:", err);
           } finally {
             setAttachmentsLoading(false);
+          }
+        })(),
+        (async () => {
+          try {
+            const items = await listActionItems(mapped.id);
+            setActionItems(items);
+          } catch (err) {
+            console.error("Failed to load action items:", err);
           }
         })(),
       ]);
@@ -589,6 +601,31 @@ export function useIncidentDetail(
     window.open(bridge.url, "_blank", "noopener,noreferrer");
   }, []);
 
+  async function handleCreateActionItem(payload: { title: string; description: string; assignee: string; due_date: string }) {
+    if (!incident) return;
+    try {
+      const created = await createActionItem(incident.id, payload);
+      setActionItems((prev) => [...prev, created]);
+      await refreshIncidentSnapshot();
+    } catch (error) {
+      console.error("Error creating action item:", error);
+      onError?.("Failed to create action item.");
+      throw error;
+    }
+  }
+
+  async function handleUpdateActionItem(actionItemId: string, payload: { title?: string; description?: string; assignee?: string; status?: string; due_date?: string }) {
+    if (!incident) return;
+    try {
+      const updated = await updateActionItem(incident.id, actionItemId, payload);
+      setActionItems((prev) => prev.map((item) => item.id === actionItemId ? updated : item));
+    } catch (error) {
+      console.error("Error updating action item:", error);
+      onError?.("Failed to update action item.");
+      throw error;
+    }
+  }
+
   const handleUpdateLifecycleTimestamp = useCallback(
     async (stateName: string, timestamp: string | null) => {
       if (!incident || !timestamp) return;
@@ -640,6 +677,9 @@ export function useIncidentDetail(
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    actionItems,
+    handleCreateActionItem,
+    handleUpdateActionItem,
   };
 }
 

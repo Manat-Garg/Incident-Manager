@@ -9,21 +9,7 @@ template: |
         "key": "{{ .project_key }}"
       },
       "summary": "{{ .incident.title }}",
-      "description": {
-        "type": "doc",
-        "version": 1,
-        "content": [
-          {
-            "type": "paragraph",
-            "content": [
-              {
-                "type": "text",
-                "text": "{{ .incident.description }}"
-              }
-            ]
-          }
-        ]
-      },
+      "description": {{ toJson .description_adf }},
       "issuetype": {
         "name": "{{ .issue_type }}"
       },

@@ -14,6 +14,7 @@ import (
 type Claims struct {
 	OID    string
 	Email  string
+	Name   string
 	Groups []string
 }
 
@@ -88,11 +89,18 @@ func AuthMiddleware(parse ClaimsParser) gin.HandlerFunc {
 		c.Set("user_email", claims.Email)
 		c.Set("user_groups", claims.Groups)
 
+		userName := claims.Name
+		if userName == "" {
+			userName = c.GetHeader("X-User-Display-Name")
+		}
+		c.Set("user_name", userName)
+
 		// - DEBUG LEVEL: Don't log PII (user_email) at INFO level
 		slog.DebugContext(c.Request.Context(),
 			"Injected user claims",
 			"user_oid", claims.OID,
 			"user_email", claims.Email,
+			"user_name", userName,
 			"user_groups", claims.Groups,
 		)
 

@@ -13,10 +13,14 @@ type PluginRegistry struct {
 	ticketingPlugin        plugins.TicketingPlugin
 	notifierPlugin         plugins.NotifierPlugin
 	serviceDiscoveryPlugin plugins.ServiceDiscoveryPlugin
-	bridgePlugins          map[string]plugins.BridgePlugin
-	governanceRules        map[string]plugins.GovernanceRule
-	summaryPlugin          plugins.SummaryPlugin
-	mu                     sync.RWMutex
+
+	usersPlugin   plugins.UsersPlugin
+	summaryPlugin plugins.SummaryPlugin
+
+	bridgePlugins   map[string]plugins.BridgePlugin
+	governanceRules map[string]plugins.GovernanceRule
+
+	mu sync.RWMutex
 }
 
 // NewPluginRegistry creates a new plugin registry.
@@ -165,6 +169,25 @@ func (pr *PluginRegistry) ListBridgePlugins() []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+func (pr *PluginRegistry) RegisterUsersPlugin(plugin plugins.UsersPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.usersPlugin = plugin
+	return nil
+}
+
+func (pr *PluginRegistry) GetUsersPlugin() (plugins.UsersPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.usersPlugin == nil {
+		return nil, fmt.Errorf("users plugin not registered")
+	}
+
+	return pr.usersPlugin, nil
 }
 
 func (pr *PluginRegistry) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {

@@ -13,24 +13,24 @@
  */
 
 let accessToken: string | null = null;
+let userDisplayName: string | null = null;
 
-/**
- * Store the current access token in memory.
- */
 export function setAccessToken(token: string | null): void {
   accessToken = token;
 }
 
-/**
- * Retrieve the current access token from memory.
- */
 export function getAccessToken(): string | null {
   return accessToken;
 }
 
-/**
- * Clear the current access token from memory.
- */
 export function clearAccessToken(): void {
   accessToken = null;
+}
+
+export function setUserDisplayName(name: string | null): void {
+  userDisplayName = name;
+}
+
+export function getUserDisplayName(): string | null {
+  return userDisplayName;
 }

@@ -43,8 +43,10 @@ func main() {
 		log.Fatal("WORKFLOW_CONFIG_PATH is not set")
 	}
 
-	//Server setup
-	server := core.NewServer(database, wfCfgPath)
+	//Create server (form-options not required for worker)
+	server := core.NewServer(database, wfCfgPath, "")
+
+	//Inject RBAC (your feature)
 	server.SetGroupPermissions(appAuthz.GroupPermissions)
 
 	//Register plugins

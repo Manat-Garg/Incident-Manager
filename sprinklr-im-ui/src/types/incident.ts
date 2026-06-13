@@ -214,7 +214,11 @@ export interface WorkflowTimingKeysResponse {
   timing_keys: string[];
 }
 
-export interface CustomerIncident extends Omit<Incident, "jiraUrl" | "participants"> { }
+export interface CustomerIncident extends Omit<Incident, "jiraUrl" | "participants"> {
+  /** Snake-case fields as returned by the customer incident-history endpoint. */
+  display_id?: string;
+  service?: string;
+}
 
 export interface CustomerIncidentListResponse {
   incidents: CustomerIncident[];

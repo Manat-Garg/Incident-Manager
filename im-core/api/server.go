@@ -28,9 +28,10 @@ import (
 type RouteRegistrar = handler.RouteRegistrar
 
 type Server struct {
-	registry        *engine.PluginRegistry
-	db              *gorm.DB
-	workflowCfgPath string
+	registry           *engine.PluginRegistry
+	db                 *gorm.DB
+	workflowCfgPath    string
+	formOptionsCfgPath string
 
 	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
@@ -59,12 +60,13 @@ func NewAuthMiddleware(parse middleware.ClaimsParser) gin.HandlerFunc {
 	return middleware.AuthMiddleware(parse)
 }
 
-func NewServer(db *gorm.DB, wfCfgPath string) *Server {
+func NewServer(db *gorm.DB, wfCfgPath string, formOptionsCfgPath string) *Server {
 	registry := engine.NewPluginRegistry()
 	return &Server{
-		db:              db,
-		registry:        registry,
-		workflowCfgPath: wfCfgPath,
+		db:                 db,
+		registry:           registry,
+		workflowCfgPath:    wfCfgPath,
+		formOptionsCfgPath: formOptionsCfgPath,
 	}
 }
 
@@ -116,6 +118,10 @@ func (s *Server) RegisterBridgePlugin(p plugins.BridgePlugin) error {
 	return s.registry.RegisterBridgePlugin(p)
 }
 
+func (s *Server) RegisterUsersPlugin(p plugins.UsersPlugin) error {
+	return s.registry.RegisterUsersPlugin(p)
+}
+
 func (s *Server) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
 	return s.registry.RegisterSummaryPlugin(p)
 }
@@ -163,6 +169,10 @@ func (s *Server) Initialize() error {
 		return fmt.Errorf("workflow init failed: %w", err)
 	}
 
+	if err := wfconfig.InitFormOptions(s.formOptionsCfgPath); err != nil {
+		return fmt.Errorf("form options init failed: %w", err)
+	}
+
 	if err := engine.Init(s.db); err != nil {
 		return fmt.Errorf("engine init failed: %w", err)
 	}
@@ -176,8 +186,8 @@ func (s *Server) Initialize() error {
 }
 
 // InitializeEngine initializes only the core engine and workflow config without
-// requiring auth middleware. Useful for worker processes that need the engine
-// and plugin registry but do not serve HTTP requests.
+// requiring auth middleware or form-options. Useful for worker processes that
+// need the engine and plugin registry but do not serve HTTP requests.
 func (s *Server) InitializeEngine() error {
 	logger.SetDefaultLogger()
 
@@ -207,6 +217,7 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 		s.authMiddleware,
 		s.storageProvider,
 		s.summaryTrigger,
+		s.routeRegistrar,
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {
@@ -258,6 +269,7 @@ func (s *Server) Run() error {
 		s.authMiddleware,
 		s.storageProvider,
 		s.summaryTrigger,
+		s.routeRegistrar,
 	)
 
 	if s.eventService != nil && s.summaryTrigger != nil {

@@ -7,7 +7,10 @@ import { statusTone } from "../../utils/workflow";
 import { PermissionButton } from "../../../../rbac/components/PermissionButton";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
+import { getServiceLabel, getTeamLabel, normalizeServiceValue, normalizeTeamValue } from "../../../../utils/serviceTeamNormalize";
 import QuickLinks from "./QuickLinks";
+import PeoplePicker from "../../../../components/common/PeoplePicker";
+import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 
 type BasicDetailsSectionProps = {
   incident: Incident | null;
@@ -18,20 +21,13 @@ type BasicDetailsSectionProps = {
   bridgeUrl?: string;
 };
 
-const severityOptions: { label: string; value: IncidentSeverity }[] = [
-  { label: "SEV1", value: "SEV1" },
-  { label: "SEV2", value: "SEV2" },
-  { label: "SEV3", value: "SEV3" },
-  { label: "SEV4", value: "SEV4" },
-];
-
 export default function BasicDetailsSection({ incident, metadata, workflowConfig, onSave, jiraUrl, bridgeUrl }: BasicDetailsSectionProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draftIncident, setDraftIncident] = useState<Partial<Incident>>({});
   const [draftMeta, setDraftMeta] = useState<Partial<OperationalMetadata>>({});
-  const { serviceOptions, teamOptions } = useFormOptions();
+  const { serviceOptions, teamOptions, severityOptions } = useFormOptions();
 
   const enterEdit = useCallback(() => {
     setDraftIncident({
@@ -39,7 +35,11 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
       severity: incident?.severity ?? "SEV3",
       description: incident?.description ?? "",
     });
-    setDraftMeta({ ...metadata });
+    setDraftMeta({
+      ...metadata,
+      service: normalizeServiceValue(metadata.service ?? ""),
+      team: normalizeTeamValue(metadata.team ?? ""),
+    });
     setError(null);
     setIsEditing(true);
   }, [incident, metadata]);
@@ -96,7 +96,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               {severityOptions.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
+                <option key={o.key} value={o.key}>{o.label}</option>
               ))}
             </select>
           </div>
@@ -118,7 +118,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
             placeholder="Incident title"
             disabled={isSaving}
           />
-          <span className="basic-details-id">{incident.id}</span>
+          <span className="basic-details-id">{incident.displayId ?? incident.id}</span>
         </div>
 
         <textarea
@@ -133,12 +133,13 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
         <div className="basic-details-meta-grid">
           <div className="basic-details-meta-item">
             <label>Assignee</label>
-            <input
-              className="search-input"
-              value={draftMeta.assignee ?? metadata.assignee}
-              onChange={(e) => setDraftMeta((p) => ({ ...p, assignee: e.target.value }))}
+            <PeoplePicker
+              value={(draftMeta.assignee ?? metadata.assignee)
+                ? { id: "", displayName: draftMeta.assignee ?? metadata.assignee, email: draftMeta.assignee ?? metadata.assignee }
+                : null}
+              onChange={(user: PeoplePickerUser | null) => setDraftMeta((p) => ({ ...p, assignee: user?.displayName ?? "" }))}
               placeholder="Unassigned"
-              disabled={isSaving}
+              className="basic-details-assignee-picker"
             />
           </div>
           <div className="basic-details-meta-item">
@@ -150,8 +151,8 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               <option value="">Select affected service...</option>
-              {serviceOptions.map((s) => (
-                <option key={s} value={s}>{s}</option>
+              {serviceOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>{opt.label}</option>
               ))}
             </select>
           </div>
@@ -164,8 +165,8 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
               disabled={isSaving}
             >
               <option value="">Select owning team...</option>
-              {teamOptions.map((t) => (
-                <option key={t} value={t}>{t}</option>
+              {teamOptions.map((opt) => (
+                <option key={opt.key} value={opt.key}>{opt.label}</option>
               ))}
             </select>
           </div>
@@ -200,7 +201,7 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
       <div className="basic-details-title-row">
         <div className="basic-details-title-group">
           <h2 className="basic-details-title">{incident.title}</h2>
-          <span className="basic-details-id">{incident.id}</span>
+          <span className="basic-details-id">{incident.displayId ?? incident.id}</span>
         </div>
         <QuickLinks jiraUrl={jiraUrl} bridgeUrl={bridgeUrl} />
       </div>
@@ -209,19 +210,19 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
         {incident.description || "No description provided."}
       </p>
 
-      <div className="basic-details-meta-grid">
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Assignee</span>
-          <span className="basic-details-meta-value">{metadata.assignee || "—"}</span>
-        </div>
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Service</span>
-          <span className="basic-details-meta-value">{metadata.service || "—"}</span>
-        </div>
-        <div className="basic-details-meta-item">
-          <span className="basic-details-meta-label">Team</span>
-          <span className="basic-details-meta-value">{metadata.team || "—"}</span>
-        </div>
+        <div className="basic-details-meta-grid">
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Assignee</span>
+            <span className="basic-details-meta-value">{metadata.assignee || "—"}</span>
+          </div>
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Service</span>
+            <span className="basic-details-meta-value">{getServiceLabel(metadata.service) || "—"}</span>
+          </div>
+          <div className="basic-details-meta-item">
+            <span className="basic-details-meta-label">Team</span>
+            <span className="basic-details-meta-value">{getTeamLabel(metadata.team) || "—"}</span>
+          </div>
         <div className="basic-details-meta-item">
           <span className="basic-details-meta-label">Created</span>
           <span className="basic-details-meta-value">

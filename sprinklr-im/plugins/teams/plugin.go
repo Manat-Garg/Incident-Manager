@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/models"
+	"github.com/sprinklr/im-core/plugins"
 	"gorm.io/datatypes"
 )
 
@@ -176,6 +177,42 @@ func (p *Plugin) AddParticipant(
 	return newMetadata, nil
 }
 
+func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.UserInfo, error) {
+	slog.DebugContext(ctx, "Teams user search started",
+		"query", query,
+	)
+
+	graphUsers, err := p.graphClient.SearchUsers(ctx, query)
+	if err != nil {
+		slog.ErrorContext(ctx, "Teams user search Graph call failed",
+			"query", query,
+			"error", err,
+		)
+		return nil, err
+	}
+
+	results := make([]plugins.UserInfo, 0, len(graphUsers))
+	for _, u := range graphUsers {
+		email := u.Mail
+		if email == "" {
+			email = u.UPN
+		}
+
+		results = append(results, plugins.UserInfo{
+			ID:          u.ID,
+			DisplayName: u.DisplayName,
+			Email:       email,
+		})
+	}
+
+	slog.DebugContext(ctx, "Teams user search completed",
+		"query", query,
+		"result_count", len(results),
+	)
+
+	return results, nil
+}
+
 func (p *Plugin) FetchChatEvents(
 	ctx context.Context,
 	incident *models.Incident,
@@ -195,7 +232,6 @@ func (p *Plugin) FetchChatEvents(
 	meetingID := bridge.ExternalID
 
 	msgs, err := p.graphClient.GetMeetingChatMessages(ctx, meetingID)
-
 	if err != nil {
 		return nil, err
 	}
@@ -273,11 +309,9 @@ func (p *Plugin) FetchTranscriptEvents(
 
 		ts, _ := tdata["createdDateTime"].(string)
 
-		t := time.Now() //fallback
-
+		t := time.Now()
 		if ts != "" {
-			parsed, err := time.Parse(time.RFC3339, ts)
-			if err == nil {
+			if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
 				t = parsed
 			}
 		}
@@ -308,24 +342,18 @@ func parseVTT(text string) string {
 
 		line = strings.TrimSpace(line)
 
-		// skip timestamps
 		if strings.Contains(line, "-->") {
 			continue
 		}
 
-		// skip WEBVTT header
 		if strings.HasPrefix(line, "WEBVTT") {
 			continue
 		}
 
-		// extract speaker + text
 		if strings.Contains(line, "<v") {
 
-			// remove tags
 			line = strings.ReplaceAll(line, "<v ", "")
 			line = strings.ReplaceAll(line, "</v>", "")
-
-			// convert > to :
 			line = strings.Replace(line, ">", ": ", 1)
 
 			cleaned = append(cleaned, line)

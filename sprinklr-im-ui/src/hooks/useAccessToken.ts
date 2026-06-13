@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { InteractionRequiredAuthError, InteractionStatus } from "@azure/msal-browser";
 import { useMsal } from "@azure/msal-react";
 import { apiTokenRequest } from "../auth/authConfig";
-import { setAccessToken, clearAccessToken } from "../auth/tokenManager";
+import { setAccessToken, clearAccessToken, setUserDisplayName } from "../auth/tokenManager";
 import { dispatchTokenRefreshed, recordTokenRefresh } from "../rbac/refresh";
 
 const API_TOKEN_REDIRECT_ATTEMPTED_KEY = "msal.apiToken.redirectAttempted";
@@ -32,6 +32,7 @@ const useAccessToken = () => {
       });
 
       setAccessToken(resp.accessToken);
+      setUserDisplayName(accounts[0].name || accounts[0].username || null);
       sessionStorage.removeItem(API_TOKEN_REDIRECT_ATTEMPTED_KEY);
 
       /**

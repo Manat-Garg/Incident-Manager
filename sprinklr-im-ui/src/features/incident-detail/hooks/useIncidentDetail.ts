@@ -7,6 +7,7 @@ import { updateOrApproveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
 import { getIncidentSummary } from "../../../api/endpoints/summary";
+import { createActionItem, listActionItems, updateActionItem } from "../../../api/endpoints/actionItems";
 import {
   updateIncident,
   updateIncidentStatus,
@@ -24,6 +25,7 @@ import { Bridge, BridgeInput } from "../../../types/bridge";
 import { Participant } from "../../../types/participant";
 import { TimelineEntry } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
+import type { ActionItem } from "../../../types/actionItem";
 import { mapIncidentDetailApiToIncident } from "../../incidents/mappers/apiToView";
 import { normalizeImportantUrls, NormalizedImportantUrl } from "../../../utils/normalize";
 import {
@@ -208,6 +210,7 @@ export function useIncidentDetail(
   const [summaryVersion, setSummaryVersion] = useState<number | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryUpdatedAt, setSummaryUpdatedAt] = useState<string | null>(null);
+  const [actionItems, setActionItems] = useState<ActionItem[]>([]);
 
   const activeIncidentId = incident?.id ?? incidentId ?? "";
 
@@ -230,6 +233,7 @@ export function useIncidentDetail(
     setMetadata(initialMetadata);
     setIsRcaApproved(null);
     setAttachmentsLoading(true);
+    setActionItems([]);
 
     try {
       if (!incidentId) {
@@ -271,6 +275,14 @@ export function useIncidentDetail(
             setAttachmentsLoading(false);
           }
         })(),
+        (async () => {
+          try {
+            const items = await listActionItems(mapped.id);
+            setActionItems(items);
+          } catch (err) {
+            console.error("Failed to load action items:", err);
+          }
+        })(),
       ]);
     } catch (err) {
       console.error("Failed to load incident detail:", err);
@@ -301,6 +313,13 @@ export function useIncidentDetail(
     });
     setMetadata(extractMetadata(api));
     setBridges(extractBridges(api));
+
+    try {
+      const items = await listActionItems(incidentId);
+      setActionItems(items);
+    } catch (err) {
+      console.error("Failed to refresh action items:", err);
+    }
   }, [incidentId]);
 
   useEffect(() => {
@@ -518,6 +537,31 @@ export function useIncidentDetail(
     window.open(bridge.url, "_blank", "noopener,noreferrer");
   }, []);
 
+  async function handleCreateActionItem(payload: { title: string; description: string; assignee: string; due_date: string }) {
+    if (!incident) return;
+    try {
+      const created = await createActionItem(incident.id, payload);
+      setActionItems((prev) => [...prev, created]);
+      await refreshIncidentSnapshot();
+    } catch (error) {
+      console.error("Error creating action item:", error);
+      onError?.("Failed to create action item.");
+      throw error;
+    }
+  }
+
+  async function handleUpdateActionItem(actionItemId: string, payload: { title?: string; description?: string; assignee?: string; status?: string; due_date?: string }) {
+    if (!incident) return;
+    try {
+      const updated = await updateActionItem(incident.id, actionItemId, payload);
+      setActionItems((prev) => prev.map((item) => item.id === actionItemId ? updated : item));
+    } catch (error) {
+      console.error("Error updating action item:", error);
+      onError?.("Failed to update action item.");
+      throw error;
+    }
+  }
+
   const handleUpdateLifecycleTimestamp = useCallback(
     async (stateName: string, timestamp: string | null) => {
       if (!incident || !timestamp) return;
@@ -574,6 +618,9 @@ export function useIncidentDetail(
     summaryLoading,
     summaryUpdatedAt,
     refreshSummary,
+    actionItems,
+    handleCreateActionItem,
+    handleUpdateActionItem,
   };
 }
 

@@ -1,21 +1,26 @@
 import { useState } from "react";
+import RCATab from "./RCATab";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
+import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 import { useToast } from "../../hooks/useToast";
 import { Incident } from "../../types/incident";
 
 import BasicDetailsSection from "../../features/incident-detail/components/sections/BasicDetailsSection";
 import IncidentLifecyclePanel from "../../features/incident-detail/components/sections/IncidentLifecyclePanel";
+import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
 // NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
+import StakeholdersSection from "../../features/incident-detail/components/sections/StakeholdersSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
+import ActionItemsTab from "../../features/incident-detail/components/sections/ActionItemsTab";
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
@@ -44,6 +49,11 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [savedSummaryText, setSavedSummaryText] = useState(() => {
+    // Pre-load from localStorage so RCATab has the summary immediately on first render
+    const stored = localStorage.getItem(`im_summary_${incidentID ?? ""}`);
+    return stored ?? "";
+  });
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -81,9 +91,19 @@ export default function IncidentDetail() {
     summaryVersion,
     summaryLoading,
     summaryUpdatedAt,
+    actionItems,
+    handleCreateActionItem,
+    handleUpdateActionItem,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const summaryData = (summary ?? {}) as Record<string, unknown>;
+
+  const {
+    stakeholders,
+    stakeholdersLoading,
+    addStakeholders: handleAddStakeholders,
+    removeStakeholder: handleRemoveStakeholder,
+  } = useIncidentStakeholders(incidentID, (msg) => addToast(msg, "error"));
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
   const bridgeJob = incident?.integrationJobs?.find((job) => job.provider === "teams" || job.type === "bridge");
@@ -181,6 +201,7 @@ export default function IncidentDetail() {
           { key: "overview", label: "Overview" },
           { key: "summary", label: "Summary" },
           { key: "rca", label: "RCA" },
+          { key: "action-items", label: "Action Items" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -195,7 +216,6 @@ export default function IncidentDetail() {
 
       {activeTab === "overview" && (
         <>
-
           <BasicDetailsSection
             incident={incident}
             metadata={metadata}
@@ -253,11 +273,11 @@ export default function IncidentDetail() {
             </div>
 
             <div className="card-grid">
-              <TeamSection
-                participants={participants}
-                participantName={participantName}
-                onParticipantNameChange={setParticipantName}
-                onAddParticipant={handleAddParticipant}
+              <StakeholdersSection
+                stakeholders={stakeholders}
+                loading={stakeholdersLoading}
+                onAdd={handleAddStakeholders}
+                onRemove={handleRemoveStakeholder}
               />
               <ImportantUrlsSection
                 urls={incident?.importantUrls ?? []}
@@ -280,8 +300,6 @@ export default function IncidentDetail() {
               onCancel={() => setShowStatusModal(false)}
             />
           ) : null}
-
-          <ToastContainer toasts={toasts} onDismiss={removeToast} />
         </>
       )}
 
@@ -365,18 +383,26 @@ export default function IncidentDetail() {
       )}
 
       {activeTab === "rca" && (
-        <div className="document-tab">
-          <div className="document-tab-header">
-            <div>
-              <h2 className="document-tab-title">Root Cause Analysis</h2>
-            </div>
-          </div>
-          <div className="document-tab-empty">
-            <p className="muted-text">RCA editing is not yet wired to the backend.</p>
-            <p className="muted-text">This feature will be available in a future release.</p>
-          </div>
-        </div>
+        <RCATab
+          incidentId={activeIncidentId ?? incidentID ?? ""}
+          displayId={incident?.displayId ?? incidentID}
+          incidentTitle={incident?.title}
+          severity={incident?.severity}
+          prefilledSummary={savedSummaryText}
+        />
       )}
+
+      {activeTab === "action-items" && (
+        <ActionItemsTab
+          actionItems={actionItems}
+          integrationJobs={incident?.integrationJobs}
+          loading={loading}
+          onCreate={handleCreateActionItem}
+          onUpdate={handleUpdateActionItem}
+        />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={removeToast} />
     </div>
   );
 }

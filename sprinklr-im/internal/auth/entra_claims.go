@@ -14,12 +14,14 @@ import (
 type EntraClaims struct {
 	OID    string
 	Email  string
+	Name   string
 	Groups []string
 }
 
 type rawClaims struct {
 	OID    string   `json:"oid"`
 	Email  string   `json:"email"`
+	Name   string   `json:"name"`
 	Groups []string `json:"groups"`
 	Scope  string   `json:"scp"`
 }
@@ -133,6 +135,7 @@ func ParseEntraClaims(tokenString string) (*EntraClaims, error) {
 	claims := &EntraClaims{
 		OID:    rc.OID,
 		Email:  rc.Email,
+		Name:   rc.Name,
 		Groups: rc.Groups,
 	}
 

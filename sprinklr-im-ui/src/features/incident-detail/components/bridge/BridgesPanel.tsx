@@ -1,5 +1,6 @@
-// NOTE: Bridge feature is NOT IMPLEMENTED. All bridge-related code is placeholder
-// and should be IGNORED during review until the bridge workflow is wired end-to-end.
+// Bridge form is actively iterated on — title-only input, Create/Cancel buttons,
+// active/inactive status badges. Meeting URL is intentionally omitted: the Teams
+// plugin backfills the URL server-side after bridge creation.
 import { useState } from "react";
 import { Bridge, BridgeInput } from "../../../../types/bridge";
 import BridgeCard from "./BridgeCard";
@@ -27,23 +28,22 @@ export default function BridgesPanel({
 }: BridgesPanelProps) {
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
 
   const activeBridges = bridges.filter((b) => b.active);
+  const inactiveBridges = bridges.filter((b) => !b.active);
 
-  const handleAdd = async () => {
-    if (!title.trim() || !url.trim()) return;
+  const handleCreate = async () => {
+    if (!title.trim()) return;
     try {
       await onAddBridge?.({
         title: title.trim(),
         provider: "teams",
-        url: url.trim(),
+        url: "",
       });
       setTitle("");
-      setUrl("");
       setShowForm(false);
     } catch {
-      // Error is surfaced by the caller (toast in page)
+      // Error is surfaced by the caller
     }
   };
 
@@ -55,9 +55,7 @@ export default function BridgesPanel({
       </div>
 
       {loading && bridges.length === 0 ? (
-        <div className="muted-text section-empty-state">
-          Loading bridges...
-        </div>
+        <div className="muted-text section-empty-state">Loading bridges...</div>
       ) : bridges.length === 0 && bridgeSyncStatus === "pending" ? (
         <div className="integration-empty">
           <span className="muted-text">Creating Teams bridge...</span>
@@ -77,12 +75,10 @@ export default function BridgesPanel({
       ) : (
         <div className="bridges-list">
           {activeBridges.map((bridge) => (
-            <BridgeCard
-              key={bridge.id}
-              bridge={bridge}
-              isActive={true}
-              onJoin={onJoinBridge}
-            />
+            <BridgeCard key={bridge.id} bridge={bridge} isActive={true} onJoin={onJoinBridge} />
+          ))}
+          {inactiveBridges.map((bridge) => (
+            <BridgeCard key={bridge.id} bridge={bridge} isActive={false} onJoin={onJoinBridge} />
           ))}
         </div>
       )}
@@ -96,24 +92,19 @@ export default function BridgesPanel({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               autoFocus
-            />
-            <input
-              className="search-input"
-              placeholder="Meeting URL"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
             />
           </div>
           <div className="integration-actions-row">
             <button
               className="topbar-button"
               type="button"
-              onClick={handleAdd}
-              disabled={!title.trim() || !url.trim() || bridgeLoading}
+              onClick={handleCreate}
+              disabled={!title.trim() || bridgeLoading}
             >
-              {bridgeLoading ? "Adding..." : "Add Bridge"}
+              {bridgeLoading ? "Creating..." : "Create"}
             </button>
-            <button className="topbar-button ghost" type="button" onClick={() => setShowForm(false)}>
+            <button className="topbar-button ghost" type="button" onClick={() => { setTitle(""); setShowForm(false); }}>
               Cancel
             </button>
           </div>

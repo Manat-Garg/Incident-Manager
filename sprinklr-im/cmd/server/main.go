@@ -52,18 +52,35 @@ func main() {
 		log.Fatal("WORKFLOW_CONFIG_PATH not set")
 	}
 
-	// IMPORTANT: Initialize OIDC once
+	// Form options config
+	formOptionsCfgPath := os.Getenv("FORM_OPTIONS_CONFIG_PATH")
+	if formOptionsCfgPath == "" {
+		log.Fatal("FORM_OPTIONS_CONFIG_PATH not set")
+	}
+
+	// IMPORTANT: Initialize OIDC once (your fix)
 	if err := appAuth.InitOIDCProvider(context.Background()); err != nil {
 		log.Fatal(err)
 	}
 
 	// Create server
-	server := core.NewServer(dbConn, wfCfgPath)
+	server := core.NewServer(dbConn, wfCfgPath, formOptionsCfgPath)
 
 	// Register Sprinklr-specific customer routes
 	server.SetRouteRegistrar(customerHandler.RegisterRoutes)
 
-	// Inject AUTH middleware
+	// Initialize Teams plugin once, register for both bridge and user search
+	teamsPlugin := teams.NewPlugin(teams.LoadConfigFromEnv())
+
+	if err := server.RegisterBridgePlugin(teamsPlugin); err != nil {
+		log.Fatalf("failed to register Teams bridge plugin: %v", err)
+	}
+
+	if err := server.RegisterUsersPlugin(teamsPlugin); err != nil {
+		log.Fatalf("failed to register users plugin: %v", err)
+	}
+
+	// Inject AUTH middleware (your key feature)
 	server.SetAuthMiddleware(core.NewAuthMiddleware(func(token string) (*core.Claims, error) {
 		claims, err := appAuth.ParseEntraClaims(token)
 		if err != nil {
@@ -72,6 +89,7 @@ func main() {
 		return &core.Claims{
 			OID:    claims.OID,
 			Email:  claims.Email,
+			Name:   claims.Name,
 			Groups: claims.Groups,
 		}, nil
 	}))
@@ -98,12 +116,6 @@ func main() {
 	// Register plugins
 	if err := server.RegisterDefaultPlugins(); err != nil {
 		log.Fatal(err)
-	}
-
-	if err := server.RegisterBridgePlugin(
-		teams.NewPlugin(teams.LoadConfigFromEnv()),
-	); err != nil {
-		log.Fatalf("failed to register Teams plugin: %v", err)
 	}
 
 	if err := server.RegisterSummaryPlugin(

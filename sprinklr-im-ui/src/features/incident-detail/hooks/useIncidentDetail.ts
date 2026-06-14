@@ -6,6 +6,7 @@ import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timin
 import { updateOrApproveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
+import { getIncidentSummary } from "../../../api/endpoints/summary";
 import { createActionItem, listActionItems, updateActionItem } from "../../../api/endpoints/actionItems";
 import {
   updateIncident,
@@ -204,6 +205,11 @@ export function useIncidentDetail(
   const [showCloseCsoModal, setShowCloseCsoModal] = useState(false);
   const [metadata, setMetadata] = useState<OperationalMetadata>(initialMetadata);
   const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+  const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
+  const [summaryStatus, setSummaryStatus] = useState<string>("pending");
+  const [summaryVersion, setSummaryVersion] = useState<number | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryUpdatedAt, setSummaryUpdatedAt] = useState<string | null>(null);
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
 
   const activeIncidentId = incident?.id ?? incidentId ?? "";
@@ -332,6 +338,34 @@ export function useIncidentDetail(
     await fetchIncident();
   }, [fetchIncident]);
 
+  const refreshSummary = useCallback(async () => {
+    if (!incidentId) return;
+
+    setSummaryLoading(true);
+    try {
+      const nextSummary = await getIncidentSummary(incidentId);
+      setSummary(nextSummary.summary_json ?? nextSummary.summary ?? null);
+      setSummaryStatus(nextSummary.status ?? "pending");
+      setSummaryVersion(typeof nextSummary.version === "number" ? nextSummary.version : null);
+      setSummaryUpdatedAt(nextSummary.generated_at ?? null);
+    } catch (error) {
+      console.error("Failed to load live summary:", error);
+      setSummary(null);
+      setSummaryStatus("failed");
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [incidentId]);
+  useEffect(() => {
+    if (!incidentId) return;
+
+    refreshSummary();
+    const timer = window.setInterval(() => {
+      refreshSummary();
+    }, 30 * 60 * 1000);
+
+    return () => window.clearInterval(timer);
+  }, [incidentId, refreshSummary]);
   const refreshAttachments = useCallback(async () => {
     if (!incident) return;
     setAttachmentsLoading(true);
@@ -578,6 +612,12 @@ export function useIncidentDetail(
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    summary,
+    summaryStatus,
+    summaryVersion,
+    summaryLoading,
+    summaryUpdatedAt,
+    refreshSummary,
     actionItems,
     handleCreateActionItem,
     handleUpdateActionItem,

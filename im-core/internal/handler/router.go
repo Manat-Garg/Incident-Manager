@@ -3,12 +3,13 @@ package handler
 import (
 	"log/slog"
 
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/internal/service"
 	"github.com/sprinklr/im-core/storage"
-
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -16,7 +17,14 @@ import (
 // Pass nil if no extra routes are needed.
 type RouteRegistrar func(api *gin.RouterGroup)
 
-func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gin.HandlerFunc, storageProvider storage.StorageProvider, extraRoutes RouteRegistrar) *gin.Engine {
+func SetupRouter(
+	db *gorm.DB,
+	registry *engine.PluginRegistry,
+	authMiddleware gin.HandlerFunc,
+	storageProvider storage.StorageProvider,
+	summaryTrigger func(uuid.UUID),
+	extraRoutes RouteRegistrar,
+) (*gin.Engine, *IncidentNoteHandler, *IncidentTimelineHandler, *IncidentHandler) {
 	router := gin.Default()
 	router.Use(middleware.CORS())
 	router.GET("/healthz", HealthCheck)
@@ -149,6 +157,13 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		timelineHandler.DeleteEntry,
 	)
 
+	api.GET("/incidents/:id/summary",
+		middleware.RequirePermission("incident.read"),
+		func(c *gin.Context) {
+			getIncidentSummary(c, db)
+		},
+	)
+
 	api.GET("/incidents/:id/state-timings",
 		middleware.RequirePermission("incident.read"),
 		timingHandler.GetStateTimings,
@@ -207,5 +222,5 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		extraRoutes(api)
 	}
 
-	return router
+	return router, noteHandler, timelineHandler, incidentHandler
 }

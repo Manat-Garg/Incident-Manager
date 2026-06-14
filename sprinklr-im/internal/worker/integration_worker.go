@@ -65,6 +65,10 @@ func (w *IntegrationWorker) Start(ctx context.Context) {
 	}
 }
 
+func (w *IntegrationWorker) Name() string {
+	return "integration-worker"
+}
+
 func (w *IntegrationWorker) processJobs(ctx context.Context) {
 
 	jobs, err := w.claimPendingJobs()

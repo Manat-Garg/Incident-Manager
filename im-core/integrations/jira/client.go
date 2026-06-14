@@ -268,3 +268,24 @@ func (c *Client) createComment(
 
 	return nil
 }
+
+func (c *Client) GetIssueComments(
+	ctx context.Context,
+	issueKey string,
+) ([]map[string]interface{}, error) {
+
+	var resp struct {
+		Comments []map[string]interface{} `json:"comments"`
+	}
+
+	err := c.get(
+		ctx,
+		fmt.Sprintf("/rest/api/3/issue/%s/comment", issueKey),
+		&resp,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return resp.Comments, nil
+}

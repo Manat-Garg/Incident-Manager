@@ -17,10 +17,16 @@ import (
 type IncidentNoteHandler struct {
 	db       *gorm.DB
 	registry *engine.PluginRegistry
+
+	onNoteCreated func(note *models.Note)
 }
 
 func NewIncidentNoteHandler(db *gorm.DB, registry *engine.PluginRegistry) *IncidentNoteHandler {
 	return &IncidentNoteHandler{db: db, registry: registry}
+}
+
+func (h *IncidentNoteHandler) SetOnNoteCreatedHook(fn func(note *models.Note)) {
+	h.onNoteCreated = fn
 }
 
 type createNoteRequest struct {
@@ -69,6 +75,7 @@ func validateNoteIncidentID(idStr string) (uuid.UUID, error) {
 
 func createNote(db *gorm.DB, incidentID uuid.UUID, text string, author *noteAuthorInfo) (*models.Note, error) {
 	now := time.Now()
+
 	note := &models.Note{
 		ID:                uuid.New(),
 		IncidentID:        incidentID,
@@ -90,10 +97,12 @@ func createNote(db *gorm.DB, incidentID uuid.UUID, text string, author *noteAuth
 
 func getNotesByIncidentID(db *gorm.DB, incidentID uuid.UUID) ([]models.Note, error) {
 	var notes []models.Note
+
 	err := db.
 		Where("incident_id = ?", incidentID).
 		Order("created_at ASC").
 		Find(&notes).Error
+
 	return notes, err
 }
 
@@ -113,17 +122,12 @@ func (h *IncidentNoteHandler) ListNotes(c *gin.Context) {
 			"incident_id", incidentID,
 			"error", err,
 		)
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
 	responses := normalizeNotes(notes)
-
-	slog.InfoContext(c.Request.Context(),
-		"List notes completed",
-		"incident_id", incidentID,
-		"count", len(responses),
-	)
 
 	c.JSON(http.StatusOK, gin.H{"notes": responses})
 }
@@ -175,12 +179,14 @@ func (h *IncidentNoteHandler) CreateNote(c *gin.Context) {
 			"incident_id", incidentID,
 			"error", err,
 		)
+
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create note"})
 		return
 	}
 
+	//FIRST → trigger integration job (main branch logic)
 	if h.registry != nil {
-		if _, err := h.registry.GetTicketingPlugin(); err == nil {
+		if plugin, err := h.registry.GetTicketingPlugin(); err == nil && plugin != nil {
 			job := models.IntegrationJob{
 				ID:         uuid.New(),
 				IncidentID: incidentID,
@@ -206,6 +212,7 @@ func (h *IncidentNoteHandler) CreateNote(c *gin.Context) {
 		}
 	}
 
+	//THEN commit DB (important ordering)
 	if err := tx.Commit().Error; err != nil {
 		slog.ErrorContext(c.Request.Context(),
 			"Create note commit failed",
@@ -214,6 +221,11 @@ func (h *IncidentNoteHandler) CreateNote(c *gin.Context) {
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit note"})
 		return
+	}
+
+	//AFTER COMMIT → trigger summary pipeline hook (YOUR logic)
+	if h.onNoteCreated != nil {
+		h.onNoteCreated(created)
 	}
 
 	resp := normalizeNote(*created)

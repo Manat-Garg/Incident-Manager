@@ -13,10 +13,14 @@ type PluginRegistry struct {
 	ticketingPlugin        plugins.TicketingPlugin
 	notifierPlugin         plugins.NotifierPlugin
 	serviceDiscoveryPlugin plugins.ServiceDiscoveryPlugin
-	usersPlugin            plugins.UsersPlugin
-	bridgePlugins          map[string]plugins.BridgePlugin
-	governanceRules        map[string]plugins.GovernanceRule
-	mu                     sync.RWMutex
+
+	usersPlugin   plugins.UsersPlugin
+	summaryPlugin plugins.SummaryPlugin
+
+	bridgePlugins   map[string]plugins.BridgePlugin
+	governanceRules map[string]plugins.GovernanceRule
+
+	mu sync.RWMutex
 }
 
 // NewPluginRegistry creates a new plugin registry.
@@ -167,7 +171,6 @@ func (pr *PluginRegistry) ListBridgePlugins() []string {
 	return names
 }
 
-// RegisterUsersPlugin registers the Users plugin for user search.
 func (pr *PluginRegistry) RegisterUsersPlugin(plugin plugins.UsersPlugin) error {
 	pr.mu.Lock()
 	defer pr.mu.Unlock()
@@ -176,7 +179,6 @@ func (pr *PluginRegistry) RegisterUsersPlugin(plugin plugins.UsersPlugin) error 
 	return nil
 }
 
-// GetUsersPlugin returns the registered Users plugin.
 func (pr *PluginRegistry) GetUsersPlugin() (plugins.UsersPlugin, error) {
 	pr.mu.RLock()
 	defer pr.mu.RUnlock()
@@ -186,4 +188,23 @@ func (pr *PluginRegistry) GetUsersPlugin() (plugins.UsersPlugin, error) {
 	}
 
 	return pr.usersPlugin, nil
+}
+
+func (pr *PluginRegistry) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.summaryPlugin = p
+	return nil
+}
+
+func (pr *PluginRegistry) GetSummaryPlugin() (plugins.SummaryPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.summaryPlugin == nil {
+		return nil, fmt.Errorf("summary plugin not registered")
+	}
+
+	return pr.summaryPlugin, nil
 }

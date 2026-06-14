@@ -194,10 +194,16 @@ func (p *Plugin) ListServices(ctx context.Context) ([]string, error) {
 }
 
 func incidentSummary(incident *models.Incident) string {
+	base := incident.Title
 	if incident.DisplayID != "" {
-		return incident.Title + " (" + incident.DisplayID + ")"
+		base = incident.Title + " (" + incident.DisplayID + ")"
 	}
-	return incident.Title
+	for _, bridge := range incident.Bridges {
+		if bridge.URL != "" {
+			return base + " | Bridge: " + bridge.URL
+		}
+	}
+	return base
 }
 
 func dedupKeyForIncident(incident *models.Incident) string {
@@ -226,6 +232,15 @@ func customDetailsForIncident(incident *models.Incident) map[string]any {
 
 	if region := regionFromMetadata(incident.Metadata); region != "" {
 		customDetails["region"] = region
+	}
+
+	// Include the Teams bridge meeting URL so responders can join directly from the PagerDuty alert.
+	for _, bridge := range incident.Bridges {
+		if bridge.URL != "" {
+			customDetails["bridge_url"] = bridge.URL
+			customDetails["bridge_provider"] = bridge.Provider
+			break
+		}
 	}
 
 	return customDetails

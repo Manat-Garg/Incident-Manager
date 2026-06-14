@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func getIncidentSummary(c *gin.Context, db *gorm.DB, trigger func(uuid.UUID)) {
+func getIncidentSummary(c *gin.Context, db *gorm.DB) {
 	incidentID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid incident id"})
@@ -35,7 +35,6 @@ func getIncidentSummary(c *gin.Context, db *gorm.DB, trigger func(uuid.UUID)) {
 		"version":      latest.Version,
 		"status":       latest.Status,
 		"generated_at": latest.GeneratedAt,
-		"summary":      latest.SummaryJSON,
 		"summary_json": latest.SummaryJSON,
 	})
 }

@@ -57,8 +57,13 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 	var incidents []models.Incident
 
-	//IMPORTANT: preload bridges
-	if err := w.db.Preload("Bridges").Find(&incidents).Error; err != nil {
+	err := w.db.
+		Preload("Bridges").
+		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
+		Limit(100).
+		Find(&incidents).Error
+
+	if err != nil {
 		log.Println("teams poll: failed fetching incidents:", err)
 		return
 	}
@@ -82,7 +87,6 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 	for _, inc := range incidents {
 
-		//FETCH BOTH SOURCES
 		chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
 		transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
 
@@ -95,25 +99,41 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 		events := append(chatEvents, transcriptEvents...)
 
+		// collect IDs
+		ids := make([]string, 0, len(events))
+		for _, e := range events {
+			ids = append(ids, e.SourceID)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		// fetch existing
+		var existing []string
+		w.db.Model(&models.ContextEvent{}).
+			Where("source = ? AND source_id IN ?", "teams", ids).
+			Pluck("source_id", &existing)
+
+		// build lookup map
+		existingMap := make(map[string]bool)
+		for _, id := range existing {
+			existingMap[id] = true
+		}
+
 		newEvents := 0
 
 		for _, e := range events {
 
-			//DEDUP SAME AS JIRA
-			var count int64
-			w.db.Model(&models.ContextEvent{}).
-				Where("source = ? AND source_id = ?", "teams", e.SourceID).
-				Count(&count)
-
-			if count > 0 {
+			if existingMap[e.SourceID] {
 				continue
 			}
 
-			w.db.Create(&e)
+			if err := w.db.Create(&e).Error; err != nil {
+				log.Println("teams poll: failed to insert event:", err)
+				continue
+			}
 			newEvents++
 		}
 
-		//TRIGGER SUMMARY
 		if newEvents > 0 {
 			log.Println("teams events → triggering summary:", inc.ID)
 			w.summaryWorker.Trigger(inc.ID)

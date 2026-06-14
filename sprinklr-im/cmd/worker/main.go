@@ -10,7 +10,6 @@ import (
 	core "github.com/sprinklr/im-core/api"
 
 	"github.com/joho/godotenv"
-	"github.com/sprinklr/im-core/workers"
 
 	"github.com/sprinklr/sprinklr-im/db"
 	appAuthz "github.com/sprinklr/sprinklr-im/internal/authz"
@@ -110,8 +109,8 @@ func main() {
 
 	log.Println("worker starting...")
 
-	// Worker manager (CRITICAL FIX)
-	manager := workers.NewWorkerManager()
+	//Worker manager
+	manager := core.NewWorkerManager()
 
 	manager.Register(integrationWorker)
 	manager.Register(jiraPollWorker)

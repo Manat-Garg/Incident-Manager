@@ -20,7 +20,7 @@ func (p *TriggerProcessor) Start(ctx context.Context) {
 			continue
 		}
 
-		// ✅ simple pass-through (can add batching later)
+		//simple pass-through (can add batching later)
 		err = p.writer.WriteMessages(ctx, kafka.Message{
 			Key:   msg.Key,
 			Value: msg.Value,

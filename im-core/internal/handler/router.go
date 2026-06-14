@@ -160,7 +160,7 @@ func SetupRouter(
 	api.GET("/incidents/:id/summary",
 		middleware.RequirePermission("incident.read"),
 		func(c *gin.Context) {
-			getIncidentSummary(c, db, summaryTrigger)
+			getIncidentSummary(c, db)
 		},
 	)
 

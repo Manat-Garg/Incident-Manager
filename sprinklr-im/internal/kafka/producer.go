@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"os"
+
+	"crypto/tls"
 
 	"github.com/segmentio/kafka-go"
+	"github.com/segmentio/kafka-go/sasl/plain"
 )
 
 type Producer struct {
@@ -13,11 +17,24 @@ type Producer struct {
 }
 
 func NewProducer(brokers []string) *Producer {
+
+	transport := &kafka.Transport{}
+
+	if os.Getenv("ENV") == "prod" {
+		transport.TLS = &tls.Config{}
+
+		transport.SASL = plain.Mechanism{
+			Username: os.Getenv("KAFKA_USER"),
+			Password: os.Getenv("KAFKA_PASSWORD"),
+		}
+	}
+
 	return &Producer{
 		writer: &kafka.Writer{
-			Addr:     kafka.TCP(brokers...),
-			Topic:    "incident-context-events",
-			Balancer: &kafka.LeastBytes{},
+			Addr:      kafka.TCP(brokers...),
+			Topic:     "incident-context-events",
+			Balancer:  &kafka.LeastBytes{},
+			Transport: transport,
 		},
 	}
 }

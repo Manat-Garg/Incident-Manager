@@ -69,7 +69,10 @@ func GenerateSummary(prompt string) (map[string]interface{}, error) {
 	}
 
 	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+
+	clean := extractJSON(text)
+
+	if err := json.Unmarshal([]byte(clean), &parsed); err != nil {
 		return fallbackSummary(prompt, fmt.Errorf("failed to parse ollama JSON: %v", err))
 	}
 
@@ -90,4 +93,15 @@ func fallbackSummary(prompt string, err error) (map[string]interface{}, error) {
 		"confidence":      "low",
 		"missing_sources": []interface{}{"ollama_response_unavailable"},
 	}, nil
+}
+
+func extractJSON(text string) string {
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+
+	if start >= 0 && end > start {
+		return text[start : end+1]
+	}
+
+	return text
 }

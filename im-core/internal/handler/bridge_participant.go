@@ -30,9 +30,9 @@ func NewBridgeParticipantHandler(db *gorm.DB, svc *service.BridgeParticipantServ
 }
 
 type createBridgeRequest struct {
-	Name          string   `json:"name" binding:"required"`
-	GroupIDs      []string `json:"groupIds"`
-	Participants  []struct {
+	Name         string   `json:"name" binding:"required"`
+	GroupIDs     []string `json:"groupIds"`
+	Participants []struct {
 		ID          string `json:"id" binding:"required"`
 		DisplayName string `json:"displayName" binding:"required"`
 		Email       string `json:"email" binding:"required,email"`
@@ -159,11 +159,11 @@ func (h *BridgeParticipantHandler) ListBridges(c *gin.Context) {
 }
 
 func (h *BridgeParticipantHandler) AddParticipants(c *gin.Context) {
-	bridgeID, err := uuid.Parse(c.Param("bridgeId"))
+	bridge, err := h.loadIncidentBridge(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid bridge ID format"})
 		return
 	}
+	bridgeID := bridge.ID
 
 	var req addParticipantsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -214,11 +214,11 @@ func (h *BridgeParticipantHandler) AddParticipants(c *gin.Context) {
 }
 
 func (h *BridgeParticipantHandler) AddGroups(c *gin.Context) {
-	bridgeID, err := uuid.Parse(c.Param("bridgeId"))
+	bridge, err := h.loadIncidentBridge(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid bridge ID format"})
 		return
 	}
+	bridgeID := bridge.ID
 
 	var req addGroupsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -265,23 +265,11 @@ func (h *BridgeParticipantHandler) AddGroups(c *gin.Context) {
 }
 
 func (h *BridgeParticipantHandler) GetBridgeParticipants(c *gin.Context) {
-	bridgeID, err := uuid.Parse(c.Param("bridgeId"))
+	bridge, err := h.loadIncidentBridge(c)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid bridge ID format"})
 		return
 	}
-
-	var bridge models.Bridge
-	if err := h.db.First(&bridge, "id = ?", bridgeID).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{"error": "bridge not found"})
-			return
-		}
-		slog.ErrorContext(c.Request.Context(), "bridge participant handler: bridge lookup failed",
-			"bridge_id", bridgeID, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load bridge"})
-		return
-	}
+	bridgeID := bridge.ID
 
 	plugin, err := h.pluginRegistry.GetBridgePlugin(bridge.Provider)
 	if err != nil {
@@ -289,7 +277,7 @@ func (h *BridgeParticipantHandler) GetBridgeParticipants(c *gin.Context) {
 		return
 	}
 
-	participants, err := plugin.GetMeetingParticipants(c.Request.Context(), &bridge)
+	participants, err := plugin.GetMeetingParticipants(c.Request.Context(), bridge)
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(), "bridge participant handler: get participants failed",
 			"bridge_id", bridgeID, "error", err)
@@ -298,6 +286,51 @@ func (h *BridgeParticipantHandler) GetBridgeParticipants(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"participants": participants})
+}
+
+func (h *BridgeParticipantHandler) loadIncidentBridge(c *gin.Context) (*models.Bridge, error) {
+	incidentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid incident ID format"})
+		return nil, err
+	}
+
+	bridgeID, err := uuid.Parse(c.Param("bridgeId"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid bridge ID format"})
+		return nil, err
+	}
+
+	var incident models.Incident
+	if err := h.db.Select("id").First(&incident, "id = ?", incidentID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "incident not found"})
+			return nil, err
+		}
+		slog.ErrorContext(c.Request.Context(), "bridge participant handler: incident lookup failed",
+			"incident_id", incidentID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load incident"})
+		return nil, err
+	}
+
+	var bridge models.Bridge
+	if err := h.db.First(&bridge, "id = ?", bridgeID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "bridge not found"})
+			return nil, err
+		}
+		slog.ErrorContext(c.Request.Context(), "bridge participant handler: bridge lookup failed",
+			"incident_id", incidentID, "bridge_id", bridgeID, "error", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to load bridge"})
+		return nil, err
+	}
+
+	if bridge.IncidentID != incident.ID {
+		c.JSON(http.StatusNotFound, gin.H{"error": "bridge not found"})
+		return nil, gorm.ErrRecordNotFound
+	}
+
+	return &bridge, nil
 }
 
 func (h *BridgeParticipantHandler) splitGroupIDs(groupIDs []string) []string {

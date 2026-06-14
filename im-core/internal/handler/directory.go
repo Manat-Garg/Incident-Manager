@@ -30,20 +30,28 @@ type directoryGroupResponse struct {
 }
 
 func (h *DirectoryHandler) SearchUsers(c *gin.Context) {
+	if h.plugin == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "directory plugin not configured"})
+		return
+	}
+
 	query := c.Query("q")
 	if query == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "query parameter 'q' is required"})
 		return
 	}
 
-	slog.InfoContext(c.Request.Context(), "directory handler: search users",
+	slog.DebugContext(c.Request.Context(), "directory handler: search users",
 		"query", query,
+	)
+	slog.InfoContext(c.Request.Context(), "directory handler: search users",
+		"query_length", len(query),
 	)
 
 	users, err := h.plugin.SearchUsers(c.Request.Context(), query)
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(), "directory handler: search users failed",
-			"query", query,
+			"query_length", len(query),
 			"error", err,
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "user search failed"})
@@ -63,20 +71,28 @@ func (h *DirectoryHandler) SearchUsers(c *gin.Context) {
 }
 
 func (h *DirectoryHandler) SearchGroups(c *gin.Context) {
+	if h.plugin == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "directory plugin not configured"})
+		return
+	}
+
 	query := c.Query("q")
 	if query == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "query parameter 'q' is required"})
 		return
 	}
 
-	slog.InfoContext(c.Request.Context(), "directory handler: search groups",
+	slog.DebugContext(c.Request.Context(), "directory handler: search groups",
 		"query", query,
+	)
+	slog.InfoContext(c.Request.Context(), "directory handler: search groups",
+		"query_length", len(query),
 	)
 
 	groups, err := h.plugin.SearchGroups(c.Request.Context(), query)
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(), "directory handler: search groups failed",
-			"query", query,
+			"query_length", len(query),
 			"error", err,
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "group search failed"})
@@ -97,6 +113,11 @@ func (h *DirectoryHandler) SearchGroups(c *gin.Context) {
 }
 
 func (h *DirectoryHandler) GetGroupMembers(c *gin.Context) {
+	if h.plugin == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "directory plugin not configured"})
+		return
+	}
+
 	groupID := c.Param("id")
 	if groupID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "group ID is required"})

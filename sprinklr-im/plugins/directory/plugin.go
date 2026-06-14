@@ -16,7 +16,7 @@ type Plugin struct {
 
 // NewPlugin creates a new Entra ID Directory plugin.
 func NewPlugin(cfg *Config) *Plugin {
-	slog.Info("Directory plugin initialization",
+	slog.Debug("Directory plugin initialization",
 		"tenant_id", cfg.TenantID,
 		"client_id", cfg.ClientID,
 		"client_secret_configured", cfg.ClientSecret != "",
@@ -31,14 +31,17 @@ func NewPlugin(cfg *Config) *Plugin {
 
 // SearchUsers searches for users in the Entra ID tenant.
 func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.DirectoryUser, error) {
-	slog.InfoContext(ctx, "directory plugin: search users started",
+	slog.DebugContext(ctx, "directory plugin: search users started",
 		"query", query,
+	)
+	slog.InfoContext(ctx, "directory plugin: search users started",
+		"query_length", len(query),
 	)
 
 	graphUsers, err := p.graphClient.SearchUsers(ctx, query)
 	if err != nil {
 		slog.ErrorContext(ctx, "directory plugin: search users failed",
-			"query", query,
+			"query_length", len(query),
 			"error", err,
 		)
 		return nil, err
@@ -60,7 +63,7 @@ func (p *Plugin) SearchUsers(ctx context.Context, query string) ([]plugins.Direc
 	}
 
 	slog.InfoContext(ctx, "directory plugin: search users completed",
-		"query", query,
+		"query_length", len(query),
 		"result_count", len(results),
 	)
 
@@ -104,14 +107,17 @@ func (p *Plugin) GetUser(ctx context.Context, userID string) (*plugins.Directory
 
 // SearchGroups searches for groups in the Entra ID tenant.
 func (p *Plugin) SearchGroups(ctx context.Context, query string) ([]plugins.DirectoryGroup, error) {
-	slog.InfoContext(ctx, "directory plugin: search groups started",
+	slog.DebugContext(ctx, "directory plugin: search groups started",
 		"query", query,
+	)
+	slog.InfoContext(ctx, "directory plugin: search groups started",
+		"query_length", len(query),
 	)
 
 	graphGroups, err := p.graphClient.SearchGroups(ctx, query)
 	if err != nil {
 		slog.ErrorContext(ctx, "directory plugin: search groups failed",
-			"query", query,
+			"query_length", len(query),
 			"error", err,
 		)
 		return nil, err
@@ -127,7 +133,7 @@ func (p *Plugin) SearchGroups(ctx context.Context, query string) ([]plugins.Dire
 	}
 
 	slog.InfoContext(ctx, "directory plugin: search groups completed",
-		"query", query,
+		"query_length", len(query),
 		"result_count", len(results),
 	)
 

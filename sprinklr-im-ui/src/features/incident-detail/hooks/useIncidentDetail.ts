@@ -251,16 +251,7 @@ export function useIncidentDetail(
       try {
         const bridgesResponse = await getIncidentBridges(mapped.id);
         if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
-          const normalizedBridges = bridgesResponse.bridges.map((b) => ({
-            id: b.id,
-            title: (b.metadata as Record<string, unknown>)?.meeting_subject as string ?? b.externalId,
-            provider: b.provider,
-            url: b.url,
-            active: true,
-            startedAt: b.createdAt,
-            endedAt: undefined,
-            participants: extractBridgeParticipants(b.metadata),
-          }));
+          const normalizedBridges = bridgesResponse.bridges.map(normalizeBridgeFromApi);
           setBridges(normalizedBridges);
         } else {
           setBridges(bridgesFromApi);
@@ -338,16 +329,7 @@ export function useIncidentDetail(
     try {
       const bridgesResponse = await getIncidentBridges(mapped.id);
       if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
-        const normalizedBridges = bridgesResponse.bridges.map((b) => ({
-          id: b.id,
-          title: (b.metadata as Record<string, unknown>)?.meeting_subject as string ?? b.externalId,
-          provider: b.provider,
-          url: b.url,
-          active: true,
-          startedAt: b.createdAt,
-          endedAt: undefined,
-          participants: extractBridgeParticipants(b.metadata),
-        }));
+        const normalizedBridges = bridgesResponse.bridges.map(normalizeBridgeFromApi);
         setBridges(normalizedBridges);
       } else {
         setBridges(bridgesFromApi);
@@ -558,12 +540,13 @@ export function useIncidentDetail(
       groupIds: string[],
       individuals: PeoplePickerUser[]
     ): Promise<ParticipantResult | null> => {
+      if (!incident) return null;
       setBridgeLoading(true);
       try {
         let combinedResult: ParticipantResult = { added: [], skipped: [], failed: [] };
 
         if (individuals.length > 0) {
-          const individualsResult = await addBridgeParticipants(bridgeId, {
+          const individualsResult = await addBridgeParticipants(incident.id, bridgeId, {
             participants: individuals.map((u) => ({
               id: u.id,
               displayName: u.displayName,
@@ -576,7 +559,7 @@ export function useIncidentDetail(
         }
 
         if (groupIds.length > 0) {
-          const groupsResult = await addBridgeGroups(bridgeId, {
+          const groupsResult = await addBridgeGroups(incident.id, bridgeId, {
             groupIds,
           });
           combinedResult.added.push(...groupsResult.added);
@@ -594,7 +577,7 @@ export function useIncidentDetail(
         setBridgeLoading(false);
       }
     },
-    [refreshIncident, onError]
+    [incident, refreshIncident, onError]
   );
 
   const handleJoinBridge = useCallback((bridge: Bridge) => {
@@ -707,13 +690,17 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
   if (api.bridges && api.bridges.length > 0) {
     return api.bridges.map((b) => ({
       id: b.id,
+      incidentId: api.id ?? "",
       title: b.title,
       provider: b.provider,
+      externalId: "",
       url: b.url,
       purpose: b.purpose,
       active: b.active,
       startedAt: b.started_at,
       endedAt: b.ended_at,
+      metadata: {},
+      createdAt: b.started_at ?? "",
       participants: b.participants?.map((p) => ({
         participant_id: p.participant_id,
         name: p.name,
@@ -729,19 +716,45 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
     return [
       {
         id: metaBridge?.bridge_id ?? `${api.id ?? "inc"}-bridge-legacy`,
+        incidentId: api.id ?? "",
         title: metaBridge?.name ?? "Bridge Meeting",
         provider: "teams",
+        externalId: metaBridge?.bridge_id ?? "",
         url,
         purpose: "Incident coordination",
         active: true,
         startedAt: api.created_at,
         endedAt: undefined,
+        metadata: {},
+        createdAt: api.created_at ?? "",
         participants: [],
       },
     ];
   }
 
   return [];
+}
+
+function normalizeBridgeFromApi(bridge: Bridge): Bridge {
+  const raw = bridge as Bridge & {
+    incident_id?: string;
+    external_id?: string;
+    created_at?: string;
+  };
+  const externalId = bridge.externalId ?? raw.external_id ?? "";
+  const createdAt = bridge.createdAt ?? raw.created_at ?? "";
+
+  return {
+    ...bridge,
+    incidentId: bridge.incidentId ?? raw.incident_id ?? "",
+    externalId,
+    title: (bridge.metadata as Record<string, unknown>)?.meeting_subject as string ?? externalId,
+    active: true,
+    startedAt: createdAt,
+    endedAt: undefined,
+    createdAt,
+    participants: extractBridgeParticipants(bridge.metadata),
+  };
 }
 
 function extractBridgeParticipants(metadata: Record<string, unknown> | undefined): import("../../../types/bridge").BridgeParticipant[] {

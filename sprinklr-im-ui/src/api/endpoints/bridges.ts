@@ -23,25 +23,27 @@ export async function createBridge(
 }
 
 export async function addBridgeParticipants(
+  incidentId: string,
   bridgeId: string,
   input: AddParticipantsInput
 ): Promise<ParticipantResult> {
-  return request<ParticipantResult>(`/api/bridges/${bridgeId}/participants`, {
+  return request<ParticipantResult>(`/api/incidents/${incidentId}/bridges/${bridgeId}/participants`, {
     method: "POST",
     body: JSON.stringify(input),
   });
 }
 
 export async function addBridgeGroups(
+  incidentId: string,
   bridgeId: string,
   input: AddGroupsInput
 ): Promise<ParticipantResult> {
-  return request<ParticipantResult>(`/api/bridges/${bridgeId}/groups`, {
+  return request<ParticipantResult>(`/api/incidents/${incidentId}/bridges/${bridgeId}/groups`, {
     method: "POST",
     body: JSON.stringify(input),
   });
 }
 
-export async function getBridgeParticipants(bridgeId: string): Promise<{ participants: MeetingParticipant[] }> {
-  return request<{ participants: MeetingParticipant[] }>(`/api/bridges/${bridgeId}/participants`, { method: "GET" });
+export async function getBridgeParticipants(incidentId: string, bridgeId: string): Promise<{ participants: MeetingParticipant[] }> {
+  return request<{ participants: MeetingParticipant[] }>(`/api/incidents/${incidentId}/bridges/${bridgeId}/participants`, { method: "GET" });
 }

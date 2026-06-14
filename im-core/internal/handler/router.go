@@ -71,26 +71,31 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 	slog.Info("Stakeholder routes registered")
 
 	// Directory plugin routes (Entra ID user/group discovery)
-	directoryPlugin, err := registry.GetDirectoryPlugin()
+	directoryPlugin, directoryErr := registry.GetDirectoryPlugin()
+	if directoryErr == nil && directoryPlugin != nil {
+		directoryHandler := NewDirectoryHandler(directoryPlugin)
 
-	directoryHandler := NewDirectoryHandler(directoryPlugin)
+		api.GET("/directory/users/search",
+			middleware.RequirePermission("incident.read"),
+			directoryHandler.SearchUsers,
+		)
 
-	api.GET("/directory/users/search",
-		middleware.RequirePermission("incident.read"),
-		directoryHandler.SearchUsers,
-	)
+		api.GET("/directory/groups/search",
+			middleware.RequirePermission("bridge.manage"),
+			directoryHandler.SearchGroups,
+		)
 
-	api.GET("/directory/groups/search",
-		middleware.RequirePermission("bridge.manage"),
-		directoryHandler.SearchGroups,
-	)
+		api.GET("/directory/groups/:id/members",
+			middleware.RequirePermission("bridge.manage"),
+			directoryHandler.GetGroupMembers,
+		)
 
-	api.GET("/directory/groups/:id/members",
-		middleware.RequirePermission("bridge.manage"),
-		directoryHandler.GetGroupMembers,
-	)
-
-	slog.Info("Directory routes registered")
+		slog.Info("Directory routes registered")
+	} else {
+		slog.Warn("DirectoryPlugin not configured — /directory endpoints unavailable",
+			"error", directoryErr,
+		)
+	}
 
 	api.GET("/me", Me)
 
@@ -159,17 +164,17 @@ func SetupRouter(db *gorm.DB, registry *engine.PluginRegistry, authMiddleware gi
 		bridgeParticipantHandler.CreateBridge,
 	)
 
-	api.POST("/bridges/:bridgeId/participants",
+	api.POST("/incidents/:id/bridges/:bridgeId/participants",
 		middleware.RequirePermission("bridge.manage"),
 		bridgeParticipantHandler.AddParticipants,
 	)
 
-	api.POST("/bridges/:bridgeId/groups",
+	api.POST("/incidents/:id/bridges/:bridgeId/groups",
 		middleware.RequirePermission("bridge.manage"),
 		bridgeParticipantHandler.AddGroups,
 	)
 
-	api.GET("/bridges/:bridgeId/participants",
+	api.GET("/incidents/:id/bridges/:bridgeId/participants",
 		middleware.RequirePermission("bridge.manage"),
 		bridgeParticipantHandler.GetBridgeParticipants,
 	)

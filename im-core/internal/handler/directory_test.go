@@ -50,6 +50,21 @@ func TestDirectoryHandler_SearchUsers(t *testing.T) {
 	}
 }
 
+func TestDirectoryHandler_SearchUsers_NilPlugin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := NewDirectoryHandler(nil)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/directory/users/search?q=user", nil)
+
+	h.SearchUsers(c)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestDirectoryHandler_SearchGroups(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewDirectoryHandler(&fakeDirectoryPlugin{})

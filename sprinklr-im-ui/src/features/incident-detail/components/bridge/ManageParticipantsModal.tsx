@@ -35,7 +35,7 @@ export default function ManageParticipantsModal({
       try {
         setParticipantsLoading(true);
         setParticipantsError(null);
-        const res = await getBridgeParticipants(bridge.id);
+        const res = await getBridgeParticipants(bridge.incidentId, bridge.id);
         setCurrentParticipants(res.participants);
       } catch (err) {
         setParticipantsError("Failed to load participants");

@@ -14,6 +14,7 @@ import (
 	"github.com/sprinklr/im-core/internal/service"
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/im-core/plugins"
+	"github.com/stretchr/testify/require"
 	"gorm.io/datatypes"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -110,7 +111,7 @@ func setupBridgeHandlerTest(t *testing.T) (*gorm.DB, *testBridgePlugin, *BridgeP
 
 	plugin := &testBridgePlugin{name: "teams"}
 	registry := engine.NewPluginRegistry()
-	registry.RegisterBridgePlugin(plugin)
+	require.NoError(t, registry.RegisterBridgePlugin(plugin))
 
 	svc := service.NewBridgeParticipantService(db, registry)
 	handler := NewBridgeParticipantHandler(db, svc, registry)
@@ -200,15 +201,15 @@ func TestBridgeParticipantHandler_CreateBridge_DirectoryGroup(t *testing.T) {
 
 	plugin := &testBridgePlugin{name: "teams"}
 	registry := engine.NewPluginRegistry()
-	registry.RegisterBridgePlugin(plugin)
-	registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
+	require.NoError(t, registry.RegisterBridgePlugin(plugin))
+	require.NoError(t, registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
 		membersByGroup: map[string][]plugins.DirectoryUser{
 			"entra-group-1": {
 				{ID: "u1", DisplayName: "User One", Email: "user1@example.com"},
 				{ID: "u2", DisplayName: "User Two", Email: "user2@example.com"},
 			},
 		},
-	})
+	}))
 
 	svc := service.NewBridgeParticipantService(db, registry)
 	handler := NewBridgeParticipantHandler(db, svc, registry)
@@ -284,14 +285,14 @@ func TestBridgeParticipantHandler_CreateBridge_DirectoryGroupAndIndividuals(t *t
 
 	plugin := &testBridgePlugin{name: "teams"}
 	registry := engine.NewPluginRegistry()
-	registry.RegisterBridgePlugin(plugin)
-	registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
+	require.NoError(t, registry.RegisterBridgePlugin(plugin))
+	require.NoError(t, registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
 		membersByGroup: map[string][]plugins.DirectoryUser{
 			"entra-group-1": {
 				{ID: "u1", DisplayName: "User One", Email: "user1@example.com"},
 			},
 		},
-	})
+	}))
 
 	svc := service.NewBridgeParticipantService(db, registry)
 	handler := NewBridgeParticipantHandler(db, svc, registry)
@@ -339,14 +340,14 @@ func TestBridgeParticipantHandler_CreateBridge_DuplicateAcrossSources(t *testing
 
 	plugin := &testBridgePlugin{name: "teams"}
 	registry := engine.NewPluginRegistry()
-	registry.RegisterBridgePlugin(plugin)
-	registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
+	require.NoError(t, registry.RegisterBridgePlugin(plugin))
+	require.NoError(t, registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
 		membersByGroup: map[string][]plugins.DirectoryUser{
 			"entra-group-1": {
 				{ID: "u1", DisplayName: "User One", Email: "user1@example.com"},
 			},
 		},
-	})
+	}))
 
 	svc := service.NewBridgeParticipantService(db, registry)
 	handler := NewBridgeParticipantHandler(db, svc, registry)
@@ -390,8 +391,8 @@ func TestBridgeParticipantHandler_CreateBridge_MultipleDirectoryGroups(t *testin
 
 	plugin := &testBridgePlugin{name: "teams"}
 	registry := engine.NewPluginRegistry()
-	registry.RegisterBridgePlugin(plugin)
-	registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
+	require.NoError(t, registry.RegisterBridgePlugin(plugin))
+	require.NoError(t, registry.RegisterDirectoryPlugin(&testDirectoryPlugin{
 		membersByGroup: map[string][]plugins.DirectoryUser{
 			"entra-group-1": {
 				{ID: "u1", DisplayName: "User One", Email: "user1@example.com"},
@@ -400,7 +401,7 @@ func TestBridgeParticipantHandler_CreateBridge_MultipleDirectoryGroups(t *testin
 				{ID: "u2", DisplayName: "User Two", Email: "user2@example.com"},
 			},
 		},
-	})
+	}))
 
 	svc := service.NewBridgeParticipantService(db, registry)
 	handler := NewBridgeParticipantHandler(db, svc, registry)
@@ -465,7 +466,7 @@ func TestBridgeParticipantHandler_ListBridges(t *testing.T) {
 	}
 
 	var resp map[string]interface{}
-	json.Unmarshal(w.Body.Bytes(), &resp)
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 
 	bridges, ok := resp["bridges"].([]interface{})
 	if !ok {
@@ -474,5 +475,122 @@ func TestBridgeParticipantHandler_ListBridges(t *testing.T) {
 
 	if len(bridges) != 2 {
 		t.Fatalf("expected 2 bridges, got %d", len(bridges))
+	}
+}
+
+func TestBridgeParticipantHandler_AddParticipants_RejectsBridgeOutsideIncident(t *testing.T) {
+	db, plugin, handler := setupBridgeHandlerTest(t)
+
+	requestIncident := &models.Incident{ID: uuid.New(), Title: "Requested Incident"}
+	otherIncident := &models.Incident{ID: uuid.New(), Title: "Other Incident"}
+	db.Create(requestIncident)
+	db.Create(otherIncident)
+
+	bridge := &models.Bridge{
+		ID:         uuid.New(),
+		IncidentID: otherIncident.ID,
+		Provider:   "teams",
+		ExternalID: "meeting-1",
+		URL:        "https://meeting-1",
+		Metadata:   datatypes.JSONMap{},
+	}
+	db.Create(bridge)
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"participants": []map[string]interface{}{
+			{"id": "u1", "displayName": "User One", "email": "user1@example.com"},
+		},
+	})
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/api/incidents/"+requestIncident.ID.String()+"/bridges/"+bridge.ID.String()+"/participants", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{
+		{Key: "id", Value: requestIncident.ID.String()},
+		{Key: "bridgeId", Value: bridge.ID.String()},
+	}
+
+	handler.AddParticipants(c)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+	if plugin.addCount != 0 {
+		t.Fatalf("expected no participant additions, got %d", plugin.addCount)
+	}
+}
+
+func TestBridgeParticipantHandler_AddGroups_RejectsBridgeOutsideIncident(t *testing.T) {
+	db, plugin, handler := setupBridgeHandlerTest(t)
+
+	requestIncident := &models.Incident{ID: uuid.New(), Title: "Requested Incident"}
+	otherIncident := &models.Incident{ID: uuid.New(), Title: "Other Incident"}
+	db.Create(requestIncident)
+	db.Create(otherIncident)
+
+	bridge := &models.Bridge{
+		ID:         uuid.New(),
+		IncidentID: otherIncident.ID,
+		Provider:   "teams",
+		ExternalID: "meeting-1",
+		URL:        "https://meeting-1",
+		Metadata:   datatypes.JSONMap{},
+	}
+	db.Create(bridge)
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"groupIds": []string{"entra-group-1"},
+	})
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/api/incidents/"+requestIncident.ID.String()+"/bridges/"+bridge.ID.String()+"/groups", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Params = gin.Params{
+		{Key: "id", Value: requestIncident.ID.String()},
+		{Key: "bridgeId", Value: bridge.ID.String()},
+	}
+
+	handler.AddGroups(c)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+	if plugin.addCount != 0 {
+		t.Fatalf("expected no group member additions, got %d", plugin.addCount)
+	}
+}
+
+func TestBridgeParticipantHandler_GetBridgeParticipants_RejectsBridgeOutsideIncident(t *testing.T) {
+	db, _, handler := setupBridgeHandlerTest(t)
+
+	requestIncident := &models.Incident{ID: uuid.New(), Title: "Requested Incident"}
+	otherIncident := &models.Incident{ID: uuid.New(), Title: "Other Incident"}
+	db.Create(requestIncident)
+	db.Create(otherIncident)
+
+	bridge := &models.Bridge{
+		ID:         uuid.New(),
+		IncidentID: otherIncident.ID,
+		Provider:   "teams",
+		ExternalID: "meeting-1",
+		URL:        "https://meeting-1",
+		Metadata:   datatypes.JSONMap{},
+	}
+	db.Create(bridge)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/incidents/"+requestIncident.ID.String()+"/bridges/"+bridge.ID.String()+"/participants", nil)
+	c.Params = gin.Params{
+		{Key: "id", Value: requestIncident.ID.String()},
+		{Key: "bridgeId", Value: bridge.ID.String()},
+	}
+
+	handler.GetBridgeParticipants(c)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 }

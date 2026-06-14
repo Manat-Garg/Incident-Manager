@@ -61,13 +61,6 @@ type FailedRecord struct {
 	Error       string `json:"error"`
 }
 
-type bridgeParticipant struct {
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-	Source      string `json:"source"`
-	SourceID    string `json:"sourceId,omitempty"`
-}
-
 var (
 	ErrBridgeNotFound         = errors.New("bridge not found")
 	ErrPluginNotConfigured    = errors.New("bridge provider plugin not configured")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,8 +41,11 @@ type GraphMember struct {
 
 // GraphClient handles Microsoft Graph API calls for the Authentication Entra ID tenant.
 type GraphClient struct {
-	cfg        *Config
-	httpClient *http.Client
+	cfg            *Config
+	httpClient     *http.Client
+	accessToken    string
+	tokenExpiresAt time.Time
+	tokenMu        sync.Mutex
 }
 
 // NewGraphClient creates a new Graph client for the directory plugin.
@@ -54,13 +58,21 @@ func NewGraphClient(cfg *Config) *GraphClient {
 
 // acquireGraphToken obtains an app-only access token for the auth tenant.
 func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
+	gc.tokenMu.Lock()
+	defer gc.tokenMu.Unlock()
+
+	now := time.Now()
+	if gc.accessToken != "" && now.Add(5*time.Minute).Before(gc.tokenExpiresAt) {
+		return gc.accessToken, nil
+	}
+
 	form := url.Values{}
 	form.Set("client_id", gc.cfg.ClientID)
 	form.Set("client_secret", gc.cfg.ClientSecret)
 	form.Set("grant_type", "client_credentials")
 	form.Set("scope", gc.cfg.GraphScopes)
 
-	slog.Info("graph auth debug",
+	slog.Debug("graph auth debug",
 		"tenant_id_present", gc.cfg.TenantID != "",
 		"client_id_present", gc.cfg.ClientID != "",
 		"client_secret_present", gc.cfg.ClientSecret != "",
@@ -88,7 +100,10 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 		}
 	}()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := readGraphResponseBody(ctx, resp, "graph token request")
+	if err != nil {
+		return "", err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("graph token request failed",
@@ -108,6 +123,7 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 
 	var tokenResp struct {
 		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
 	}
 
 	if err := json.Unmarshal(body, &tokenResp); err != nil {
@@ -118,7 +134,14 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 		return "", errors.New("empty graph access token")
 	}
 
-	return tokenResp.AccessToken, nil
+	expiresIn := tokenResp.ExpiresIn
+	if expiresIn <= 0 {
+		expiresIn = 3600
+	}
+	gc.accessToken = tokenResp.AccessToken
+	gc.tokenExpiresAt = now.Add(time.Duration(expiresIn) * time.Second)
+
+	return gc.accessToken, nil
 }
 
 // SearchUsers searches for users in the Entra ID tenant by display name.
@@ -136,9 +159,12 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 
 	endpoint := fmt.Sprintf("%s/users?%s", gc.cfg.GraphAPIBaseURL, params.Encode())
 
-	slog.InfoContext(ctx, "directory graph: search users",
+	slog.DebugContext(ctx, "directory graph: search users",
 		"query", query,
 		"endpoint", endpoint,
+	)
+	slog.InfoContext(ctx, "directory graph: search users",
+		"query_length", len(query),
 	)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -159,7 +185,10 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readGraphResponseBody(ctx, resp, "directory graph: search users")
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("directory graph: search users failed",
@@ -177,7 +206,7 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 	}
 
 	slog.InfoContext(ctx, "directory graph: search users complete",
-		"query", query,
+		"query_length", len(query),
 		"result_count", len(result.Value),
 	)
 
@@ -191,7 +220,7 @@ func (gc *GraphClient) GetUser(ctx context.Context, userID string) (*GraphUser, 
 		return nil, err
 	}
 
-	endpoint := fmt.Sprintf("%s/users/%s?$select=id,displayName,mail,userPrincipalName", gc.cfg.GraphAPIBaseURL, userID)
+	endpoint := fmt.Sprintf("%s/users/%s?$select=id,displayName,mail,userPrincipalName", gc.cfg.GraphAPIBaseURL, url.PathEscape(userID))
 
 	slog.InfoContext(ctx, "directory graph: get user",
 		"user_id", userID,
@@ -215,7 +244,10 @@ func (gc *GraphClient) GetUser(ctx context.Context, userID string) (*GraphUser, 
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readGraphResponseBody(ctx, resp, "directory graph: get user")
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("directory graph: get user failed",
@@ -248,9 +280,12 @@ func (gc *GraphClient) SearchGroups(ctx context.Context, query string) ([]GraphG
 
 	endpoint := fmt.Sprintf("%s/groups?%s", gc.cfg.GraphAPIBaseURL, params.Encode())
 
-	slog.InfoContext(ctx, "directory graph: search groups",
+	slog.DebugContext(ctx, "directory graph: search groups",
 		"query", query,
 		"endpoint", endpoint,
+	)
+	slog.InfoContext(ctx, "directory graph: search groups",
+		"query_length", len(query),
 	)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -271,7 +306,10 @@ func (gc *GraphClient) SearchGroups(ctx context.Context, query string) ([]GraphG
 		}
 	}()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := readGraphResponseBody(ctx, resp, "directory graph: search groups")
+	if err != nil {
+		return nil, err
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		slog.Error("directory graph: search groups failed",
@@ -289,7 +327,7 @@ func (gc *GraphClient) SearchGroups(ctx context.Context, query string) ([]GraphG
 	}
 
 	slog.InfoContext(ctx, "directory graph: search groups complete",
-		"query", query,
+		"query_length", len(query),
 		"result_count", len(result.Value),
 	)
 
@@ -309,7 +347,7 @@ func (gc *GraphClient) GetGroupMembers(ctx context.Context, groupID string) ([]G
 	)
 
 	var allMembers []GraphMember
-	nextURL := fmt.Sprintf("%s/groups/%s/members?$select=id,displayName,mail,userPrincipalName", gc.cfg.GraphAPIBaseURL, groupID)
+	nextURL := fmt.Sprintf("%s/groups/%s/members?$select=id,displayName,mail,userPrincipalName", gc.cfg.GraphAPIBaseURL, url.PathEscape(groupID))
 
 	for nextURL != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, nextURL, nil)
@@ -325,8 +363,14 @@ func (gc *GraphClient) GetGroupMembers(ctx context.Context, groupID string) ([]G
 			return nil, err
 		}
 
-		respBody, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+		respBody, readErr := readGraphResponseBody(ctx, resp, "directory graph: get group members")
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			slog.Error("failed to close response body", "error", closeErr)
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
 
 		if resp.StatusCode != http.StatusOK {
 			slog.Error("directory graph: get group members failed",
@@ -355,4 +399,16 @@ func (gc *GraphClient) GetGroupMembers(ctx context.Context, groupID string) ([]G
 	)
 
 	return allMembers, nil
+}
+
+func readGraphResponseBody(ctx context.Context, resp *http.Response, operation string) ([]byte, error) {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.ErrorContext(ctx, operation+": read response body failed",
+			"status_code", resp.StatusCode,
+			"error", err,
+		)
+		return nil, fmt.Errorf("%s: read response body failed: status %d: %w", operation, resp.StatusCode, err)
+	}
+	return body, nil
 }

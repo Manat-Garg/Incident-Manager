@@ -21,7 +21,7 @@ type Plugin struct {
 
 // NewPlugin creates a new Microsoft Teams bridge plugin.
 func NewPlugin(cfg *Config) *Plugin {
-	slog.Info("Teams plugin initialization",
+	slog.Debug("Teams plugin initialization",
 		"tenant_id", cfg.TenantID,
 		"client_id", cfg.ClientID,
 		"client_secret_configured", cfg.ClientSecret != "",
@@ -29,7 +29,7 @@ func NewPlugin(cfg *Config) *Plugin {
 		"graph_api_base_url", cfg.GraphAPIBaseURL,
 		"token_endpoint_base_url", cfg.TokenEndpointBaseURL,
 	)
-	slog.Info("Teams config loaded",
+	slog.Debug("Teams config loaded",
 		"tenant_id", cfg.TenantID,
 		"client_id", cfg.ClientID,
 		"graph_scope", cfg.GraphScopes,

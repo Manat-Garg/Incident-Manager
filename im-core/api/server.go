@@ -238,17 +238,23 @@ func (s *Server) registerSummaryHooks(
 	})
 
 	incidentHandler.SetOnIncidentCreatedHook(func(incident *models.Incident) {
-		eventService.AddIncidentCreatedEvent(incident)
+		if err := eventService.AddIncidentCreatedEvent(incident); err != nil {
+			slog.Error("failed to add incident created event", "error", err)
+		}
 		trigger(incident.ID)
 	})
 
 	incidentHandler.SetOnIncidentUpdatedHook(func(id uuid.UUID) {
-		eventService.AddIncidentUpdatedEvent(id)
+		if err := eventService.AddIncidentUpdatedEvent(id); err != nil {
+			slog.Error("failed to add incident updated event", "error", err)
+		}
 		trigger(id)
 	})
 
 	incidentHandler.SetOnStateChangeHook(func(id uuid.UUID, from, to, author string) {
-		eventService.AddStateChangeEvent(id, from, to, author)
+		if err := eventService.AddStateChangeEvent(id, from, to, author); err != nil {
+			slog.Error("failed to add state change event", "error", err)
+		}
 		trigger(id)
 	})
 }

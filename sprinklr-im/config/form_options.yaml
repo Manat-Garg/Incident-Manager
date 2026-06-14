@@ -417,3 +417,21 @@ stakeholders:
       label: Product Owner
     - key: customer_success
       label: Customer Success
+
+impacts:
+  display_name: Impact
+  values:
+    - key: completely_unavailable
+      label: Completely Unavailable
+    - key: performance_degradation
+      label: Performance Degradation
+    - key: intermittent_impact
+      label: Intermittent Impact
+
+classifications:
+  display_name: Classification
+  values:
+    - key: in_scope_critical
+      label: In-Scope (Critical)
+    - key: out_of_scope_non_critical
+      label: Out of Scope (Non-Critical)

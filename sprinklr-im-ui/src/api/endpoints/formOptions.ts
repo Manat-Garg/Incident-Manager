@@ -22,6 +22,8 @@ export interface FormOptionsResponse {
   solutions: FormOptionsCategory;
   components: FormOptionsCategory;
   stakeholders: FormOptionsCategory;
+  impacts: FormOptionsCategory;
+  classifications: FormOptionsCategory;
 }
 
 export async function getFormOptions(): Promise<FormOptionsResponse> {

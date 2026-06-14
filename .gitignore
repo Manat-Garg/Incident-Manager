@@ -41,3 +41,6 @@ AGENTS.md
 # Build output of cmd/seed
 /seed
 /sprinklr-im/seed
+
+/worker
+/server 

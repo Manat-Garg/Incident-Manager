@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -70,7 +71,8 @@ func (c *Client) post(
 	}()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("jira api error: %s", resp.Status)
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("jira api error: %s: %s", resp.Status, string(body))
 	}
 
 	if out != nil {
@@ -112,7 +114,8 @@ func (c *Client) get(
 	}()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("jira api error: %s", resp.Status)
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("jira api error: %s: %s", resp.Status, string(body))
 	}
 
 	if out != nil {

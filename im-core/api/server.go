@@ -123,6 +123,10 @@ func (s *Server) RegisterUsersPlugin(p plugins.UsersPlugin) error {
 	return s.registry.RegisterUsersPlugin(p)
 }
 
+func (s *Server) RegisterDirectoryPlugin(p plugins.DirectoryPlugin) error {
+	return s.registry.RegisterDirectoryPlugin(p)
+}
+
 func (s *Server) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
 	return s.registry.RegisterSummaryPlugin(p)
 }

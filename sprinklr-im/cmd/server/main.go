@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sprinklr/sprinklr-im/db"
+	"github.com/sprinklr/sprinklr-im/plugins/directory"
 	"github.com/sprinklr/sprinklr-im/plugins/governance"
 	"github.com/sprinklr/sprinklr-im/plugins/pagerduty"
 	"github.com/sprinklr/sprinklr-im/plugins/summary"
@@ -78,6 +79,11 @@ func main() {
 
 	if err := server.RegisterUsersPlugin(teamsPlugin); err != nil {
 		log.Fatalf("failed to register users plugin: %v", err)
+	}
+
+	directoryCfg := directory.LoadConfigFromEnv()
+	if err := server.RegisterDirectoryPlugin(directory.NewPlugin(directoryCfg)); err != nil {
+		log.Fatalf("failed to register directory plugin: %v", err)
 	}
 
 	// Inject AUTH middleware (your key feature)

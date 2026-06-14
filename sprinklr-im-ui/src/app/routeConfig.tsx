@@ -29,6 +29,13 @@
 import type { ComponentType } from "react";
 import type { Permission } from "../rbac/types";
 
+/* Permission constants */
+import {
+  INCIDENT_LIST,
+  INCIDENT_CREATE,
+  INCIDENT_READ,
+} from "../rbac/permissions";
+
 /* Pages */
 import Dashboard from "../pages/Dashboard/index";
 import IncidentsList from "../pages/Incidents/index";
@@ -43,13 +50,6 @@ import Unauthorized from "../pages/Unauthorized/index";
 /* Icons */
 import { LayoutDashboard, Siren, Users, TrendingUp, FilePlus, FileSearch, ShieldAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-
-/* Permission constants */
-import {
-  INCIDENT_LIST,
-  INCIDENT_CREATE,
-  INCIDENT_READ,
-} from "../rbac/permissions";
 
 export interface RouteConfig {
   path: string;

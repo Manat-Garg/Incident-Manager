@@ -13,9 +13,9 @@ type PluginRegistry struct {
 	ticketingPlugin        plugins.TicketingPlugin
 	notifierPlugin         plugins.NotifierPlugin
 	serviceDiscoveryPlugin plugins.ServiceDiscoveryPlugin
-
-	usersPlugin   plugins.UsersPlugin
-	summaryPlugin plugins.SummaryPlugin
+	usersPlugin            plugins.UsersPlugin
+	directoryPlugin        plugins.DirectoryPlugin
+	summaryPlugin          plugins.SummaryPlugin
 
 	bridgePlugins   map[string]plugins.BridgePlugin
 	governanceRules map[string]plugins.GovernanceRule
@@ -188,6 +188,28 @@ func (pr *PluginRegistry) GetUsersPlugin() (plugins.UsersPlugin, error) {
 	}
 
 	return pr.usersPlugin, nil
+}
+
+// RegisterDirectoryPlugin registers the Directory plugin for Entra ID operations.
+func (pr *PluginRegistry) RegisterDirectoryPlugin(plugin plugins.DirectoryPlugin) error {
+	pr.mu.Lock()
+	defer pr.mu.Unlock()
+
+	pr.directoryPlugin = plugin
+	return nil
+}
+
+// GetDirectoryPlugin returns the registered Directory plugin.
+func (pr *PluginRegistry) GetDirectoryPlugin() (plugins.DirectoryPlugin, error) {
+	pr.mu.RLock()
+	defer pr.mu.RUnlock()
+
+	if pr.directoryPlugin == nil {
+		return nil, fmt.Errorf("directory plugin not registered")
+	}
+
+	return pr.directoryPlugin, nil
+
 }
 
 func (pr *PluginRegistry) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {

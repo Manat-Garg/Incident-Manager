@@ -9,4 +9,5 @@ type PluginRegistry interface {
 	GetNotifierPlugin() (NotifierPlugin, error)
 	GetSummaryPlugin() (SummaryPlugin, error)
 	GetUsersPlugin() (UsersPlugin, error)
+	GetDirectoryPlugin() (DirectoryPlugin, error)
 }

@@ -12,7 +12,12 @@ import {
   updateIncident,
   updateIncidentStatus,
 } from "../../../api/incidents";
-import { createBridge } from "../../../api/endpoints/bridges";
+import {
+  createBridge,
+  addBridgeParticipants,
+  addBridgeGroups,
+  getIncidentBridges,
+} from "../../../api/endpoints/bridges";
 import {
   Incident,
   IncidentDetailApi,
@@ -21,7 +26,8 @@ import {
   ImportantUrlRecord,
 } from "../../../types/incident";
 import type { StateTimingRecord } from "../../../types/timeline";
-import { Bridge, BridgeInput } from "../../../types/bridge";
+import { Bridge, ParticipantResult } from "../../../types/bridge";
+import type { PeoplePickerUser } from "../../../types/peoplePicker";
 import { Participant } from "../../../types/participant";
 import { TimelineEntry } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
@@ -252,7 +258,19 @@ export function useIncidentDetail(
       const mapped = mapIncidentDetailApiToIncident(api);
       setIncident(mapped);
       setMetadata(extractMetadata(api));
-      setBridges(extractBridges(api));
+
+      const bridgesFromApi = extractBridges(api);
+      try {
+        const bridgesResponse = await getIncidentBridges(mapped.id);
+        if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
+          const normalizedBridges = bridgesResponse.bridges.map(normalizeBridgeFromApi);
+          setBridges(normalizedBridges);
+        } else {
+          setBridges(bridgesFromApi);
+        }
+      } catch {
+        setBridges(bridgesFromApi);
+      }
 
       await Promise.allSettled([
         (async () => {
@@ -318,13 +336,18 @@ export function useIncidentDetail(
       };
     });
     setMetadata(extractMetadata(api));
-    setBridges(extractBridges(api));
 
+    const bridgesFromApi = extractBridges(api);
     try {
-      const items = await listActionItems(incidentId);
-      setActionItems(items);
-    } catch (err) {
-      console.error("Failed to refresh action items:", err);
+      const bridgesResponse = await getIncidentBridges(mapped.id);
+      if (bridgesResponse.bridges && bridgesResponse.bridges.length > 0) {
+        const normalizedBridges = bridgesResponse.bridges.map(normalizeBridgeFromApi);
+        setBridges(normalizedBridges);
+      } else {
+        setBridges(bridgesFromApi);
+      }
+    } catch {
+      setBridges(bridgesFromApi);
     }
   }, [incidentId]);
 
@@ -523,11 +546,23 @@ export function useIncidentDetail(
   }
 
   const handleAddBridge = useCallback(
-    async (input: BridgeInput) => {
+    async (
+      name: string,
+      groupIds: string[],
+      individuals: PeoplePickerUser[]
+    ) => {
       if (!incident) return;
       setBridgeLoading(true);
       try {
-        await createBridge(incident.id, input);
+        await createBridge(incident.id, {
+          name,
+          groupIds,
+          participants: individuals.map((u) => ({
+            id: u.id,
+            displayName: u.displayName,
+            email: u.email,
+          })),
+        });
         await refreshIncident();
       } catch (err) {
         console.error("Failed to create bridge:", err);
@@ -537,6 +572,52 @@ export function useIncidentDetail(
       }
     },
     [incident, refreshIncident]
+  );
+
+  const handleAddBridgeParticipants = useCallback(
+    async (
+      bridgeId: string,
+      groupIds: string[],
+      individuals: PeoplePickerUser[]
+    ): Promise<ParticipantResult | null> => {
+      if (!incident) return null;
+      setBridgeLoading(true);
+      try {
+        let combinedResult: ParticipantResult = { added: [], skipped: [], failed: [] };
+
+        if (individuals.length > 0) {
+          const individualsResult = await addBridgeParticipants(incident.id, bridgeId, {
+            participants: individuals.map((u) => ({
+              id: u.id,
+              displayName: u.displayName,
+              email: u.email,
+            })),
+          });
+          combinedResult.added.push(...individualsResult.added);
+          combinedResult.skipped.push(...individualsResult.skipped);
+          combinedResult.failed.push(...individualsResult.failed);
+        }
+
+        if (groupIds.length > 0) {
+          const groupsResult = await addBridgeGroups(incident.id, bridgeId, {
+            groupIds,
+          });
+          combinedResult.added.push(...groupsResult.added);
+          combinedResult.skipped.push(...groupsResult.skipped);
+          combinedResult.failed.push(...groupsResult.failed);
+        }
+
+        await refreshIncident();
+        return combinedResult;
+      } catch (err) {
+        console.error("Failed to add bridge participants:", err);
+        onError?.("Failed to add participants to bridge.");
+        return null;
+      } finally {
+        setBridgeLoading(false);
+      }
+    },
+    [incident, refreshIncident, onError]
   );
 
   const handleJoinBridge = useCallback((bridge: Bridge) => {
@@ -611,6 +692,7 @@ export function useIncidentDetail(
     handleUpdateMetadata,
     handleStatusTransition,
     handleAddBridge,
+    handleAddBridgeParticipants,
     handleJoinBridge,
     handleUpdateLifecycleTimestamp,
     lifecycleTimestamps,
@@ -656,13 +738,17 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
   if (api.bridges && api.bridges.length > 0) {
     return api.bridges.map((b) => ({
       id: b.id,
+      incidentId: api.id ?? "",
       title: b.title,
       provider: b.provider,
+      externalId: "",
       url: b.url,
       purpose: b.purpose,
       active: b.active,
       startedAt: b.started_at,
       endedAt: b.ended_at,
+      metadata: {},
+      createdAt: b.started_at ?? "",
       participants: b.participants?.map((p) => ({
         participant_id: p.participant_id,
         name: p.name,
@@ -678,17 +764,63 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
     return [
       {
         id: metaBridge?.bridge_id ?? `${api.id ?? "inc"}-bridge-legacy`,
+        incidentId: api.id ?? "",
         title: metaBridge?.name ?? "Bridge Meeting",
         provider: "teams",
+        externalId: metaBridge?.bridge_id ?? "",
         url,
         purpose: "Incident coordination",
         active: true,
         startedAt: api.created_at,
         endedAt: undefined,
+        metadata: {},
+        createdAt: api.created_at ?? "",
         participants: [],
       },
     ];
   }
 
   return [];
+}
+
+function normalizeBridgeFromApi(bridge: Bridge): Bridge {
+  const raw = bridge as Bridge & {
+    incident_id?: string;
+    external_id?: string;
+    created_at?: string;
+  };
+  const externalId = bridge.externalId ?? raw.external_id ?? "";
+  const createdAt = bridge.createdAt ?? raw.created_at ?? "";
+
+  return {
+    ...bridge,
+    incidentId: bridge.incidentId ?? raw.incident_id ?? "",
+    externalId,
+    title: (bridge.metadata as Record<string, unknown>)?.meeting_subject as string ?? externalId,
+    active: true,
+    startedAt: createdAt,
+    endedAt: undefined,
+    createdAt,
+    participants: extractBridgeParticipants(bridge.metadata),
+  };
+}
+
+function extractBridgeParticipants(metadata: Record<string, unknown> | undefined): import("../../../types/bridge").BridgeParticipant[] {
+  if (!metadata) return [];
+
+  const participants = metadata.participants;
+  if (!Array.isArray(participants)) return [];
+
+  return participants.map((p) => {
+    if (typeof p === "string") {
+      return { email: p, displayName: "", source: "legacy" };
+    }
+    const obj = p as Record<string, unknown>;
+    return {
+      email: (obj.email as string) ?? "",
+      displayName: (obj.displayName as string) ?? "",
+      source: (obj.source as "group" | "individual" | "legacy") ?? "legacy",
+      sourceId: obj.sourceId as string | undefined,
+    };
+  });
 }

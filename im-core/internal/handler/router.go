@@ -78,6 +78,33 @@ func SetupRouter(
 
 	slog.Info("Stakeholder routes registered")
 
+	// Directory plugin routes (Entra ID user/group discovery)
+	directoryPlugin, directoryErr := registry.GetDirectoryPlugin()
+	if directoryErr == nil && directoryPlugin != nil {
+		directoryHandler := NewDirectoryHandler(directoryPlugin)
+
+		api.GET("/directory/users/search",
+			middleware.RequirePermission("incident.read"),
+			directoryHandler.SearchUsers,
+		)
+
+		api.GET("/directory/groups/search",
+			middleware.RequirePermission("bridge.manage"),
+			directoryHandler.SearchGroups,
+		)
+
+		api.GET("/directory/groups/:id/members",
+			middleware.RequirePermission("bridge.manage"),
+			directoryHandler.GetGroupMembers,
+		)
+
+		slog.Info("Directory routes registered")
+	} else {
+		slog.Warn("DirectoryPlugin not configured — /directory endpoints unavailable",
+			"error", directoryErr,
+		)
+	}
+
 	api.GET("/me", Me)
 
 	api.GET("/workflow/states", getStates)
@@ -131,6 +158,36 @@ func SetupRouter(
 		middleware.RequirePermission("bridge.manage"),
 		incidentHandler.AddBridgeParticipant,
 	)
+
+	bridgeParticipantService := service.NewBridgeParticipantService(db, registry)
+	bridgeParticipantHandler := NewBridgeParticipantHandler(db, bridgeParticipantService, registry)
+
+	api.GET("/incidents/:id/bridges",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.ListBridges,
+	)
+
+	api.POST("/incidents/:id/bridges",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.CreateBridge,
+	)
+
+	api.POST("/incidents/:id/bridges/:bridgeId/participants",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.AddParticipants,
+	)
+
+	api.POST("/incidents/:id/bridges/:bridgeId/groups",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.AddGroups,
+	)
+
+	api.GET("/incidents/:id/bridges/:bridgeId/participants",
+		middleware.RequirePermission("bridge.manage"),
+		bridgeParticipantHandler.GetBridgeParticipants,
+	)
+
+	slog.Info("Bridge participant routes registered")
 
 	api.POST("/incidents/:id/transition",
 		middleware.RequirePermission("incident.transition"),

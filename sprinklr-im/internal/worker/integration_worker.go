@@ -24,7 +24,18 @@ const (
 
 	// Recover jobs stuck in RUNNING state
 	RunningJobTimeout = 15 * time.Minute
+
+	// notification.trigger waits for an in-flight bridge.create so the meeting
+	// URL is included in the alert. Bounded so a slow/failed bridge never blocks
+	// the notification indefinitely.
+	MaxBridgeWaitAttempts = 3
+	BridgeWaitInterval    = 5 * time.Second
 )
+
+// errDeferRetry signals that a job was intentionally rescheduled by its handler
+// (not a failure). handleJob treats it as a no-op: no attempt increment, no
+// backoff, no completion.
+var errDeferRetry = fmt.Errorf("job deferred")
 
 type IntegrationWorker struct {
 	db       *gorm.DB
@@ -288,6 +299,14 @@ func (w *IntegrationWorker) handleJob(
 			"unknown job type: %s",
 			job.Type,
 		)
+	}
+
+	// ------------------------------------------------------------
+	// Deferred (handler rescheduled the job itself — not a failure)
+	// ------------------------------------------------------------
+
+	if err == errDeferRetry {
+		return
 	}
 
 	// ------------------------------------------------------------
@@ -606,6 +625,26 @@ func (w *IntegrationWorker) handleNotificationTrigger(
 		return err
 	}
 
+	// Idempotency guard: never send the on-call notification more than once for
+	// an incident, even across retries, deferrals, or multiple worker replicas.
+	// Checked via raw SQL to avoid datatypes.JSONMap round-trip ambiguity.
+	if w.alreadyNotified(job.IncidentID) {
+		return nil
+	}
+
+	// If a bridge is still being created for this incident and its meeting URL
+	// isn't available yet, re-defer this notification (bounded) so the alert can
+	// include the join link. Real event ordering, not a fixed sleep — and only
+	// when a bridge is actually in flight.
+	if !incidentHasBridgeURL(&incident) && w.bridgeInFlight(job.IncidentID) {
+		if deferred, err := w.deferForBridge(job); err != nil {
+			return err
+		} else if deferred {
+			return errDeferRetry
+		}
+		// Max wait reached — fall through and notify without the bridge URL.
+	}
+
 	plugin, err := w.registry.GetNotifierPlugin()
 	if err != nil {
 		return err
@@ -628,6 +667,89 @@ func (w *IntegrationWorker) handleNotificationTrigger(
 		"notified_at": time.Now().UTC().Format(time.RFC3339),
 		"error":       "",
 	}, true)
+}
+
+// alreadyNotified reports whether the on-call notification has already been sent
+// for this incident (metadata.oncall_notify.status == "sent"). Queried via raw
+// SQL so the JSONB read is unambiguous regardless of struct round-tripping.
+func (w *IntegrationWorker) alreadyNotified(incidentID uuid.UUID) bool {
+	var sent bool
+	if err := w.db.Raw(
+		`SELECT COALESCE(metadata->'oncall_notify'->>'status', '') = 'sent' FROM incidents WHERE id = ?`,
+		incidentID,
+	).Scan(&sent).Error; err != nil {
+		// On a query error, don't block the notification.
+		return false
+	}
+	return sent
+}
+
+// incidentHasBridgeURL reports whether any bridge for the incident already has a
+// usable join URL.
+func incidentHasBridgeURL(incident *models.Incident) bool {
+	for _, bridge := range incident.Bridges {
+		if bridge.URL != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// bridgeInFlight reports whether a bridge.create job for the incident is still
+// pending or running, i.e. a meeting URL is expected to appear shortly.
+func (w *IntegrationWorker) bridgeInFlight(incidentID uuid.UUID) bool {
+	var count int64
+	err := w.db.
+		Model(&models.IntegrationJob{}).
+		Where("incident_id = ? AND type = ? AND status IN ?",
+			incidentID, "bridge.create", []string{string(models.JobPending), string(models.JobRunning)}).
+		Count(&count).Error
+	if err != nil {
+		// On a query error, don't block the notification.
+		return false
+	}
+	return count > 0
+}
+
+// deferForBridge reschedules the notification job to wait for an in-flight
+// bridge, up to MaxBridgeWaitAttempts. Returns (true, nil) when it deferred, or
+// (false, nil) when the wait budget is exhausted and the caller should notify
+// without the bridge URL.
+func (w *IntegrationWorker) deferForBridge(job *models.IntegrationJob) (bool, error) {
+	// Read the wait counter straight from JSONB. The claim path uses a raw
+	// `RETURNING *` scan that does not reliably round-trip jsonb into
+	// datatypes.JSONMap, so we must not trust the in-memory job.Metadata.
+	var waited int
+	if err := w.db.Raw(
+		`SELECT COALESCE((metadata->>'bridge_wait_attempts')::int, 0) FROM integration_jobs WHERE id = ?`,
+		job.ID,
+	).Scan(&waited).Error; err != nil {
+		return false, err
+	}
+
+	if waited >= MaxBridgeWaitAttempts {
+		return false, nil
+	}
+
+	// Atomically increment the counter and reschedule. jsonb_set avoids any
+	// Go-side serialization ambiguity.
+	nextRetry := time.Now().Add(BridgeWaitInterval)
+	if err := w.db.Exec(
+		`UPDATE integration_jobs
+		 SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{bridge_wait_attempts}',
+		         to_jsonb(COALESCE((metadata->>'bridge_wait_attempts')::int, 0) + 1)),
+		     status = ?, next_retry = ?, updated_at = ?
+		 WHERE id = ?`,
+		models.JobPending, nextRetry, time.Now(), job.ID,
+	).Error; err != nil {
+		return false, err
+	}
+
+	log.Printf(
+		"notification deferred for bridge: job_id=%s attempt=%d/%d retry_at=%v",
+		job.ID, waited+1, MaxBridgeWaitAttempts, nextRetry,
+	)
+	return true, nil
 }
 
 func (w *IntegrationWorker) handleNotificationResolve(

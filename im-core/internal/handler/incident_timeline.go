@@ -26,11 +26,15 @@ var validTimelineTypes = map[string]bool{
 }
 
 type IncidentTimelineHandler struct {
-	db *gorm.DB
+	db                *gorm.DB
+	onTimelineCreated func(entry *models.TimelineEntry)
 }
 
 func NewIncidentTimelineHandler(db *gorm.DB) *IncidentTimelineHandler {
 	return &IncidentTimelineHandler{db: db}
+}
+func (h *IncidentTimelineHandler) SetOnTimelineCreatedHook(fn func(entry *models.TimelineEntry)) {
+	h.onTimelineCreated = fn
 }
 
 type createTimelineEntryRequest struct {
@@ -235,6 +239,9 @@ func (h *IncidentTimelineHandler) CreateEntry(c *gin.Context) {
 		)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit timeline entry"})
 		return
+	}
+	if h.onTimelineCreated != nil {
+		h.onTimelineCreated(&entry)
 	}
 
 	c.JSON(http.StatusCreated, normalizeTimelineEntry(&entry))

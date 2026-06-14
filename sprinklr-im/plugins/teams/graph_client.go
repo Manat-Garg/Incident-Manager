@@ -108,11 +108,11 @@ func (gc *GraphClient) acquireGraphToken(ctx context.Context) (string, error) {
 }
 
 // CREATE MEETING
-func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (string, string, error) {
+func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (string, string, string, error) {
 
 	token, err := gc.acquireGraphToken(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	start := time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
@@ -139,7 +139,7 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 		bytes.NewBuffer(body),
 	)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -147,7 +147,7 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 
 	resp, err := gc.httpClient.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
@@ -158,26 +158,30 @@ func (gc *GraphClient) CreateMeeting(ctx context.Context, subject string) (strin
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		slog.Error("failed to read response body", "error", err)
-		return "", "", err
+		return "", "", "", err
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		slog.Error("graph create meeting failed",
 			"status_code", resp.StatusCode,
 		)
-		return "", "", fmt.Errorf("graph create meeting failed: status %d", resp.StatusCode)
+		return "", "", "", fmt.Errorf("graph create meeting failed: status %d", resp.StatusCode)
 	}
 
 	var meeting struct {
 		ID      string `json:"id"`
 		JoinURL string `json:"joinWebUrl"`
+
+		ChatInfo struct {
+			ThreadID string `json:"threadId"`
+		} `json:"chatInfo"`
 	}
 
 	if err := json.Unmarshal(respBody, &meeting); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
-	return meeting.JoinURL, meeting.ID, nil
+	return meeting.JoinURL, meeting.ID, meeting.ChatInfo.ThreadID, nil
 }
 
 // ADD PARTICIPANT
@@ -392,12 +396,14 @@ func (gc *GraphClient) getMeetingAttendees(
 }
 
 func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUser, error) {
+
 	token, err := gc.acquireGraphToken(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	filter := fmt.Sprintf("startswith(displayName,'%s')", strings.ReplaceAll(query, "'", "''"))
+
 	params := url.Values{}
 	params.Set("$filter", filter)
 	params.Set("$select", "id,displayName,mail,userPrincipalName")
@@ -425,7 +431,6 @@ func (gc *GraphClient) SearchUsers(ctx context.Context, query string) ([]GraphUs
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		slog.Error("failed to read response body", "error", err)
 		return nil, err
 	}
 
@@ -493,4 +498,146 @@ func (gc *GraphClient) GetMeetingParticipants(ctx context.Context, meetingID str
 	)
 
 	return participants, nil
+}
+
+func (gc *GraphClient) GetMeetingChatMessages(
+	ctx context.Context,
+	meetingID string,
+) ([]map[string]interface{}, error) {
+	token, err := gc.acquireGraphToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	url := fmt.Sprintf(
+		"%s/users/%s/onlineMeetings/%s/chatMessages",
+		gc.cfg.GraphAPIBaseURL,
+		gc.cfg.OrganizerID,
+		meetingID,
+	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := gc.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
+
+	var result struct {
+		Value []map[string]interface{} `json:"value"`
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+
+	return result.Value, nil
+}
+
+func (gc *GraphClient) GetTranscripts(
+	ctx context.Context,
+	meetingID string,
+) ([]map[string]interface{}, error) {
+
+	token, err := gc.acquireGraphToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	url := fmt.Sprintf(
+		"%s/users/%s/onlineMeetings/%s/transcripts",
+		gc.cfg.GraphAPIBaseURL,
+		gc.cfg.OrganizerID,
+		meetingID,
+	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := gc.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
+
+	var result struct {
+		Value []map[string]interface{} `json:"value"`
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+
+	return result.Value, nil
+}
+
+func (gc *GraphClient) GetTranscriptContent(
+	ctx context.Context,
+	meetingID, transcriptID string,
+) (string, error) {
+
+	token, err := gc.acquireGraphToken(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	url := fmt.Sprintf(
+		"%s/users/%s/onlineMeetings/%s/transcripts/%s/content",
+		gc.cfg.GraphAPIBaseURL,
+		gc.cfg.OrganizerID,
+		meetingID,
+		transcriptID,
+	)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := gc.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			slog.Error("failed to close response body", "error", err)
+		}
+	}()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+
+	return string(body), nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -70,7 +71,8 @@ func (c *Client) post(
 	}()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("jira api error: %s", resp.Status)
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("jira api error: %s: %s", resp.Status, string(body))
 	}
 
 	if out != nil {
@@ -112,7 +114,8 @@ func (c *Client) get(
 	}()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("jira api error: %s", resp.Status)
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("jira api error: %s: %s", resp.Status, string(body))
 	}
 
 	if out != nil {
@@ -267,4 +270,25 @@ func (c *Client) createComment(
 	}
 
 	return nil
+}
+
+func (c *Client) GetIssueComments(
+	ctx context.Context,
+	issueKey string,
+) ([]map[string]interface{}, error) {
+
+	var resp struct {
+		Comments []map[string]interface{} `json:"comments"`
+	}
+
+	err := c.get(
+		ctx,
+		fmt.Sprintf("/rest/api/3/issue/%s/comment", issueKey),
+		&resp,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return resp.Comments, nil
 }

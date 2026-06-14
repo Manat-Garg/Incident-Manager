@@ -49,6 +49,8 @@ export default function JiraExtendedDetailsSection({
     regionOptions,
     sourceOptions,
     componentOptions,
+    impactOptions,
+    classificationOptions,
   } = useFormOptions();
 
   const labelsFrom = (opts: { label: string }[]) => opts.map((o) => o.label);
@@ -67,6 +69,8 @@ export default function JiraExtendedDetailsSection({
     { key: "regions", label: "Region", isArray: true, options: labelsFrom(regionOptions) },
     { key: "sourceOfRequests", label: "Source of Request", isArray: true, options: labelsFrom(sourceOptions) },
     { key: "components", label: "Components", isArray: true, options: labelsFrom(componentOptions) },
+    { key: "impacts", label: "Impact", isArray: true, options: labelsFrom(impactOptions) },
+    { key: "classifications", label: "Classification", isArray: true, options: labelsFrom(classificationOptions) },
   ];
 
   const enterEdit = useCallback(() => {

@@ -1,27 +1,16 @@
 import { useState } from "react";
 import { TimelineEntry } from "../../../../types/timeline";
 import TimelineEventGroup from "../timeline/TimelineEventGroup";
-import TimelineEventEntry from "../timeline/TimelineEventEntry";
 
 const PREVIEW_COUNT = 2;
 
 type TimelineSectionProps = {
   timelineEntries: TimelineEntry[];
-  timelineTitle: string;
-  timelineDescription: string;
-  onTimelineTitleChange: (value: string) => void;
-  onTimelineDescriptionChange: (value: string) => void;
-  onAddEntry: () => void;
   loading?: boolean;
 };
 
 export default function TimelineSection({
   timelineEntries,
-  timelineTitle,
-  timelineDescription,
-  onTimelineTitleChange,
-  onTimelineDescriptionChange,
-  onAddEntry,
   loading = false,
 }: TimelineSectionProps) {
   const [expanded, setExpanded] = useState(false);
@@ -59,17 +48,6 @@ export default function TimelineSection({
           )}
         </>
       )}
-
-      <div className="timeline-form-wrapper">
-        <TimelineEventEntry
-          title={timelineTitle}
-          description={timelineDescription}
-          onTitleChange={onTimelineTitleChange}
-          onDescriptionChange={onTimelineDescriptionChange}
-          onSubmit={onAddEntry}
-          disabled={loading}
-        />
-      </div>
     </div>
   );
 }

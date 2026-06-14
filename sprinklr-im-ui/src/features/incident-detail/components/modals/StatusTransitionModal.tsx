@@ -17,23 +17,22 @@ export default function StatusTransitionModal({
   onCancel,
 }: StatusTransitionModalProps) {
   const [selectedState, setSelectedState] = useState<string | null>(null);
-  const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const currentState = incident?.state ?? "open";
   const nextStatuses = getAllowedTransitions(currentState, workflowConfig);
 
-  const canSubmit = Boolean(selectedState && description.trim().length > 0 && !isSubmitting);
+  const canSubmit = Boolean(selectedState && !isSubmitting);
 
   const handleSubmit = useCallback(async () => {
     if (!canSubmit || !incident || !selectedState) return;
     setIsSubmitting(true);
     try {
-      await onSubmit(selectedState, description.trim());
+      await onSubmit(selectedState, "");
     } finally {
       setIsSubmitting(false);
     }
-  }, [canSubmit, incident, selectedState, description, onSubmit]);
+  }, [canSubmit, incident, selectedState, onSubmit]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -102,22 +101,6 @@ export default function StatusTransitionModal({
                 ))}
               </div>
             )}
-          </div>
-
-          <div className="status-transition-description">
-            <label htmlFor="status-transition-description" className="status-updater-label">
-              Description <span className="status-transition-required" aria-hidden="true">*</span>
-            </label>
-            <textarea
-              id="status-transition-description"
-              className="search-input"
-              placeholder="Add a description about this status transition..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              disabled={isSubmitting}
-              rows={4}
-              aria-required="true"
-            />
           </div>
         </div>
 

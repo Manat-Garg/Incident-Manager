@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -14,6 +15,9 @@ import (
 	"github.com/sprinklr/im-core/internal/middleware"
 	"github.com/sprinklr/im-core/plugins"
 	"github.com/sprinklr/im-core/storage"
+
+	"github.com/google/uuid"
+	"github.com/sprinklr/im-core/models"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -33,6 +37,16 @@ type Server struct {
 	authMiddleware  gin.HandlerFunc
 	storageProvider storage.StorageProvider
 	routeRegistrar  RouteRegistrar
+
+	eventService interface {
+		AddNoteEvent(note *models.Note) error
+
+		AddTimelineEvent(entry *models.TimelineEntry) error
+		AddIncidentCreatedEvent(incident *models.Incident) error
+		AddIncidentUpdatedEvent(id uuid.UUID) error
+		AddStateChangeEvent(id uuid.UUID, from, to, author string) error
+	}
+	summaryTrigger func(uuid.UUID)
 }
 
 // avoid duplicated Claims definitions
@@ -113,6 +127,24 @@ func (s *Server) RegisterDirectoryPlugin(p plugins.DirectoryPlugin) error {
 	return s.registry.RegisterDirectoryPlugin(p)
 }
 
+func (s *Server) RegisterSummaryPlugin(p plugins.SummaryPlugin) error {
+	return s.registry.RegisterSummaryPlugin(p)
+}
+
+func (s *Server) SetSummaryDependencies(
+	eventService interface {
+		AddNoteEvent(note *models.Note) error
+		AddTimelineEvent(entry *models.TimelineEntry) error
+		AddIncidentCreatedEvent(incident *models.Incident) error
+		AddIncidentUpdatedEvent(id uuid.UUID) error
+		AddStateChangeEvent(id uuid.UUID, from, to, author string) error
+	},
+	trigger func(uuid.UUID),
+) {
+	s.eventService = eventService
+	s.summaryTrigger = trigger
+}
+
 /* ---------- AUTH + RBAC ---------- */
 
 func (s *Server) SetAuthMiddleware(mw gin.HandlerFunc) {
@@ -175,6 +207,62 @@ func (s *Server) InitializeEngine() error {
 	return nil
 }
 
+func (s *Server) registerSummaryHooks(
+	noteHandler interface {
+		SetOnNoteCreatedHook(func(*models.Note))
+	},
+	timelineHandler interface {
+		SetOnTimelineCreatedHook(func(*models.TimelineEntry))
+	},
+	incidentHandler interface {
+		SetOnIncidentCreatedHook(func(*models.Incident))
+		SetOnIncidentUpdatedHook(func(uuid.UUID))
+		SetOnStateChangeHook(func(uuid.UUID, string, string, string))
+	},
+) {
+	if s.eventService == nil || s.summaryTrigger == nil {
+		return
+	}
+
+	eventService := s.eventService
+	trigger := s.summaryTrigger
+
+	noteHandler.SetOnNoteCreatedHook(func(note *models.Note) {
+		if err := eventService.AddNoteEvent(note); err != nil {
+			slog.Error("failed to add note event", "error", err)
+		}
+		trigger(note.IncidentID)
+	})
+
+	timelineHandler.SetOnTimelineCreatedHook(func(entry *models.TimelineEntry) {
+		if err := eventService.AddTimelineEvent(entry); err != nil {
+			slog.Error("failed to add timeline event", "error", err)
+		}
+		trigger(entry.IncidentID)
+	})
+
+	incidentHandler.SetOnIncidentCreatedHook(func(incident *models.Incident) {
+		if err := eventService.AddIncidentCreatedEvent(incident); err != nil {
+			slog.Error("failed to add incident created event", "error", err)
+		}
+		trigger(incident.ID)
+	})
+
+	incidentHandler.SetOnIncidentUpdatedHook(func(id uuid.UUID) {
+		if err := eventService.AddIncidentUpdatedEvent(id); err != nil {
+			slog.Error("failed to add incident updated event", "error", err)
+		}
+		trigger(id)
+	})
+
+	incidentHandler.SetOnStateChangeHook(func(id uuid.UUID, from, to, author string) {
+		if err := eventService.AddStateChangeEvent(id, from, to, author); err != nil {
+			slog.Error("failed to add state change event", "error", err)
+		}
+		trigger(id)
+	})
+}
+
 /* ---------- RUN ---------- */
 
 // BuildHandler initializes the server and returns the HTTP handler without
@@ -183,7 +271,17 @@ func (s *Server) BuildHandler() (http.Handler, error) {
 	if err := s.Initialize(); err != nil {
 		return nil, err
 	}
-	return handler.SetupRouter(s.db, s.registry, s.authMiddleware, s.storageProvider, s.routeRegistrar), nil
+
+	router, noteHandler, timelineHandler, incidentHandler := handler.SetupRouter(
+		s.db,
+		s.registry,
+		s.authMiddleware,
+		s.storageProvider,
+		s.summaryTrigger,
+		s.routeRegistrar,
+	)
+	s.registerSummaryHooks(noteHandler, timelineHandler, incidentHandler)
+	return router, nil
 }
 
 func (s *Server) Run() error {
@@ -191,14 +289,16 @@ func (s *Server) Run() error {
 		return err
 	}
 
-	router := handler.SetupRouter(
+	router, noteHandler, timelineHandler, incidentHandler := handler.SetupRouter(
 		s.db,
 		s.registry,
 		s.authMiddleware,
 		s.storageProvider,
+		s.summaryTrigger,
 		s.routeRegistrar,
 	)
 
+	s.registerSummaryHooks(noteHandler, timelineHandler, incidentHandler)
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"

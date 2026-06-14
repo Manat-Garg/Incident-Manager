@@ -1,7 +1,6 @@
 import { useState } from "react";
-import SummaryTab from "./SummaryTab";
 import RCATab from "./RCATab";
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
 import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
@@ -13,7 +12,6 @@ import IncidentLifecyclePanel from "../../features/incident-detail/components/se
 import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
-import RCASection from "../../features/incident-detail/components/integrations/RCASection";
 // NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
 import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
@@ -27,9 +25,24 @@ import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 import { deriveTitleFromUrl } from "../../utils/normalize";
 
+function formatRelativeTime(value: string | null | undefined) {
+  if (!value) return "just now";
+
+  const diffMs = Date.now() - new Date(value).getTime();
+  const diffMinutes = Math.max(0, Math.floor(diffMs / 60000));
+
+  if (diffMinutes < 1) return "just now";
+  if (diffMinutes < 60) return `${diffMinutes} min ago`;
+
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours} hr ago`;
+
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} day${diffDays === 1 ? "" : "s"} ago`;
+}
+
 export default function IncidentDetail() {
   const { incidentID } = useParams<{ incidentID: string }>();
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
@@ -50,16 +63,9 @@ export default function IncidentDetail() {
     bridgeLoading,
     participantName,
     setParticipantName,
-    timelineTitle,
-    setTimelineTitle,
-    timelineDescription,
-    setTimelineDescription,
-    isRcaApproved,
     activeIncidentId,
     handleAddParticipant,
-    handleAddTimelineEntry,
     handleCreateNote,
-    handleApproveRCA,
     handleUpdateIncident,
     handleUpdateMetadata,
     handleStatusTransition,
@@ -72,10 +78,17 @@ export default function IncidentDetail() {
     metadata,
     refreshAttachments,
     attachmentsLoading,
+    summary,
+    summaryStatus,
+    summaryVersion,
+    summaryLoading,
+    summaryUpdatedAt,
     actionItems,
     handleCreateActionItem,
     handleUpdateActionItem,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
+
+  const summaryData = (summary ?? {}) as Record<string, unknown>;
 
   const {
     stakeholders,
@@ -121,10 +134,6 @@ export default function IncidentDetail() {
       addToast(message, "error");
       throw err;
     }
-  };
-
-  const handleOpenRca = () => {
-    navigate(`/incident/${activeIncidentId}/rca`);
   };
 
   const handleStatusSubmit = async (newState: string, description: string) => {
@@ -218,11 +227,6 @@ export default function IncidentDetail() {
             <div className="card-grid">
               <TimelineSection
                 timelineEntries={timelineEntries}
-                timelineTitle={timelineTitle}
-                timelineDescription={timelineDescription}
-                onTimelineTitleChange={setTimelineTitle}
-                onTimelineDescriptionChange={setTimelineDescription}
-                onAddEntry={handleAddTimelineEntry}
                 loading={loading}
               />
               <BridgesPanel
@@ -245,11 +249,6 @@ export default function IncidentDetail() {
                 incident={incident}
                 metadata={metadata}
                 onUpdateMetadata={handleUpdateMetadataBatch}
-              />
-              <RCASection
-                isRcaApproved={isRcaApproved}
-                onApproveRCA={handleApproveRCA}
-                onOpenRca={handleOpenRca}
               />
             </div>
 
@@ -291,11 +290,82 @@ export default function IncidentDetail() {
       )}
 
       {activeTab === "summary" && (
-        <SummaryTab
-          incident={incident}
-          bridgeStartedAt={bridges[0]?.startedAt}
-          onSummarySaved={(text) => setSavedSummaryText(text)}
-        />
+        <div className="document-tab">
+          <div className="document-tab-header">
+            <div>
+              <h2 className="document-tab-title">Live Summary</h2>
+              <p className="muted-text">Automatically refreshes every 30 minutes and on demand.</p>
+            </div>
+            <div className="muted-text">Status: {summaryStatus || "pending"}</div>
+          </div>
+          {summaryLoading ? (
+            <div className="document-tab-empty">
+              <p className="muted-text">Loading the latest summary…</p>
+            </div>
+          ) : summary ? (
+            <div className="card-grid">
+              <article className="card summary-card summary-card-surface">
+                <div className="summary-card-header">
+                  <div>
+                    <div className="summary-card-eyebrow">Live incident digest</div>
+                    <h3 className="card-title summary-card-title">Latest summary</h3>
+                    <p className="muted-text summary-card-subtitle">Version {summaryVersion ?? "—"} · {summaryStatus || "pending"}</p>
+                  </div>
+                  <div className="summary-meta-row">
+                    <span className="summary-meta-pill summary-meta-pill-blue">🕒 Updated {formatRelativeTime(summaryUpdatedAt)}</span>
+                    <span className="summary-meta-pill summary-meta-pill-green">● {summaryStatus || "pending"}</span>
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gap: "0.75rem" }}>
+                  {([
+                    ["🧭 Current state", summaryData.current_state],
+                    ["📌 What happened", summaryData.what_happened],
+                    ["📈 Current impact", summaryData.current_impact],
+                    ["✅ Actions taken", summaryData.actions_taken],
+                  ] as Array<[string, unknown]>).map(([label, value]) => value ? (
+                    <section key={label} className="summary-field-card">
+                      <strong className="summary-field-label">{label}</strong>
+                      <p className="summary-field-copy">{String(value)}</p>
+                    </section>
+                  ) : null)}
+
+                  <section className="summary-field-card">
+                    <strong className="summary-field-label">❓ Open questions</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.open_questions) && summaryData.open_questions.length > 0
+                        ? summaryData.open_questions.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>None noted yet.</li>}
+                    </ul>
+                  </section>
+
+                  <section className="summary-field-card">
+                    <strong className="summary-field-label">🛠️ Next steps</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.next_steps) && summaryData.next_steps.length > 0
+                        ? summaryData.next_steps.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>No next steps captured yet.</li>}
+                    </ul>
+                  </section>
+
+                  <section className="summary-field-card summary-field-card-warning">
+                    <strong className="summary-field-label">⚠️ Missing sources</strong>
+                    <ul className="summary-field-list">
+                      {Array.isArray(summaryData.missing_sources) && summaryData.missing_sources.length > 0
+                        ? summaryData.missing_sources.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
+                        : <li>No missing sources recorded.</li>}
+                    </ul>
+                  </section>
+                </div>
+              </article>
+            </div>
+          ) : (
+            <div className="document-tab-empty">
+              <p className="muted-text">No summary has been generated yet for this incident.</p>
+              <p className="muted-text">The worker will refresh it when new context is available.</p>
+            </div>
+          )}
+        </div>
       )}
 
       {activeTab === "rca" && (

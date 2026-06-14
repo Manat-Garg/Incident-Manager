@@ -7,6 +7,7 @@ type PluginRegistry interface {
 	GetTicketingPlugin() (TicketingPlugin, error)
 	GetBridgePlugin(provider string) (BridgePlugin, error)
 	GetNotifierPlugin() (NotifierPlugin, error)
+	GetSummaryPlugin() (SummaryPlugin, error)
 	GetUsersPlugin() (UsersPlugin, error)
 	GetDirectoryPlugin() (DirectoryPlugin, error)
 }

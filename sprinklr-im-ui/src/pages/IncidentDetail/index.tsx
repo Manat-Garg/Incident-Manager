@@ -220,6 +220,8 @@ export default function IncidentDetail() {
             workflowConfig={workflowConfig}
             onUpdateTimestamp={handleUpdateLifecycleTimestamp}
             onOpenStatusModal={() => setShowStatusModal(true)}
+            mttd={metadata.mttd}
+            onUpdateMetadata={handleUpdateMetadataBatch}
             loading={loading}
           />
 

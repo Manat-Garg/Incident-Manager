@@ -60,14 +60,14 @@ export default function BridgesPanel({
   return (
     <div className="bridges-panel surface-card">
       <div className="bridges-panel-header">
-        <h3>Bridges</h3>
+        <h3>Active Bridges</h3>
         <PermissionButton
           requires={BRIDGE_MANAGE}
           mode="hidden"
           className="topbar-button"
           onClick={() => setShowCreateModal(true)}
         >
-          Create Bridge
+          Add More
         </PermissionButton>
       </div>
 
@@ -96,6 +96,7 @@ export default function BridgesPanel({
             return (
               <div key={bridge.id} className="bridge-list-item">
                 <div className="bridge-list-item-info">
+                  <span className="bridge-active-dot" aria-hidden="true" title="Active" />
                   <span className="bridge-list-item-name">{bridge.title}</span>
                 </div>
                 <div className="bridge-list-item-actions">

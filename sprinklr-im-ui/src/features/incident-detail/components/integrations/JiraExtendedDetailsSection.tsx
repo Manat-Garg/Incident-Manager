@@ -96,6 +96,11 @@ export default function JiraExtendedDetailsSection({
           (patch as Record<string, unknown>)[key] = newVal;
         }
       }
+      // assigneeEmail isn't a fieldConfig entry, but it rides along with assignee
+      // so the backend can resolve the Jira accountId. Include it when assignee changed.
+      if ("assignee" in patch && draft.assigneeEmail !== undefined) {
+        patch.assigneeEmail = draft.assigneeEmail;
+      }
       if (Object.keys(patch).length > 0) {
         await onUpdateMetadata(patch);
       }
@@ -123,12 +128,18 @@ export default function JiraExtendedDetailsSection({
     const value = draft[field.key] ?? metadata[field.key];
 
     if (field.key === "assignee") {
+      const assigneeEmail = (draft.assigneeEmail ?? metadata.assigneeEmail) as string;
       return (
         <PeoplePicker
           value={(value as string)
-            ? { id: "", displayName: value as string, email: value as string }
+            ? { id: "", displayName: value as string, email: assigneeEmail || (value as string) }
             : null}
-          onChange={(user: PeoplePickerUser | null) => updateDraft("assignee", user?.displayName ?? "")}
+          onChange={(user: PeoplePickerUser | null) => {
+            // Save the display name (shown in the UI) AND the email — the backend
+            // resolves the email to a Jira accountId to set the ticket's Assignee.
+            updateDraft("assignee", user?.displayName ?? "");
+            updateDraft("assigneeEmail", user?.email ?? "");
+          }}
           placeholder="Assignee"
         />
       );

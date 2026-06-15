@@ -119,6 +119,7 @@ func backfillImportantURLs(incident *models.Incident) {
 var extendedDetailMetadataKeys = map[string]bool{
 	"additional_notes":      true,
 	"assignee":              true,
+	"assignee_email":        true,
 	"attachments":           true,
 	"causes":                true,
 	"components":            true,
@@ -127,6 +128,7 @@ var extendedDetailMetadataKeys = map[string]bool{
 	"impacted_environments": true,
 	"regions":               true,
 	"source_of_requests":    true,
+	"mttd":                  true,
 }
 
 func copyJSONMap(source datatypes.JSONMap) datatypes.JSONMap {

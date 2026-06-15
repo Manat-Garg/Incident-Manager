@@ -204,6 +204,7 @@ func buildStructuredADF(incident *models.Incident) map[string]any {
 
 type extendedDetails struct {
 	Assignee              string
+	AssigneeEmail         string
 	FunctionalSolutions   []string
 	Causes                []string
 	Customers             []string
@@ -235,6 +236,7 @@ func extractExtendedDetails(metadata map[string]interface{}) extendedDetails {
 	}
 
 	details.Assignee = extractString(extMap, "assignee")
+	details.AssigneeEmail = extractString(extMap, "assignee_email")
 	details.FunctionalSolutions = extractStringArray(extMap, "functional_solutions")
 	details.Causes = extractStringArray(extMap, "causes")
 	details.Customers = extractStringArray(extMap, "customers")

@@ -50,7 +50,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
   const isLocked = status === "approved";
   const isDirty = summary !== savedSummary;
   const sev = String(severity ?? "");
-  const sevClass = sev === "SEV1" || sev === "P1" ? "red" : sev === "SEV2" || sev === "P2" ? "orange" : "blue";
+  const sevClass = sev === "SEV0" || sev === "P0" ? "red" : sev === "SEV1" || sev === "P1" ? "orange" : "blue";
 
   // Load RCA from backend
   useEffect(() => {
@@ -253,7 +253,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
                 <button
                   className="rca-copy-btn"
                   type="button"
-                  onClick={() => navigator.clipboard?.writeText(summary).catch(() => {})}
+                  onClick={() => navigator.clipboard?.writeText(summary).catch(() => { })}
                   title="Copy"
                 >
                   ⧉

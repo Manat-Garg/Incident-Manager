@@ -35,8 +35,11 @@ export function rawStateToDisplayLabel(state: string): string {
 export function displayLabelToStateParam(label: string): string | undefined {
   if (!label || label === "All") return undefined;
   const raw = DISPLAY_TO_RAW_STATES[label];
-  if (!raw || raw.length === 0) return undefined;
-  return raw.join(",");
+  // Known grouped display label → its raw states.
+  if (raw) return raw.length === 0 ? undefined : raw.join(",");
+  // Otherwise treat the value as a raw workflow state name (from the workflow
+  // config) and pass it straight through to the ?state= query param.
+  return label;
 }
 
 /**

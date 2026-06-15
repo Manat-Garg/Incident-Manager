@@ -173,6 +173,23 @@ func (j *JiraPlugin) OnUpdated(
 		fields["labels"] = labels
 	}
 
+	// Sync the incident assignee into the Jira Assignee field (sidebar), not just
+	// the description body. Jira needs an accountId, so resolve it from the
+	// assignee's email. Skip silently if no email or no matching Jira user.
+	extDetails := extractExtendedDetails(incident.Metadata)
+	if extDetails.AssigneeEmail != "" {
+		accountID, lookupErr := j.client.findAccountIDByEmail(ctx, extDetails.AssigneeEmail)
+		if lookupErr != nil {
+			slog.Warn("jira update: assignee lookup failed — leaving assignee unchanged",
+				"issue", issueKey, "email", extDetails.AssigneeEmail, "error", lookupErr)
+		} else if accountID != "" {
+			fields["assignee"] = map[string]interface{}{"accountId": accountID}
+		} else {
+			slog.Warn("jira update: no Jira user found for assignee email",
+				"issue", issueKey, "email", extDetails.AssigneeEmail)
+		}
+	}
+
 	payload := map[string]interface{}{
 		"fields": fields,
 	}

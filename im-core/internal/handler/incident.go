@@ -60,13 +60,20 @@ func (h *IncidentHandler) SetOnStateChangeHook(fn func(uuid.UUID, string, string
 // ----------------------------------------------------------------
 
 func generateIncidentDisplayID(db *gorm.DB) (string, error) {
-	var count int64
+	// Derive the next ID from the highest existing INC-###### number rather than
+	// the row count: COUNT(*) desyncs from the real sequence as soon as any
+	// incident is deleted, producing IDs that collide with the unique constraint
+	// idx_incidents_display_id. MAX(suffix)+1 is gap-safe.
+	var maxNum int64
 
-	if err := db.Model(&models.Incident{}).Count(&count).Error; err != nil {
+	if err := db.Model(&models.Incident{}).
+		Where("display_id ~ '^INC-[0-9]+$'").
+		Select("COALESCE(MAX(CAST(SUBSTRING(display_id FROM 5) AS INTEGER)), 0)").
+		Scan(&maxNum).Error; err != nil {
 		return "", err
 	}
 
-	return fmt.Sprintf("INC-%06d", count+1), nil
+	return fmt.Sprintf("INC-%06d", maxNum+1), nil
 }
 
 // backfillImportantURLs populates ImportantURLs from metadata when DB records are absent.
@@ -112,6 +119,7 @@ func backfillImportantURLs(incident *models.Incident) {
 var extendedDetailMetadataKeys = map[string]bool{
 	"additional_notes":      true,
 	"assignee":              true,
+	"assignee_email":        true,
 	"attachments":           true,
 	"causes":                true,
 	"components":            true,
@@ -120,6 +128,7 @@ var extendedDetailMetadataKeys = map[string]bool{
 	"impacted_environments": true,
 	"regions":               true,
 	"source_of_requests":    true,
+	"mttd":                  true,
 }
 
 func copyJSONMap(source datatypes.JSONMap) datatypes.JSONMap {

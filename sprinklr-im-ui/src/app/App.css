@@ -4264,9 +4264,11 @@ h4 {
   0% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.35;
   }
+
   100% {
     opacity: 1;
   }
@@ -4484,8 +4486,8 @@ h4 {
 
 .lifecycle-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
   padding: 28px 32px 32px;
   border-top: 1px solid #d9dee6;
 }
@@ -4493,12 +4495,20 @@ h4 {
 .lifecycle-metric-card {
   display: grid;
   gap: 8px;
-  padding: 18px 16px;
+  padding: 16px 12px;
   border-radius: 8px;
   background: #ffffff;
   border: 1px solid #dfe4ea;
   text-align: center;
   box-shadow: 0 5px 14px rgba(15, 23, 42, 0.06);
+}
+
+.lifecycle-metric-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .lifecycle-metric-label {
@@ -4514,6 +4524,8 @@ h4 {
   font-weight: 700;
   color: #111827;
   font-family: var(--font-display);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Dark mode */
@@ -6017,7 +6029,10 @@ h4 {
 }
 
 .incident-detail .lifecycle-panel .lifecycle-metric-card {
+  padding: 14px 12px;
   min-width: 0;
+  gap: 4px;
+  text-align: center;
 }
 
 /* Timeline */
@@ -7575,7 +7590,7 @@ h6 {
 
 /* ── Page Title Standard ──
    24px / weight 600 / line-height: 1.2
-    Applies to all top-level page headings
+  Applies to all top-level page headings
 */
 .page-content>h1,
 .page-header h1,
@@ -12225,4 +12240,118 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── Active bridge: blinking blue bullet ── */
+.bridge-list-item-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bridge-active-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #1976d2;
+  flex-shrink: 0;
+  animation: bridge-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes bridge-blink {
+
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(25, 118, 210, 0.45);
+  }
+
+  50% {
+    opacity: 0.35;
+    box-shadow: 0 0 0 4px rgba(25, 118, 210, 0);
+  }
+}
+
+/* ── Dashboard active-incident filters ── */
+.dashboard-incident-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.dashboard-search-input {
+  flex: 1 1 260px;
+  min-width: 200px;
+  height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #E0E0E0;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #1f2937;
+  background: #ffffff;
+  outline: none;
+}
+
+.dashboard-search-input:focus {
+  border-color: #1976d2;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.12);
+}
+
+.dashboard-filter-select {
+  height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #E0E0E0;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #1f2937;
+  background: #ffffff;
+  cursor: pointer;
+  outline: none;
+}
+
+.dashboard-filter-select:focus {
+  border-color: #1976d2;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.12);
+}
+
+/* ── Lifecycle: manual editable MTTD input ── */
+.lifecycle-mttd-input {
+  width: min(100%, 120px);
+  box-sizing: border-box;
+  height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #1976d2;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2937;
+  background: #ffffff;
+  outline: none;
+}
+
+.lifecycle-mttd-input:focus {
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.12);
+}
+
+/* ── Lifecycle metric: always-visible faded definition ── */
+.lifecycle-metric-definition {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: #9ca3af;
+  opacity: 0.75;
+}
+
+/* ── Dashboard workflow metric: faded always-on definition ── */
+.workflow-metric-card .metric-definition {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #9ca3af;
+  opacity: 0.8;
 }

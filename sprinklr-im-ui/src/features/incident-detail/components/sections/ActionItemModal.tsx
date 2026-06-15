@@ -7,6 +7,7 @@ import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 type ActionItemModalProps =
   | {
     mode: "create";
+    defaultAssignee?: string;
     onSubmit: (payload: { title: string; description: string; assignee: string; due_date: string }) => Promise<void>;
     onCancel: () => void;
   }
@@ -32,6 +33,8 @@ function assigneeToUser(assignee: string): PeoplePickerUser | null {
 export default function ActionItemModal(props: ActionItemModalProps) {
   const { mode, onCancel, onSubmit } = props;
   const item = mode === "edit" ? props.item : null;
+
+  const defaultAssignee = mode === "create" ? props.defaultAssignee ?? "" : "";
 
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");

@@ -12,10 +12,10 @@ func TestMapSeverityToPriority(t *testing.T) {
 		severity string
 		expected string
 	}{
-		{"SEV1", "Highest"},
-		{"SEV2", "High"},
-		{"SEV3", "Medium"},
-		{"SEV4", "Low"},
+		{"SEV0", "Critical"},
+		{"SEV1", "Major"},
+		{"SEV2", "Medium"},
+		{"SEV3", "Minor"},
 		{"", "Medium"},
 		{"UNKNOWN", "Medium"},
 	}
@@ -531,10 +531,10 @@ func TestBuildContext_SeverityMapping(t *testing.T) {
 		severity         string
 		expectedPriority string
 	}{
-		{"SEV1", "Highest"},
-		{"SEV2", "High"},
-		{"SEV3", "Medium"},
-		{"SEV4", "Low"},
+		{"SEV0", "Critical"},
+		{"SEV1", "Major"},
+		{"SEV2", "Medium"},
+		{"SEV3", "Minor"},
 		{"", "Medium"},
 	}
 

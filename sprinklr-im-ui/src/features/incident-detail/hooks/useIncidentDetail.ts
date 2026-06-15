@@ -42,6 +42,7 @@ import { WorkflowConfig } from "../../../types/workflow";
 
 export type OperationalMetadata = {
   assignee: string;
+  assigneeEmail: string;
   service: string;
   team: string;
   impactSummary: string;
@@ -54,10 +55,12 @@ export type OperationalMetadata = {
   sourceOfRequests: string[];
   impacts: string[];
   classifications: string[];
+  mttd: string;
 };
 
 const initialMetadata: OperationalMetadata = {
   assignee: "",
+  assigneeEmail: "",
   service: "",
   team: "",
   impactSummary: "",
@@ -70,6 +73,7 @@ const initialMetadata: OperationalMetadata = {
   sourceOfRequests: [],
   impacts: [],
   classifications: [],
+  mttd: "",
 };
 
 const INTEGRATION_POLL_INTERVAL_MS = 3000;
@@ -153,6 +157,8 @@ function buildMetadataPatch(
 
   const metaStringMap: Record<string, string> = {
     assignee: "assignee",
+    assigneeEmail: "assignee_email",
+    mttd: "mttd",
     impactSummary: "additional_notes",
   };
 
@@ -721,6 +727,7 @@ function extractMetadata(api: IncidentDetailApi): OperationalMetadata {
 
   return {
     assignee: (flat as Record<string, unknown>).assignee as string ?? "",
+    assigneeEmail: (flat as Record<string, unknown>).assignee_email as string ?? "",
     service: api.service ?? "",
     team: api.team ?? "",
     impactSummary: (flat as Record<string, unknown>).additional_notes as string ?? "",
@@ -733,6 +740,7 @@ function extractMetadata(api: IncidentDetailApi): OperationalMetadata {
     sourceOfRequests: (flat as Record<string, unknown>).source_of_requests as string[] ?? [],
     impacts: (flat as Record<string, unknown>).impacts as string[] ?? [],
     classifications: (flat as Record<string, unknown>).classifications as string[] ?? [],
+    mttd: (flat as Record<string, unknown>).mttd as string ?? "",
   };
 }
 

@@ -22,21 +22,20 @@ export default function IncidentsTable({ isLoading, error, incidents, onSelectIn
             <th>Service</th>
             <th>Team</th>
             <th>Started At</th>
-            <th>Affected Users</th>
             <th>Info</th>
           </tr>
         </thead>
         <tbody>
           {isLoading && (
             <tr>
-              <td className="muted-text" colSpan={9}>
+              <td className="muted-text" colSpan={8}>
                 Loading incidents...
               </td>
             </tr>
           )}
           {!isLoading && incidents.length === 0 && (
             <tr>
-              <td className="muted-text" colSpan={9}>
+              <td className="muted-text" colSpan={8}>
                 {error ?? "No incidents found."}
               </td>
             </tr>
@@ -70,7 +69,6 @@ export default function IncidentsTable({ isLoading, error, incidents, onSelectIn
                 <td className="muted-text">{incident.service}</td>
                 <td className="muted-text">{incident.team}</td>
                 <td className="muted-text">{incident.startedAt}</td>
-                <td>{incident.affectedUsers || "-"}</td>
                 <td>
                   <span className={`info-pill ${incident.info.toLowerCase()}`}>{incident.info}</span>
                 </td>

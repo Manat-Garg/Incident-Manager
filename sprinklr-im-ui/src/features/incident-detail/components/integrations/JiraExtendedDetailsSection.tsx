@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Incident } from "../../../../types/incident";
 import { OperationalMetadata } from "../../hooks/useIncidentDetail";
 import { mapIncidentToJira } from "../../utils/integrations";
@@ -7,6 +7,7 @@ import DetailLink from "../../../../components/shared/DetailLink";
 import { useCan } from "../../../../rbac/hooks";
 import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 import { useFormOptions } from "../../../incident-form/hooks/useFormOptions";
+import { getCustomers } from "../../../../api/endpoints/customers";
 import PeoplePicker from "../../../../components/common/PeoplePicker";
 import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 
@@ -40,6 +41,48 @@ export default function JiraExtendedDetailsSection({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Partial<OperationalMetadata>>({});
+  // Customer options come from the customers directory (same source as the
+  // Customers page) via server-side search — there are thousands, so we query
+  // the API as the user types rather than loading them all.
+  const [customerResults, setCustomerResults] = useState<string[]>([]);
+  const customerSearchTimer = useRef<number | null>(null);
+  const latestQuery = useRef<string>("");
+
+  const fetchCustomers = useCallback((q: string) => {
+    getCustomers({ page: 1, page_size: 50, q: q.trim() || undefined })
+      .then((res) => {
+        if (latestQuery.current !== q) return;
+        const names = Array.from(
+          new Set(res.customers.map((c) => c.name).filter((n): n is string => !!n))
+        );
+        setCustomerResults(names);
+      })
+      .catch(() => {
+        if (latestQuery.current !== q) return;
+        setCustomerResults([]);
+      });
+  }, []);
+
+  // Initial customer list (unfiltered) so the dropdown isn't empty on open.
+  useEffect(() => {
+    latestQuery.current = "";
+    fetchCustomers("");
+  }, [fetchCustomers]);
+
+  // Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (customerSearchTimer.current) {
+        window.clearTimeout(customerSearchTimer.current);
+      }
+    };
+  }, []);
+
+  const handleCustomerSearch = useCallback((q: string) => {
+    latestQuery.current = q;
+    if (customerSearchTimer.current) window.clearTimeout(customerSearchTimer.current);
+    customerSearchTimer.current = window.setTimeout(() => fetchCustomers(q), 250);
+  }, [fetchCustomers]);
 
   const {
     solutionOptions,
@@ -64,7 +107,7 @@ export default function JiraExtendedDetailsSection({
     { key: "assignee", label: "Assignee", isArray: false },
     { key: "functionalSolutions", label: "Functional Solution", isArray: true, options: labelsFrom(solutionOptions) },
     { key: "causes", label: "Cause", isArray: true, options: labelsFrom(causeOptions) },
-    { key: "customers", label: "Customer/s", isArray: true, options: labelsFrom(extendedCustomerOptions) },
+    { key: "customers", label: "Customer/s", isArray: true, options: customerResults.length ? customerResults : labelsFrom(extendedCustomerOptions) },
     { key: "impactedEnvironments", label: "Impacted Environment/s", isArray: true, options: labelsFrom(environmentOptions) },
     { key: "regions", label: "Region", isArray: true, options: labelsFrom(regionOptions) },
     { key: "sourceOfRequests", label: "Source of Request", isArray: true, options: labelsFrom(sourceOptions) },
@@ -96,6 +139,11 @@ export default function JiraExtendedDetailsSection({
           (patch as Record<string, unknown>)[key] = newVal;
         }
       }
+      // assigneeEmail isn't a fieldConfig entry, but it rides along with assignee
+      // so the backend can resolve the Jira accountId. Include it when assignee changed.
+      if ("assignee" in patch && draft.assigneeEmail !== undefined) {
+        patch.assigneeEmail = draft.assigneeEmail;
+      }
       if (Object.keys(patch).length > 0) {
         await onUpdateMetadata(patch);
       }
@@ -123,13 +171,37 @@ export default function JiraExtendedDetailsSection({
     const value = draft[field.key] ?? metadata[field.key];
 
     if (field.key === "assignee") {
+      const assigneeEmail = (draft.assigneeEmail ?? metadata.assigneeEmail) as string;
       return (
         <PeoplePicker
           value={(value as string)
-            ? { id: "", displayName: value as string, email: value as string }
+            ? { id: "", displayName: value as string, email: assigneeEmail || (value as string) }
             : null}
-          onChange={(user: PeoplePickerUser | null) => updateDraft("assignee", user?.displayName ?? "")}
+          onChange={(user: PeoplePickerUser | null) => {
+            // Save the display name (shown in the UI) AND the email — the backend
+            // resolves the email to a Jira accountId to set the ticket's Assignee.
+            updateDraft("assignee", user?.displayName ?? "");
+            updateDraft("assigneeEmail", user?.email ?? "");
+          }}
           placeholder="Assignee"
+        />
+      );
+    }
+
+    const selected = (value as string[]) ?? [];
+
+    if (field.key === "customers") {
+      // Server-side search: results from the API plus any already-selected
+      // customers (so their chips still render even when not in the results).
+      const options = Array.from(new Set([...selected, ...(field.options ?? [])]));
+      return (
+        <MultiSelect
+          label={field.label}
+          options={options}
+          values={selected}
+          onChange={(vals) => updateDraft(field.key, vals)}
+          onSearch={handleCustomerSearch}
+          placeholder="Search customers…"
         />
       );
     }
@@ -138,7 +210,7 @@ export default function JiraExtendedDetailsSection({
       <MultiSelect
         label={field.label}
         options={field.options ?? []}
-        values={(value as string[]) ?? []}
+        values={selected}
         onChange={(vals) => updateDraft(field.key, vals)}
         placeholder={`Select ${field.label.toLowerCase()}`}
       />

@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -80,6 +82,38 @@ func (c *Client) post(
 	}
 
 	return nil
+}
+
+// findAccountIDByEmail resolves a Jira account ID from an email address via the
+// user-search API. Jira's assignee field requires an accountId, not a name/email.
+// Returns "" (no error) when no matching user is found, so the caller can skip
+// setting the assignee rather than failing the whole sync.
+func (c *Client) findAccountIDByEmail(ctx context.Context, email string) (string, error) {
+	if email == "" {
+		return "", nil
+	}
+
+	var users []struct {
+		AccountID    string `json:"accountId"`
+		EmailAddress string `json:"emailAddress"`
+		DisplayName  string `json:"displayName"`
+	}
+
+	path := "/rest/api/3/user/search?query=" + url.QueryEscape(email)
+	if err := c.get(ctx, path, &users); err != nil {
+		return "", err
+	}
+
+	// Prefer an exact email match; fall back to the first result.
+	for _, u := range users {
+		if strings.EqualFold(u.EmailAddress, email) {
+			return u.AccountID, nil
+		}
+	}
+	if len(users) > 0 {
+		return users[0].AccountID, nil
+	}
+	return "", nil
 }
 
 // - FIXED GET (no marshal here but clean)

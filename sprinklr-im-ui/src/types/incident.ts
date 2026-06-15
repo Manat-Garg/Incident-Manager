@@ -6,10 +6,10 @@ import type { Note } from "./note";
 export type { StateTimingRecordBase as StateTimingRecord };
 
 export type IncidentSeverity =
+  | "SEV0"
   | "SEV1"
   | "SEV2"
-  | "SEV3"
-  | "SEV4";
+  | "SEV3";
 
 export type IncidentState = string;
 

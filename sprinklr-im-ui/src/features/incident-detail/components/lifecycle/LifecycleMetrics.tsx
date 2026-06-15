@@ -3,28 +3,67 @@ import { LifecycleMetric } from "../../utils/lifecycle";
 
 type LifecycleMetricsProps = {
   metrics: LifecycleMetric[] | null;
+  // MTTD is a manually-entered value (no calculation), rendered before MTTM.
+  mttd?: string;
+  isEditing?: boolean;
+  onMttdChange?: (value: string) => void;
 };
 
-const FALLBACK_METRICS: LifecycleMetric[] = [
-  { label: "MTTM", valueMs: null },
-  { label: "MTTS", valueMs: null },
-  { label: "MTTR", valueMs: null },
-  { label: "MTTC", valueMs: null },
+// The metrics we show, in order, each with a definition rendered (faded) under
+// the value at all times. MTTS is intentionally excluded. MTTD is manual.
+const METRIC_DEFS: Array<{ abbr: string; definition: string; manual?: boolean }> = [
+  { abbr: "MTTD", definition: "Mean Time To Detect", manual: true },
+  { abbr: "MTTM", definition: "Mean Time To Mitigate" },
+  { abbr: "MTTMo", definition: "Mean Time To Monitoring" },
+  { abbr: "MTTR", definition: "Mean Time To Resolve" },
+  { abbr: "MTTC", definition: "Mean Time To Close" },
 ];
 
-export default function LifecycleMetricsDisplay({ metrics }: LifecycleMetricsProps) {
-  const displayMetrics = metrics && metrics.length > 0 ? metrics : FALLBACK_METRICS;
+export default function LifecycleMetricsDisplay({
+  metrics,
+  mttd = "",
+  isEditing = false,
+  onMttdChange,
+}: LifecycleMetricsProps) {
+  // Look up computed durations by their abbreviation label (MTTM/MTTR/MTTC…).
+  const valueByLabel = new Map<string, number | null>();
+  for (const m of metrics ?? []) {
+    valueByLabel.set(m.label, m.valueMs);
+  }
 
   return (
     <div className="lifecycle-metrics-grid">
-      {displayMetrics.map(({ label, valueMs }) => (
-        <div key={label} className="lifecycle-metric-card">
-          <span className="lifecycle-metric-label">{label}</span>
-          <span className="lifecycle-metric-value">
-            {valueMs !== null && valueMs >= 0 ? formatDuration(valueMs) : "—"}
-          </span>
-        </div>
-      ))}
+      {METRIC_DEFS.map(({ abbr, definition, manual }) => {
+        const valueMs = valueByLabel.get(abbr);
+        return (
+          <div key={abbr} className="lifecycle-metric-card">
+            <div className="lifecycle-metric-line">
+              <span className="lifecycle-metric-label">{abbr}</span>
+              {manual ? (
+                isEditing ? (
+                  <input
+                    className="lifecycle-mttd-input"
+                    type="text"
+                    value={mttd}
+                    placeholder="e.g. 15m"
+                    onChange={(e) => onMttdChange?.(e.target.value)}
+                  />
+                ) : (
+                  <span className="lifecycle-metric-value">{mttd || "—"}</span>
+                )
+              ) : (
+                <span className="lifecycle-metric-value">
+                  {valueMs !== undefined && valueMs !== null && valueMs >= 0
+                    ? formatDuration(valueMs)
+                    : "—"}
+                </span>
+              )}
+            </div>
+            {/* Definition always shown, faded. */}
+            <span className="lifecycle-metric-definition">{definition}</span>
+          </div>
+        );
+      })}
     </div>
   );
 }

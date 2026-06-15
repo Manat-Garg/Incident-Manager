@@ -230,6 +230,8 @@ export default function IncidentDetail() {
             workflowConfig={workflowConfig}
             onUpdateTimestamp={handleUpdateLifecycleTimestamp}
             onOpenStatusModal={() => setShowStatusModal(true)}
+            mttd={metadata.mttd}
+            onUpdateMetadata={handleUpdateMetadataBatch}
             loading={loading}
           />
 
@@ -403,6 +405,7 @@ export default function IncidentDetail() {
           actionItems={actionItems}
           integrationJobs={incident?.integrationJobs}
           loading={loading}
+          defaultAssignee={metadata.assignee}
           onCreate={handleCreateActionItem}
           onUpdate={handleUpdateActionItem}
         />

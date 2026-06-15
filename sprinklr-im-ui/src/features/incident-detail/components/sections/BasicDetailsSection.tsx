@@ -135,9 +135,9 @@ export default function BasicDetailsSection({ incident, metadata, workflowConfig
             <label>Assignee</label>
             <PeoplePicker
               value={(draftMeta.assignee ?? metadata.assignee)
-                ? { id: "", displayName: draftMeta.assignee ?? metadata.assignee, email: draftMeta.assignee ?? metadata.assignee }
+                ? { id: "", displayName: draftMeta.assignee ?? metadata.assignee, email: (draftMeta.assigneeEmail ?? metadata.assigneeEmail) || (draftMeta.assignee ?? metadata.assignee) }
                 : null}
-              onChange={(user: PeoplePickerUser | null) => setDraftMeta((p) => ({ ...p, assignee: user?.displayName ?? "" }))}
+              onChange={(user: PeoplePickerUser | null) => setDraftMeta((p) => ({ ...p, assignee: user?.displayName ?? "", assigneeEmail: user?.email ?? "" }))}
               placeholder="Unassigned"
               className="basic-details-assignee-picker"
             />

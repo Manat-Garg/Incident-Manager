@@ -116,6 +116,7 @@ services:
       exit 0;
       "
 
+
 volumes:
   postgres_data:
   minio_data:

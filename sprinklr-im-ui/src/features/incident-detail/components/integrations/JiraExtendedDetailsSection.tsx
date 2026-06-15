@@ -46,24 +46,40 @@ export default function JiraExtendedDetailsSection({
   // the API as the user types rather than loading them all.
   const [customerResults, setCustomerResults] = useState<string[]>([]);
   const customerSearchTimer = useRef<number | null>(null);
+  const latestQuery = useRef<string>("");
 
   const fetchCustomers = useCallback((q: string) => {
     getCustomers({ page: 1, page_size: 50, q: q.trim() || undefined })
       .then((res) => {
+        if (latestQuery.current !== q) return;
         const names = Array.from(
           new Set(res.customers.map((c) => c.name).filter((n): n is string => !!n))
         );
         setCustomerResults(names);
       })
-      .catch(() => setCustomerResults([]));
+      .catch(() => {
+        if (latestQuery.current !== q) return;
+        setCustomerResults([]);
+      });
   }, []);
 
   // Initial customer list (unfiltered) so the dropdown isn't empty on open.
   useEffect(() => {
+    latestQuery.current = "";
     fetchCustomers("");
   }, [fetchCustomers]);
 
+  // Cleanup timer on unmount
+  useEffect(() => {
+    return () => {
+      if (customerSearchTimer.current) {
+        window.clearTimeout(customerSearchTimer.current);
+      }
+    };
+  }, []);
+
   const handleCustomerSearch = useCallback((q: string) => {
+    latestQuery.current = q;
     if (customerSearchTimer.current) window.clearTimeout(customerSearchTimer.current);
     customerSearchTimer.current = window.setTimeout(() => fetchCustomers(q), 250);
   }, [fetchCustomers]);

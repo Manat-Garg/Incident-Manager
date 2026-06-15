@@ -10,9 +10,11 @@ type LifecycleMetricsProps = {
 };
 
 // The metrics we show, in order, each with a definition rendered (faded) under
-// the value at all times. MTTS is intentionally excluded. MTTD is manual.
-const METRIC_DEFS: Array<{ abbr: string; definition: string; manual?: boolean }> = [
-  { abbr: "MTTD", definition: "Mean Time To Detect", manual: true },
+// the value at all times. MTTS is intentionally excluded.
+const MTTD_LABEL = "MTTD";
+
+const METRIC_DEFS: Array<{ abbr: string; definition: string }> = [
+  { abbr: MTTD_LABEL, definition: "Mean Time To Detect" },
   { abbr: "MTTM", definition: "Mean Time To Mitigate" },
   { abbr: "MTTMo", definition: "Mean Time To Monitoring" },
   { abbr: "MTTR", definition: "Mean Time To Resolve" },
@@ -33,13 +35,14 @@ export default function LifecycleMetricsDisplay({
 
   return (
     <div className="lifecycle-metrics-grid">
-      {METRIC_DEFS.map(({ abbr, definition, manual }) => {
+      {METRIC_DEFS.map(({ abbr, definition }) => {
         const valueMs = valueByLabel.get(abbr);
+        const isMttd = abbr === MTTD_LABEL;
         return (
           <div key={abbr} className="lifecycle-metric-card">
             <div className="lifecycle-metric-line">
               <span className="lifecycle-metric-label">{abbr}</span>
-              {manual ? (
+              {isMttd ? (
                 isEditing ? (
                   <input
                     className="lifecycle-mttd-input"

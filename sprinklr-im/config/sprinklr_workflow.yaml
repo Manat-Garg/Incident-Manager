@@ -42,7 +42,7 @@ transitions:
 
 timing_labels:
   mitigated_at: "MTTM"
-  monitored_at: "MTTS"
+  monitored_at: "MTTMo"
   resolved_at: "MTTR"
   closed_at: "MTTC"
 

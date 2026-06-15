@@ -7,6 +7,7 @@ type ActionItemsTabProps = {
   actionItems: ActionItem[];
   integrationJobs?: IntegrationJobRecord[];
   loading: boolean;
+  defaultAssignee?: string;
   onCreate: (payload: { title: string; description: string; assignee: string; due_date: string }) => Promise<void>;
   onUpdate: (id: string, payload: { title?: string; description?: string; assignee?: string; status?: string; due_date: string }) => Promise<void>;
 };
@@ -66,6 +67,7 @@ export default function ActionItemsTab({
   actionItems,
   integrationJobs,
   loading,
+  defaultAssignee,
   onCreate,
   onUpdate,
 }: ActionItemsTabProps) {
@@ -174,6 +176,7 @@ export default function ActionItemsTab({
       {modalOpen && (
         <ActionItemModal
           mode="create"
+          defaultAssignee={defaultAssignee}
           onSubmit={handleCreate}
           onCancel={() => setModalOpen(false)}
         />

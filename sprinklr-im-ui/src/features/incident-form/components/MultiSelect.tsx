@@ -9,17 +9,26 @@ function isExclusiveNone(option: string): boolean {
   return EXCLUSIVE_NONE.has(option.trim().toLowerCase());
 }
 
-export default function MultiSelect({ label, options, values, onChange, placeholder }: MultiSelectProps) {
+export default function MultiSelect({ label, options, values, onChange, placeholder, onSearch }: MultiSelectProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const filteredOptions = useMemo(() => {
+  // Cap how many options we render at once so large lists (e.g. thousands of
+  // customers) stay responsive. Search narrows the list; the cap just limits DOM nodes.
+  const MAX_VISIBLE = 200;
+
+  const allFiltered = useMemo(() => {
+    // Server-search mode: parent already filtered the options.
+    if (onSearch) return options;
     const term = query.trim().toLowerCase();
     if (!term) return options;
     return options.filter((option) => option.toLowerCase().includes(term));
-  }, [options, query]);
+  }, [options, query, onSearch]);
+
+  const filteredOptions = useMemo(() => allFiltered.slice(0, MAX_VISIBLE), [allFiltered]);
+  const hiddenCount = allFiltered.length - filteredOptions.length;
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -124,7 +133,10 @@ export default function MultiSelect({ label, options, values, onChange, placehol
               ref={searchRef}
               className="multi-select-search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                onSearch?.(event.target.value);
+              }}
               placeholder={`Search ${label.toLowerCase()}…`}
             />
           </div>
@@ -152,6 +164,11 @@ export default function MultiSelect({ label, options, values, onChange, placehol
                 );
               })
             )}
+            {hiddenCount > 0 ? (
+              <div className="multi-select-empty">
+                +{hiddenCount} more — type to narrow results
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

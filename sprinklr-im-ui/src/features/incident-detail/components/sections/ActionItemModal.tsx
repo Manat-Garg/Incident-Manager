@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import PeoplePicker from "../../../../components/common/PeoplePicker";
 import type { ActionItem } from "../../../../types/actionItem";
 import type { PeoplePickerUser } from "../../../../types/peoplePicker";
@@ -85,7 +86,7 @@ export default function ActionItemModal(props: ActionItemModalProps) {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onCancel, canSubmit, handleSubmit]);
 
-  return (
+  const dialog = (
     <div
       className="action-item-modal-backdrop"
       role="dialog"
@@ -208,4 +209,6 @@ export default function ActionItemModal(props: ActionItemModalProps) {
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : null;
 }

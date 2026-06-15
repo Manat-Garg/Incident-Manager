@@ -29,6 +29,7 @@ export default function RCASection({ isRcaApproved, approvedBy, approvedAt, onAp
             mode="hidden"
             className={`topbar-button ${rca.isApproved ? "" : "primary"}`}
             onClick={onApproveRCA}
+            disabled={rca.isApproved}
           >
             {rca.isApproved ? "Approved" : "Approve RCA"}
           </PermissionButton>

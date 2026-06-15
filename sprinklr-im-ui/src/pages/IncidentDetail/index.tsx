@@ -19,6 +19,7 @@ import AttachmentsSection from "../../features/incident-detail/components/sectio
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
 import ActionItemsTab from "../../features/incident-detail/components/sections/ActionItemsTab";
 import StatusTransitionModal from "../../features/incident-detail/components/modals/StatusTransitionModal";
+import RCAConfirmationModal from "../../features/incident-detail/components/modals/RCAConfirmationModal";
 import ToastContainer from "../../components/ui/ToastContainer";
 import Breadcrumbs from "../../components/navigation/Breadcrumbs";
 import { deriveTitleFromUrl } from "../../utils/normalize";
@@ -45,6 +46,8 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [showRcaApprovalModal, setShowRcaApprovalModal] = useState(false);
+  const [isApprovingRca, setIsApprovingRca] = useState(false);
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -116,6 +119,19 @@ export default function IncidentDetail() {
       const message = err instanceof Error ? err.message : "Failed to save changes.";
       addToast(message, "error");
       throw err;
+    }
+  };
+
+  const handleConfirmApproveRCA = async () => {
+    setIsApprovingRca(true);
+    try {
+      await handleApproveRCA();
+      setShowRcaApprovalModal(false);
+      addToast("RCA approved successfully.", "success");
+    } catch {
+      addToast("Failed to approve RCA.", "error");
+    } finally {
+      setIsApprovingRca(false);
     }
   };
 
@@ -246,14 +262,7 @@ export default function IncidentDetail() {
               />
               <RCASection
                 isRcaApproved={incident?.rca_approved ?? false}
-                onApproveRCA={async () => {
-                  try {
-                    await handleApproveRCA();
-                    addToast("RCA approved successfully.", "success");
-                  } catch {
-                    addToast("Failed to approve RCA.", "error");
-                  }
-                }}
+                onApproveRCA={() => setShowRcaApprovalModal(true)}
                 onOpenRca={() => {
                   setSearchParams({ tab: "rca" }, { replace: true });
                 }}
@@ -286,6 +295,16 @@ export default function IncidentDetail() {
               workflowConfig={workflowConfig}
               onSubmit={handleStatusSubmit}
               onCancel={() => setShowStatusModal(false)}
+            />
+          ) : null}
+          {showRcaApprovalModal ? (
+            <RCAConfirmationModal
+              incidentTitle={incident?.title}
+              isSubmitting={isApprovingRca}
+              onConfirm={handleConfirmApproveRCA}
+              onCancel={() => {
+                if (!isApprovingRca) setShowRcaApprovalModal(false);
+              }}
             />
           ) : null}
         </>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getRCA, updateRCA, approveRCA } from "../../api/endpoints/rca";
 import { useAuth } from "../../rbac/hooks";
 import { useToast } from "../../hooks/useToast";
+import RCAConfirmationModal from "../../features/incident-detail/components/modals/RCAConfirmationModal";
 
 function timeAgo(iso: string): string {
   const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -41,6 +42,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
   const [status, setStatus] = useState("draft");
   const [approval, setApproval] = useState<Approval | null>(null);
   const [approving, setApproving] = useState(false);
+  const [showApprovalModal, setShowApprovalModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -107,16 +109,17 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
     setSaveErr(null);
   }, [savedSummary]);
 
-  // Finalise RCA
-  const handleFinalise = useCallback(async () => {
+  const requestFinalise = useCallback(() => {
     if (!summary.trim()) {
       setSaveErr("RCA content cannot be empty before finalising.");
       addToast("RCA content cannot be empty before finalising.", "error");
       return;
     }
-    if (!window.confirm("Are you sure you want to finalise this RCA? It will be marked as approved.")) {
-      return;
-    }
+    setShowApprovalModal(true);
+  }, [summary, addToast]);
+
+  // Finalise RCA
+  const handleFinalise = useCallback(async () => {
     setApproving(true);
     setSaveErr(null);
     try {
@@ -136,6 +139,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
         setApproval({ name: approverName, approvedAt: new Date().toISOString() });
       }
       addToast("RCA finalised and approved.", "success");
+      setShowApprovalModal(false);
     } catch (err) {
       setSaveErr("Could not finalise the RCA on the server. Please try again.");
       addToast("Failed to finalise RCA.", "error");
@@ -298,7 +302,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
               className="topbar-button primary rca-finalise-btn"
               type="button"
               disabled={approving || isLocked}
-              onClick={handleFinalise}
+              onClick={requestFinalise}
             >
               {approving ? "Finalising…" : "Finalise RCA"}
             </button>
@@ -315,6 +319,17 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
           </div>
         </div>
       </div>
+
+      {showApprovalModal ? (
+        <RCAConfirmationModal
+          incidentTitle={incidentTitle}
+          isSubmitting={approving}
+          onConfirm={handleFinalise}
+          onCancel={() => {
+            if (!approving) setShowApprovalModal(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

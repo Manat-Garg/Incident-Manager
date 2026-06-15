@@ -44,4 +44,8 @@ export type MultiSelectProps = {
   values: string[];
   onChange: (next: string[]) => void;
   placeholder?: string;
+  // When provided, the parent supplies server-filtered options and this is
+  // called (with the search text) on every keystroke. Client-side filtering is
+  // skipped so the parent can query a backend (e.g. thousands of customers).
+  onSearch?: (query: string) => void;
 };

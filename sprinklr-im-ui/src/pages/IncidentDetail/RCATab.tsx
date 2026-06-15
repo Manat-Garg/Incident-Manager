@@ -49,7 +49,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
   const isLocked = status === "approved";
   const isDirty  = summary !== savedSummary;
   const sev      = String(severity ?? "");
-  const sevClass = sev === "SEV1" || sev === "P1" ? "red" : sev === "SEV2" || sev === "P2" ? "orange" : "blue";
+  const sevClass = sev === "SEV0" || sev === "P0" ? "red" : sev === "SEV1" || sev === "P1" ? "orange" : "blue";
 
   // Load: API content > localStorage > prefilledSummary. Default empty — never
   // seed the editor with fabricated content (a finalised RCA must be real).

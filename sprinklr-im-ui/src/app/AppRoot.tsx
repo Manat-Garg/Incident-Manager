@@ -66,8 +66,9 @@ function getNavItems(permissions: Permission[] | undefined, isLoading: boolean, 
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
-  const [accentTheme, setAccentTheme] = useState("default");
+  // Theme is fixed to light/default (theme switcher removed).
+  const themeMode = "light";
+  const accentTheme = "default";
   const [isQuickModalOpen, setIsQuickModalOpen] = useState(false);
 
   /**
@@ -109,28 +110,6 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-actions">
-          <div className="theme-controls">
-            <button
-              className={`theme-switch ${themeMode === "dark" ? "is-dark" : ""}`}
-              type="button"
-              onClick={() => setThemeMode((prev) => (prev === "light" ? "dark" : "light"))}
-              aria-label={`Switch to ${themeMode === "light" ? "dark" : "light"} mode`}
-              title={`Switch to ${themeMode === "light" ? "dark" : "light"} mode`}
-            >
-              <span className="theme-switch-thumb" />
-            </button>
-            <select
-              className="theme-select theme-select-compact"
-              value={accentTheme}
-              onChange={(event) => setAccentTheme(event.target.value)}
-              aria-label="Select theme"
-            >
-              <option value="default">Default</option>
-              <option value="saffron">Saffron</option>
-              <option value="verdant">Verdant</option>
-              <option value="petal">Petal</option>
-            </select>
-          </div>
           {canCreateIncident && (
             <CreateCSOButton onClick={() => setIsQuickModalOpen(true)} />
           )}

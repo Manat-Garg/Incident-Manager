@@ -249,13 +249,13 @@ func customDetailsForIncident(incident *models.Incident) map[string]any {
 func mapSeverity(severity string) string {
 	normalized := strings.ToLower(strings.TrimSpace(severity))
 	switch normalized {
-	case "sev0", "sev1", "p0", "p1", "critical":
+	case "sev0", "p0", "critical":
 		return "critical"
-	case "sev2", "p2", "high":
+	case "sev1", "p1", "high":
 		return "error"
-	case "sev3", "p3", "medium":
+	case "sev2", "p2", "medium":
 		return "warning"
-	case "sev4", "p4", "low", "info":
+	case "sev3", "p3", "low", "info":
 		return "info"
 	default:
 		return "warning"

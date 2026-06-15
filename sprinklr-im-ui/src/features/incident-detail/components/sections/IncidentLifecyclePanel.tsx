@@ -4,6 +4,7 @@ import { buildLifecycleStages } from "../../utils/workflow";
 import { formatDuration } from "../../../../utils/duration";
 import { WorkflowConfig } from "../../../../types/workflow";
 import { Incident } from "../../../../types/incident";
+import type { OperationalMetadata } from "../../hooks/useIncidentDetail";
 import EditableSectionShell from "../../../../components/shared/EditableSectionShell";
 import LifecycleTimelineItem from "../lifecycle/LifecycleTimelineItem";
 import LifecycleMetricsDisplay from "../lifecycle/LifecycleMetrics";
@@ -17,6 +18,8 @@ type IncidentLifecyclePanelProps = {
   workflowConfig?: WorkflowConfig;
   onUpdateTimestamp: (key: string, timestamp: string | null) => void;
   onOpenStatusModal?: () => void;
+  mttd?: string;
+  onUpdateMetadata?: (patch: Partial<OperationalMetadata>) => Promise<void>;
   loading?: boolean;
 };
 
@@ -40,6 +43,8 @@ export default function IncidentLifecyclePanel({
   workflowConfig,
   onUpdateTimestamp,
   onOpenStatusModal,
+  mttd = "",
+  onUpdateMetadata,
   loading = false,
 }: IncidentLifecyclePanelProps) {
   const canEdit = useCan(INCIDENT_UPDATE);
@@ -47,6 +52,7 @@ export default function IncidentLifecyclePanel({
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [mttdDraft, setMttdDraft] = useState("");
 
   const stages = useMemo(
     () => (lifecycleTimestamps ? buildLifecycleStages(lifecycleTimestamps, workflowConfig) : []),
@@ -64,51 +70,60 @@ export default function IncidentLifecyclePanel({
   }, [stages]);
 
   const hasChanges = useMemo(() => {
+    if (mttdDraft !== mttd) return true;
     if (!lifecycleTimestamps) return false;
     return Object.entries(draft).some(([key, val]) => {
       if (pendingStates.has(key)) return false;
       return val !== lifecycleTimestamps[key];
     });
-  }, [draft, lifecycleTimestamps, pendingStates]);
+  }, [draft, lifecycleTimestamps, pendingStates, mttdDraft, mttd]);
 
   const enterEdit = useCallback(() => {
-    if (!lifecycleTimestamps) return;
     const initialDraft: Record<string, string> = {};
-    for (const [k, v] of Object.entries(lifecycleTimestamps)) {
-      if (v) {
-        // Convert RFC3339 to datetime-local compatible format (strip timezone)
-        const localFormat = v.replace(/\.\d+Z$/, "").replace("Z", "");
-        initialDraft[k] = localFormat;
+    if (lifecycleTimestamps) {
+      for (const [k, v] of Object.entries(lifecycleTimestamps)) {
+        if (v) {
+          // Convert RFC3339 to datetime-local compatible format (strip timezone)
+          const localFormat = v.replace(/\.\d+Z$/, "").replace("Z", "");
+          initialDraft[k] = localFormat;
+        }
       }
     }
     setDraft(initialDraft);
+    setMttdDraft(mttd);
     setIsEditing(true);
-  }, [lifecycleTimestamps]);
+  }, [lifecycleTimestamps, mttd]);
 
   const handleCancel = useCallback(() => {
     setIsEditing(false);
     setDraft({});
-  }, []);
+    setMttdDraft(mttd);
+  }, [mttd]);
 
   const handleSave = useCallback(async () => {
-    if (!lifecycleTimestamps) return;
     setIsSaving(true);
     try {
-      for (const stage of stages) {
-        const key = stage.key;
-        if (pendingStates.has(key)) continue;
-        const newVal = draft[key];
-        const oldVal = lifecycleTimestamps[key];
-        if (newVal !== undefined && newVal !== oldVal) {
-          await onUpdateTimestamp(key, newVal || null);
+      if (lifecycleTimestamps) {
+        for (const stage of stages) {
+          const key = stage.key;
+          if (pendingStates.has(key)) continue;
+          const newVal = draft[key];
+          const oldVal = lifecycleTimestamps[key];
+          if (newVal !== undefined && newVal !== oldVal) {
+            await onUpdateTimestamp(key, newVal || null);
+          }
         }
+      }
+      // MTTD is a manual value persisted to incident metadata.
+      if (mttdDraft !== mttd && onUpdateMetadata) {
+        await onUpdateMetadata({ mttd: mttdDraft });
       }
       setIsEditing(false);
       setDraft({});
     } finally {
       setIsSaving(false);
     }
-  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp, pendingStates]);
+  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp, pendingStates, mttdDraft, mttd, onUpdateMetadata]);
 
   const updateDraft = useCallback((key: string, value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -179,7 +194,12 @@ export default function IncidentLifecyclePanel({
             })}
           </div>
 
-          <LifecycleMetricsDisplay metrics={derivedMetrics} />
+          <LifecycleMetricsDisplay
+            metrics={derivedMetrics}
+            mttd={isEditing ? mttdDraft : mttd}
+            isEditing={isEditing}
+            onMttdChange={setMttdDraft}
+          />
         </>
       )}
     </EditableSectionShell>

@@ -4,6 +4,7 @@ import type { ActionItem } from "../../../../types/actionItem";
 type ActionItemModalProps =
   | {
     mode: "create";
+    defaultAssignee?: string;
     onSubmit: (payload: { title: string; description: string; assignee: string; due_date: string }) => Promise<void>;
     onCancel: () => void;
   }
@@ -20,9 +21,12 @@ export default function ActionItemModal(props: ActionItemModalProps) {
   const { mode, onCancel, onSubmit } = props;
   const item = mode === "edit" ? props.item : null;
 
+  const defaultAssignee = mode === "create" ? props.defaultAssignee ?? "" : "";
+
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
-  const [assignee, setAssignee] = useState(item?.assignee ?? "");
+  // Prefill the assignee from the incident's assignee on create.
+  const [assignee, setAssignee] = useState(item?.assignee ?? defaultAssignee);
   const [dueDate, setDueDate] = useState(item?.due_date ?? "");
   const [status, setStatus] = useState(item?.status ?? "open");
   const [submitting, setSubmitting] = useState(false);

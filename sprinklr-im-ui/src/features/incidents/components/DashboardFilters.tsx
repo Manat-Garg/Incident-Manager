@@ -1,5 +1,6 @@
 import { SearchIcon } from "../../../components/icons/DashboardIcons";
 import { useFormOptions } from "../../incident-form/hooks/useFormOptions";
+import { useIncidentWorkflow } from "../../incident-detail/hooks/useIncidentWorkflow";
 
 type DashboardFiltersProps = {
   searchQuery: string;
@@ -19,6 +20,7 @@ export default function DashboardFilters({
   onStatusChange,
 }: DashboardFiltersProps) {
   const { severityOptions } = useFormOptions();
+  const { config: workflowConfig } = useIncidentWorkflow();
 
   return (
     <div className="filter-row dashboard-filter-bar">
@@ -47,9 +49,9 @@ export default function DashboardFilters({
         onChange={(event) => onStatusChange(event.target.value)}
       >
         <option value="All">All Status</option>
-        <option value="Investigating">Investigating</option>
-        <option value="Resolved">Resolved</option>
-        <option value="Pending">Pending</option>
+        {workflowConfig.states.map((state) => (
+          <option key={state.name} value={state.name}>{state.label}</option>
+        ))}
       </select>
     </div>
   );

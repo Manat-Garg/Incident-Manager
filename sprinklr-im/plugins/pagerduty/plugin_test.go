@@ -60,14 +60,14 @@ func TestMapSeverity(t *testing.T) {
 		expected string
 	}{
 		{"sev0", "sev0", "critical"},
-		{"sev1", "SeV1", "critical"},
-		{"p1", "p1", "critical"},
+		{"p0", "p0", "critical"},
 		{"critical", "critical", "critical"},
-		{"sev2", "sev2", "error"},
+		{"sev1", "SeV1", "error"},
 		{"high", "HIGH", "error"},
-		{"sev3", "sev3", "warning"},
+		{"sev2", "sev2", "warning"},
 		{"medium", "medium", "warning"},
-		{"sev4", "sev4", "info"},
+		{"sev3", "sev3", "info"},
+		{"low", "low", "info"},
 		{"info", "info", "info"},
 		{"unknown", "weird", "warning"},
 	}

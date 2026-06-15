@@ -121,7 +121,7 @@ export default function SummaryTab({ incident, bridgeStartedAt, onSummarySaved }
   }
 
   const sev = String(incident.severity);
-  const sevClass = sev === "SEV1" || sev === "P1" ? "red" : sev === "SEV2" || sev === "P2" ? "orange" : "blue";
+  const sevClass = sev === "SEV0" || sev === "P0" ? "red" : sev === "SEV1" || sev === "P1" ? "orange" : "blue";
   return (
     <div className="document-tab sum-root">
 

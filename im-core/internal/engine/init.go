@@ -25,6 +25,7 @@ func Init(db *gorm.DB) error {
 		&models.Summary{},
 		&models.SummaryCursor{},
 		&models.IncidentStakeholder{},
+		&models.RCA{},
 	)
 	return database.Migrate(db)
 }

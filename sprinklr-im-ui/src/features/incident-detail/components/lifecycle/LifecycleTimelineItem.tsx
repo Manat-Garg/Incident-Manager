@@ -1,28 +1,16 @@
 import { LifecycleStage } from "../../utils/lifecycle";
-import { statusTone } from "../../utils/workflow";
-import { WorkflowConfig } from "../../../../types/workflow";
 
 type LifecycleTimelineItemProps = {
   stage: LifecycleStage;
-  index: number;
-  total: number;
+  tone: "red" | "orange" | "yellow" | "lime" | "green";
   durationFromPrev: string | null;
   isEditing: boolean;
-  isLast: boolean;
   editValue: string;
   isPending: boolean;
+  isFuture: boolean;
   isCurrent: boolean;
   onEditChange: (value: string) => void;
-  workflowConfig?: WorkflowConfig;
 };
-
-function getStageTone(index: number, total: number): string {
-  const progress = total <= 1 ? 0 : index / (total - 1);
-  if (progress <= 0.25) return "red";
-  if (progress <= 0.5) return "orange";
-  if (progress <= 0.75) return "yellow";
-  return "green";
-}
 
 function formatTimestamp(ts: string | null): string {
   if (!ts) return "Not recorded";
@@ -42,33 +30,23 @@ function formatTimestamp(ts: string | null): string {
 
 export default function LifecycleTimelineItem({
   stage,
-  index,
-  total,
+  tone,
   durationFromPrev,
   isEditing,
-  isLast,
   editValue,
   isPending,
+  isFuture,
   isCurrent,
   onEditChange,
-  workflowConfig,
 }: LifecycleTimelineItemProps) {
-  const tone = getStageTone(index, total);
   const isSet = Boolean(stage.timestamp);
-  const semanticTone = statusTone(stage.key, workflowConfig);
 
   return (
-    <div className={`lifecycle-timeline-item ${isSet ? "completed" : "pending"} ${isCurrent ? "current-state" : ""}`}>
-      <div className="lifecycle-timeline-node-row">
-        <div className={`lifecycle-node lifecycle-node-${tone}`}>
-        </div>
-        {!isLast && <div className={`lifecycle-connector lifecycle-connector-${tone}`} />}
-      </div>
-
+    <div className={`lifecycle-timeline-item ${isFuture ? "pending" : "completed"} ${isCurrent ? "current-state" : ""}`}>
       <div className="lifecycle-timeline-card-wrapper">
-        <div className={`lifecycle-card ${isEditing ? "editing" : ""} ${isCurrent ? `lifecycle-card-current lifecycle-badge-${semanticTone}` : ""}`}>
+        <div className={`lifecycle-card ${isEditing ? "editing" : ""} ${isCurrent ? `lifecycle-card-current lifecycle-badge-${tone}` : ""}`}>
           <div className="lifecycle-card-header">
-            <span className={`lifecycle-card-badge lifecycle-badge-${statusTone(stage.key, workflowConfig)}`}>
+            <span className={`lifecycle-card-badge lifecycle-badge-${tone}`}>
               {stage.label}
             </span>
             {durationFromPrev && (
@@ -98,7 +76,7 @@ export default function LifecycleTimelineItem({
               <span className={`lifecycle-card-timestamp ${isSet ? "" : "muted-text"}`}>
                 {formatTimestamp(stage.timestamp)}
               </span>
-              {!isSet && <span className="lifecycle-card-pending">Pending</span>}
+              {isFuture && <span className="lifecycle-card-pending">PENDING</span>}
             </div>
           )}
         </div>

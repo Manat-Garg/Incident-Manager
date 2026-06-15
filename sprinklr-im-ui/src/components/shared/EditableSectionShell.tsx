@@ -15,6 +15,7 @@ type EditableSectionShellProps = {
   onSave: () => void;
   onCancel: () => void;
   children: ReactNode;
+  className?: string;
 };
 
 export default function EditableSectionShell({
@@ -29,12 +30,13 @@ export default function EditableSectionShell({
   onSave,
   onCancel,
   children,
+  className,
 }: EditableSectionShellProps) {
   const primaryAction = onAdd ?? onEdit;
   const label = actionLabel ?? (onAdd ? "Add" : "Edit");
 
   return (
-    <div className="surface-card editable-section">
+    <div className={`surface-card editable-section${className ? ` ${className}` : ""}`}>
       <div className="table-header">
         <div className="table-header-title-group">
           <h3>{title}</h3>

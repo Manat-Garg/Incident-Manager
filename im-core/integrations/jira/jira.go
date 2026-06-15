@@ -603,6 +603,101 @@ func (j *JiraPlugin) FetchComments(
 	return events, nil
 }
 
+func (j *JiraPlugin) OnRCAApproved(
+	ctx context.Context,
+	incident *models.Incident,
+	rca *models.RCA,
+) error {
+
+	var ticket *models.Ticket
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			ticket = &incident.Tickets[i]
+			break
+		}
+	}
+
+	if ticket == nil {
+		return fmt.Errorf("jira RCA: no parent ticket found for incident %s", incident.ID)
+	}
+
+	issueKey := ticket.ExternalID
+
+	commentADF := buildRCACommentADF(incident, rca)
+
+	slog.Info("jira RCA comment requested",
+		"issue", issueKey,
+		"incident_id", incident.ID,
+		"rca_id", rca.ID,
+	)
+
+	err := j.client.createComment(ctx, issueKey, commentADF)
+	if err != nil {
+		slog.Error("jira RCA comment failed",
+			"issue", issueKey,
+			"incident_id", incident.ID,
+			"rca_id", rca.ID,
+			"error", err,
+		)
+		return err
+	}
+
+	slog.Info("jira RCA comment created",
+		"issue", issueKey,
+		"incident_id", incident.ID,
+		"rca_id", rca.ID,
+	)
+
+	return nil
+}
+
+func buildRCACommentADF(incident *models.Incident, rca *models.RCA) map[string]interface{} {
+	var content []interface{}
+
+	// Header
+	header := fmt.Sprintf("RCA Approved — %s", incident.DisplayID)
+	if incident.Title != "" {
+		header = fmt.Sprintf("RCA Approved — %s: %s", incident.DisplayID, incident.Title)
+	}
+	content = appendADFCommentParagraph(content, header)
+
+	// Approved by
+	if rca.ApprovedBy != "" {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved by: %s", rca.ApprovedBy))
+	}
+	if rca.ApprovedAt != nil {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved at: %s", rca.ApprovedAt.Format("2006-01-02 15:04:05 MST")))
+	}
+
+	// Separator
+	content = append(content, map[string]interface{}{
+		"type": "paragraph",
+		"content": []interface{}{
+			map[string]interface{}{
+				"type": "text",
+				"text": "---",
+			},
+		},
+	})
+
+	// RCA content
+	summary := rca.ContentSummary()
+	if summary != "" {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("Summary: %s", summary))
+	}
+
+	description := rca.ContentDescription()
+	if description != "" {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("Description: %s", description))
+	}
+
+	return map[string]interface{}{
+		"type":    "doc",
+		"version": 1,
+		"content": content,
+	}
+}
+
 func buildNoteCommentADF(note *models.Note) map[string]interface{} {
 	var content []interface{}
 

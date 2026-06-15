@@ -49,7 +49,9 @@ export {
 
 export {
   getRCA,
+  updateRCA,
   updateOrApproveRCA,
+  approveRCA,
 } from "../api/endpoints/rca";
 
 export {

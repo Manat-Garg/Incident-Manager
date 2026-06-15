@@ -9,12 +9,10 @@ import { Incident } from "../../types/incident";
 
 import BasicDetailsSection from "../../features/incident-detail/components/sections/BasicDetailsSection";
 import IncidentLifecyclePanel from "../../features/incident-detail/components/sections/IncidentLifecyclePanel";
-import IncidentQuickActions from "../../features/incident-detail/components/sections/IncidentQuickActions";
 import TimelineSection from "../../features/incident-detail/components/sections/TimelineSection";
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
-// NOTE: BridgesPanel is NOT IMPLEMENTED — ignore bridge-related imports, props, and wiring below
+import RCASection from "../../features/incident-detail/components/integrations/RCASection";
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
-import TeamSection from "../../features/incident-detail/components/sections/TeamSection";
 import StakeholdersSection from "../../features/incident-detail/components/sections/StakeholdersSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
@@ -47,11 +45,6 @@ export default function IncidentDetail() {
   const activeTab = searchParams.get("tab") ?? "overview";
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
-  const [savedSummaryText, setSavedSummaryText] = useState(() => {
-    // Pre-load from localStorage so RCATab has the summary immediately on first render
-    const stored = localStorage.getItem(`im_summary_${incidentID ?? ""}`);
-    return stored ?? "";
-  });
   const { config: workflowConfig } = useIncidentWorkflow();
 
   const {
@@ -86,6 +79,7 @@ export default function IncidentDetail() {
     actionItems,
     handleCreateActionItem,
     handleUpdateActionItem,
+    handleApproveRCA,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const summaryData = (summary ?? {}) as Record<string, unknown>;
@@ -250,6 +244,20 @@ export default function IncidentDetail() {
                 metadata={metadata}
                 onUpdateMetadata={handleUpdateMetadataBatch}
               />
+              <RCASection
+                isRcaApproved={incident?.rca_approved ?? false}
+                onApproveRCA={async () => {
+                  try {
+                    await handleApproveRCA();
+                    addToast("RCA approved successfully.", "success");
+                  } catch {
+                    addToast("Failed to approve RCA.", "error");
+                  }
+                }}
+                onOpenRca={() => {
+                  setSearchParams({ tab: "rca" }, { replace: true });
+                }}
+              />
             </div>
 
             <div className="card-grid">
@@ -258,12 +266,6 @@ export default function IncidentDetail() {
                 loading={stakeholdersLoading}
                 onAdd={handleAddStakeholders}
                 onRemove={handleRemoveStakeholder}
-              />
-              <TeamSection
-                participants={participants}
-                participantName={participantName}
-                onParticipantNameChange={setParticipantName}
-                onAddParticipant={handleAddParticipant}
               />
               <ImportantUrlsSection
                 urls={incident?.importantUrls ?? []}
@@ -374,7 +376,6 @@ export default function IncidentDetail() {
           displayId={incident?.displayId ?? incidentID}
           incidentTitle={incident?.title}
           severity={incident?.severity}
-          prefilledSummary={savedSummaryText}
         />
       )}
 

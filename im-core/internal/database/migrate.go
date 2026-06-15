@@ -29,6 +29,10 @@ func Migrate(db *gorm.DB) error {
 
 	migrator := migrateDB.Migrator()
 
+	if err := migrateDB.AutoMigrate(registeredModels...); err != nil {
+		return err
+	}
+
 	if !migrator.HasColumn(&models.Note{}, "author_id") {
 		if err := migrateDB.Exec("ALTER TABLE incident_notes ADD COLUMN IF NOT EXISTS author_id TEXT").Error; err != nil {
 			return fmt.Errorf("add author_id column to incident_notes: %w", err)
@@ -45,12 +49,10 @@ func Migrate(db *gorm.DB) error {
 		}
 	}
 
-	if err := migrateDB.AutoMigrate(registeredModels...); err != nil {
-		return err
-	}
-
-	if err := migrateDB.Exec("UPDATE important_urls SET title = name WHERE title = '' AND name IS NOT NULL AND name != ''").Error; err != nil {
-		return fmt.Errorf("backfill important_urls title from name: %w", err)
+	if migrator.HasTable(&models.ImportantURL{}) && migrator.HasColumn(&models.ImportantURL{}, "name") {
+		if err := migrateDB.Exec("UPDATE important_urls SET title = name WHERE title = '' AND name IS NOT NULL AND name != ''").Error; err != nil {
+			return fmt.Errorf("backfill important_urls title from name: %w", err)
+		}
 	}
 
 	return nil

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { updateOrApproveRCA, getRCA } from "../../api/endpoints/rca";
+import { getRCA, updateRCA, approveRCA } from "../../api/endpoints/rca";
 import { useAuth } from "../../rbac/hooks";
-
-function summaryStorageKey(id: string) { return `im_summary_${id}`; }
+import { useToast } from "../../hooks/useToast";
 
 function timeAgo(iso: string): string {
   const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (secs < 60)   return `${secs}s ago`;
+  if (secs < 60) return `${secs}s ago`;
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   return `${Math.floor(secs / 3600)}h ago`;
 }
@@ -14,93 +13,92 @@ function timeAgo(iso: string): string {
 type Approval = { name: string; approvedAt: string };
 
 type Props = {
-  incidentId:       string;
-  displayId?:       string;
-  incidentTitle?:   string;
-  severity?:        string | number;
-  prefilledSummary?: string;
+  incidentId: string;
+  displayId?: string;
+  incidentTitle?: string;
+  severity?: string | number;
 };
 
 function StatusChip({ status }: { status: string }) {
   const map: Record<string, { label: string; cls: string }> = {
-    draft:    { label: "Draft",     cls: "rca-status-draft"     },
-    approved: { label: "Approved",  cls: "rca-status-approved"  },
+    draft: { label: "Draft", cls: "rca-status-draft" },
+    approved: { label: "Approved", cls: "rca-status-approved" },
   };
   const s = map[status.toLowerCase()] ?? map.draft;
   return <span className={`rca-tab-status ${s.cls}`}>{s.label}</span>;
 }
 
-export default function RCATab({ incidentId, displayId, incidentTitle, severity, prefilledSummary }: Props) {
+export default function RCATab({ incidentId, displayId, incidentTitle, severity }: Props) {
   const { user } = useAuth();
+  const { addToast } = useToast();
   const approverName = user?.email ?? "You";
 
-  const [summary,      setSummary]      = useState("");
+  const [summary, setSummary] = useState("");
   const [savedSummary, setSavedSummary] = useState("");
-  const [isEditing,    setIsEditing]    = useState(true);
-  const [saving,       setSaving]       = useState(false);
-  const [saveErr,      setSaveErr]      = useState<string | null>(null);
-  const [status,       setStatus]       = useState("draft");
-  const [approval,     setApproval]     = useState<Approval | null>(null);
-  const [approving,    setApproving]    = useState(false);
-  const [loading,      setLoading]      = useState(true);
+  const [isEditing, setIsEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [status, setStatus] = useState("draft");
+  const [approval, setApproval] = useState<Approval | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Derived values — declared before the effects that read them (no use-before-define)
   const isLocked = status === "approved";
-  const isDirty  = summary !== savedSummary;
-  const sev      = String(severity ?? "");
+  const isDirty = summary !== savedSummary;
+  const sev = String(severity ?? "");
   const sevClass = sev === "SEV1" || sev === "P1" ? "red" : sev === "SEV2" || sev === "P2" ? "orange" : "blue";
 
-  // Load: API content > localStorage > prefilledSummary. Default empty — never
-  // seed the editor with fabricated content (a finalised RCA must be real).
+  // Load RCA from backend
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLoadErr(null);
     getRCA(incidentId)
       .then((data) => {
         if (cancelled) return;
-        const s = data.content?.summary
-          || localStorage.getItem(summaryStorageKey(incidentId))
-          || prefilledSummary
-          || "";
+        const s = data.content?.summary ?? "";
         setSummary(s);
         setSavedSummary(s);
         setStatus(data.status ?? "draft");
         if (data.approved_by) {
-          setApproval({ name: data.approved_by, approvedAt: data.approved_at ?? new Date().toISOString() });
+          setApproval({
+            name: data.approved_by,
+            approvedAt: data.approved_at ?? new Date().toISOString(),
+          });
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
-        const s = localStorage.getItem(summaryStorageKey(incidentId)) || prefilledSummary || "";
-        setSummary(s);
-        setSavedSummary(s);
+        setLoadErr("Failed to load RCA.");
+        console.error("RCA load error:", err);
       })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [incidentId, prefilledSummary]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [incidentId]);
 
-  // Sync when parent pushes a new summary (user saved on Summary tab while RCA tab was mounted)
-  useEffect(() => {
-    if (prefilledSummary && !isLocked) {
-      setSummary(prefilledSummary);
-      setSavedSummary(prefilledSummary);
-    }
-  // Only run when prefilledSummary changes; isLocked guards an already-approved RCA
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefilledSummary]);
-
-  // Save Draft → DB
+  // Save Draft
   const handleSave = useCallback(async () => {
-    setSaving(true); setSaveErr(null);
+    setSaving(true);
+    setSaveErr(null);
     try {
-      await updateOrApproveRCA(incidentId, { content: { summary, description: "" } });
+      await updateRCA(incidentId, { content: { summary, description: "" } });
       setSavedSummary(summary);
       setIsEditing(false);
-    } catch {
+      addToast("RCA draft saved.", "success");
+    } catch (err) {
       setSaveErr("Could not save to server. Please try again.");
-    } finally { setSaving(false); }
-  }, [incidentId, summary]);
+      addToast("Failed to save RCA draft.", "error");
+      console.error("RCA save error:", err);
+    } finally {
+      setSaving(false);
+    }
+  }, [incidentId, summary, addToast]);
 
   // Cancel
   const handleCancel = useCallback(() => {
@@ -109,37 +107,57 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
     setSaveErr(null);
   }, [savedSummary]);
 
-  // Finalise RCA — optimistic lock, but revert + surface error if the server rejects
+  // Finalise RCA
   const handleFinalise = useCallback(async () => {
-    setApproving(true); setSaveErr(null);
-    const prev = { status, approval, savedSummary, isEditing };
-    const now = new Date().toISOString();
-    setSavedSummary(summary);
-    setStatus("approved");
-    setIsEditing(false);
-    setApproval({ name: approverName, approvedAt: now });
+    if (!summary.trim()) {
+      setSaveErr("RCA content cannot be empty before finalising.");
+      addToast("RCA content cannot be empty before finalising.", "error");
+      return;
+    }
+    if (!window.confirm("Are you sure you want to finalise this RCA? It will be marked as approved.")) {
+      return;
+    }
+    setApproving(true);
+    setSaveErr(null);
     try {
-      await updateOrApproveRCA(incidentId, { content: { summary, description: "" } });
-      const updated = await updateOrApproveRCA(incidentId, { approved: true });
-      // Trust the server's recorded approver/time when present
+      // Save content first
+      await updateRCA(incidentId, { content: { summary, description: "" } });
+      // Then approve
+      const updated = await approveRCA(incidentId);
+      setSavedSummary(summary);
+      setStatus("approved");
+      setIsEditing(false);
       if (updated.approved_by) {
-        setApproval({ name: updated.approved_by, approvedAt: updated.approved_at ?? now });
+        setApproval({
+          name: updated.approved_by,
+          approvedAt: updated.approved_at ?? new Date().toISOString(),
+        });
+      } else {
+        setApproval({ name: approverName, approvedAt: new Date().toISOString() });
       }
-    } catch {
-      // Roll back the optimistic approval — the DB is NOT approved
-      setStatus(prev.status);
-      setApproval(prev.approval);
-      setSavedSummary(prev.savedSummary);
-      setIsEditing(prev.isEditing);
-      setSaveErr("Could not finalise the RCA on the server. Nothing was approved — please try again.");
-    } finally { setApproving(false); }
-  }, [incidentId, summary, approverName, status, approval, savedSummary, isEditing]);
+      addToast("RCA finalised and approved.", "success");
+    } catch (err) {
+      setSaveErr("Could not finalise the RCA on the server. Please try again.");
+      addToast("Failed to finalise RCA.", "error");
+      console.error("RCA finalise error:", err);
+    } finally {
+      setApproving(false);
+    }
+  }, [incidentId, summary, approverName, addToast]);
 
-  // ⌘S
+  // Handle editing after approval — reset to draft
+  const handleEditAfterApproval = useCallback(() => {
+    setStatus("draft");
+    setIsEditing(true);
+    setTimeout(() => textareaRef.current?.focus(), 40);
+  }, []);
+
+  // Keyboard shortcut
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "s" && isEditing) {
-        e.preventDefault(); handleSave();
+        e.preventDefault();
+        handleSave();
       }
     };
     window.addEventListener("keydown", h);
@@ -157,15 +175,27 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
     );
   }
 
+  if (loadErr) {
+    return (
+      <div className="document-tab rca-tab-root">
+        <div className="rca-tab-loading">
+          <span className="muted-text">{loadErr}</span>
+          <button className="topbar-button" type="button" onClick={() => window.location.reload()}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="document-tab rca-tab-root">
-
       {/* Header */}
       <div className="rca-tab-header-clean">
         <h2 className="rca-tab-title">Root Cause Analysis</h2>
         <div className="rca-tab-meta">
-          {displayId     && <span className="rca-display-id">{displayId}</span>}
-          {sev           && <span className={`badge ${sevClass}`}>{sev}</span>}
+          {displayId && <span className="rca-display-id">{displayId}</span>}
+          {sev && <span className={`badge ${sevClass}`}>{sev}</span>}
           {incidentTitle && <span className="muted-text rca-inc-title">{incidentTitle}</span>}
           <StatusChip status={status} />
         </div>
@@ -174,30 +204,56 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
       {/* Error */}
       {saveErr && (
         <div className="rca-err-banner" role="alert">
-          <span>⚠ {saveErr}</span>
-          <button type="button" className="rca-err-close" onClick={() => setSaveErr(null)}>×</button>
+          <span>{saveErr}</span>
+          <button type="button" className="rca-err-close" onClick={() => setSaveErr(null)}>
+            ×
+          </button>
         </div>
       )}
 
       <div className="rca-tab-body">
-
         {/* ── RCA Summary — big card ─────────────────────────────────── */}
         <div className="rca-field-card">
           <div className="rca-field-header">
             <div>
               <h3 className="rca-field-title">RCA Summary</h3>
-              <p className="rca-field-sub">From the incident summary — edit as needed before finalising.</p>
+              <p className="rca-field-sub">
+                {isLocked
+                  ? "This RCA has been approved and finalised."
+                  : "Edit the RCA summary before finalising."}
+              </p>
             </div>
             <div className="rca-field-header-actions">
               {!isEditing && !isLocked && (
-                <button className="rca-edit-icon-btn" type="button"
-                  onClick={() => { setIsEditing(true); setTimeout(() => textareaRef.current?.focus(), 40); }}>
+                <button
+                  className="rca-edit-icon-btn"
+                  type="button"
+                  onClick={() => {
+                    setIsEditing(true);
+                    setTimeout(() => textareaRef.current?.focus(), 40);
+                  }}
+                >
                   ✎ Edit
                 </button>
               )}
+              {!isEditing && isLocked && (
+                <button
+                  className="rca-edit-icon-btn"
+                  type="button"
+                  onClick={handleEditAfterApproval}
+                >
+                  ✎ Edit (resets to draft)
+                </button>
+              )}
               {!isEditing && summary && (
-                <button className="rca-copy-btn" type="button"
-                  onClick={() => navigator.clipboard?.writeText(summary).catch(() => {})} title="Copy">⧉</button>
+                <button
+                  className="rca-copy-btn"
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(summary).catch(() => {})}
+                  title="Copy"
+                >
+                  ⧉
+                </button>
               )}
             </div>
           </div>
@@ -212,19 +268,22 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
             />
           ) : (
             <div className="rca-field-content">
-              {summary || <span className="muted-text">—</span>}
+              {summary || <span className="muted-text">No RCA summary yet.</span>}
             </div>
           )}
 
           {isEditing && (
             <div className="rca-editor-actions">
-              <button className="topbar-button" type="button"
-                disabled={saving} onClick={handleCancel}>
+              <button className="topbar-button" type="button" disabled={saving} onClick={handleCancel}>
                 Cancel
               </button>
-              <button className="topbar-button primary" type="button"
-                disabled={saving || !isDirty} onClick={handleSave}>
-                {saving ? "Saving…" : "Save Draft  ⌘S"}
+              <button
+                className="topbar-button primary"
+                type="button"
+                disabled={saving || !isDirty}
+                onClick={handleSave}
+              >
+                {saving ? "Saving…" : "Save Draft ⌘S"}
               </button>
             </div>
           )}
@@ -255,7 +314,6 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity,
             )}
           </div>
         </div>
-
       </div>
     </div>
   );

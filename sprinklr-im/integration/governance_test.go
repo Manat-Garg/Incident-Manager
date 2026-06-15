@@ -99,9 +99,6 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 	h, db := setupServer(t)
 
 	// ── 1. Create incident ───────────────────────────────────────────────────
-	// customer_id satisfies built-in stakeholder_assigned rule.
-	// rca_approved:true satisfies built-in rca_approved rule.
-	// Both let the plugin rule run and report its own missing fields.
 	w := doJSON(t, h, http.MethodPost, "/api/incident", map[string]any{
 		"title":    "governance-e2e-test",
 		"severity": "P2",
@@ -110,7 +107,6 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 		"assignment": map[string]any{
 			"team_id": "test-team",
 		},
-		"metadata": map[string]any{"rca_approved": true},
 	})
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: expected 201, got %d — %s", w.Code, w.Body)
@@ -120,6 +116,7 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 
 	t.Cleanup(func() {
 		db.Exec("DELETE FROM timeline_entries WHERE incident_id = ?", incidentID)
+		db.Exec("DELETE FROM rcas WHERE incident_id = ?", incidentID)
 		db.Exec("DELETE FROM incidents WHERE id = ?", incidentID)
 	})
 
@@ -143,10 +140,27 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 		t.Errorf("expected plugin 'missing:' message, got: %s", errMsg)
 	}
 
-	// ── 4. Patch all required metadata fields ────────────────────────────────
+	// ── 4. Create and approve RCA via the RCA API ─────────────────────────────
+	w = doJSON(t, h, http.MethodPatch, "/api/incidents/"+incidentID+"/rca", map[string]any{
+		"content": map[string]any{
+			"summary":     "Test RCA summary",
+			"description": "Test RCA description",
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("patch RCA: expected 200, got %d — %s", w.Code, w.Body)
+	}
+	t.Logf("RCA created")
+
+	w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/rca/approve", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("approve RCA: expected 200, got %d — %s", w.Code, w.Body)
+	}
+	t.Logf("RCA approved")
+
+	// ── 5. Patch all required metadata fields (except rca_approved, now handled by RCA table) ───
 	w = doJSON(t, h, http.MethodPatch, "/api/incidents/"+incidentID, map[string]any{
 		"metadata": map[string]any{
-			"rca_approved":      true,
 			"rca_doc_url":       "https://docs.example.com/rca/e2e",
 			"oncall_notify":     map[string]any{"resolve_status": "sent"},
 			"ticket_status":     "done",
@@ -160,7 +174,7 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 	}
 	t.Logf("metadata patched")
 
-	// ── 5. Closure should now succeed ────────────────────────────────────────
+	// ── 6. Closure should now succeed ────────────────────────────────────────
 	w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/transition", map[string]any{"to": "closed"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("close: expected 200, got %d — %s", w.Code, w.Body)
@@ -195,6 +209,7 @@ func TestGovernanceRule_PartialMetadata(t *testing.T) {
 	incidentID := parseBody(t, w)["id"].(string)
 	t.Cleanup(func() {
 		db.Exec("DELETE FROM timeline_entries WHERE incident_id = ?", incidentID)
+		db.Exec("DELETE FROM rcas WHERE incident_id = ?", incidentID)
 		db.Exec("DELETE FROM incidents WHERE id = ?", incidentID)
 	})
 
@@ -211,30 +226,54 @@ func TestGovernanceRule_PartialMetadata(t *testing.T) {
 		wantMissing string
 	}{
 		{
-			name:        "only rca_approved set",
-			metadata:    map[string]any{"rca_approved": true},
+			name: "rca approved but no doc",
+			metadata: map[string]any{
+				"oncall_notify":     map[string]any{"resolve_status": "sent"},
+				"ticket_status":     "done",
+				"bridge_closed":     true,
+				"action_items_open": 0,
+				"stakeholder":       "team",
+			},
 			wantMissing: "rca_doc_url",
 		},
 		{
-			name: "rca + doc but no pagerduty",
+			name: "rca approved + doc but no pagerduty",
 			metadata: map[string]any{
-				"rca_approved": true,
-				"rca_doc_url":  "https://docs.example.com/rca",
+				"rca_doc_url":       "https://docs.example.com/rca",
+				"ticket_status":     "done",
+				"bridge_closed":     true,
+				"action_items_open": 0,
+				"stakeholder":       "team",
 			},
 			wantMissing: "pagerduty_resolved",
 		},
 		{
 			name: "all except action_items_open",
 			metadata: map[string]any{
-				"rca_approved":  true,
-				"rca_doc_url":   "https://docs.example.com/rca",
-				"oncall_notify": map[string]any{"resolve_status": "sent"},
-				"ticket_status": "done",
-				"bridge_closed": true,
+				"rca_doc_url":       "https://docs.example.com/rca",
+				"oncall_notify":     map[string]any{"resolve_status": "sent"},
+				"ticket_status":     "done",
+				"bridge_closed":     true,
 				// action_items_open intentionally omitted
+				"stakeholder":       "team",
 			},
 			wantMissing: "action_items_open",
 		},
+	}
+
+	// Create and approve RCA once for all partial tests
+	w = doJSON(t, h, http.MethodPatch, "/api/incidents/"+incidentID+"/rca", map[string]any{
+		"content": map[string]any{
+			"summary":     "Test RCA summary",
+			"description": "Test RCA description",
+		},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("patch RCA: expected 200, got %d — %s", w.Code, w.Body)
+	}
+	w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/rca/approve", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("approve RCA: expected 200, got %d — %s", w.Code, w.Body)
 	}
 
 	for _, tc := range tests {

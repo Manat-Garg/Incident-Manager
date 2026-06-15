@@ -34,7 +34,14 @@ func (r *CustomRule) Check(_ context.Context, incident *models.Incident) (bool, 
 
 	missing := []string{}
 
-	if !getBool(incident.Metadata, "rca_approved") {
+	rcaApproved := false
+	if incident.RCA != nil {
+		rcaApproved = incident.RCA.Status == string(models.RCAStatusApproved)
+	} else {
+		// Fallback for backward compatibility when RCA is not preloaded
+		rcaApproved = getBool(incident.Metadata, "rca_approved")
+	}
+	if !rcaApproved {
 		missing = append(missing, "rca_approved")
 	}
 

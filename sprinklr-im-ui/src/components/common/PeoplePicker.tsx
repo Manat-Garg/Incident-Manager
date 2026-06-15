@@ -8,6 +8,8 @@ type PeoplePickerState = "idle" | "loading" | "results" | "no-results" | "error"
 type PeoplePickerProps = {
   value?: PeoplePickerUser | null;
   onChange: (user: PeoplePickerUser | null) => void;
+  onInputValueChange?: (value: string) => void;
+  inputId?: string;
   placeholder?: string;
   minChars?: number;
   debounceMs?: number;
@@ -17,6 +19,8 @@ type PeoplePickerProps = {
 export default function PeoplePicker({
   value,
   onChange,
+  onInputValueChange,
+  inputId,
   placeholder = "Search for a person...",
   minChars = 2,
   debounceMs = 300,
@@ -95,6 +99,7 @@ export default function PeoplePicker({
   const handleInputChange = useCallback(
     (next: string) => {
       setQuery(next);
+      onInputValueChange?.(next);
       setFocusedIndex(-1);
 
       if (debounceTimerRef.current) {
@@ -117,12 +122,13 @@ export default function PeoplePicker({
         void performSearch(trimmed);
       }, debounceMs);
     },
-    [minChars, debounceMs, clearAbort, performSearch],
+    [minChars, debounceMs, clearAbort, performSearch, onInputValueChange],
   );
 
   const selectUser = useCallback(
     (user: PeoplePickerUser) => {
       setQuery("");
+      onInputValueChange?.("");
       setResults([]);
       setState("idle");
       setIsOpen(false);
@@ -130,13 +136,14 @@ export default function PeoplePicker({
       clearAbort();
       onChange(user);
     },
-    [clearAbort, onChange],
+    [clearAbort, onChange, onInputValueChange],
   );
 
   const clearSelection = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
       setQuery("");
+      onInputValueChange?.("");
       setResults([]);
       setState("idle");
       setIsOpen(false);
@@ -145,7 +152,7 @@ export default function PeoplePicker({
       onChange(null);
       inputRef.current?.focus();
     },
-    [clearAbort, onChange],
+    [clearAbort, onChange, onInputValueChange],
   );
 
   const closeDropdown = useCallback(() => {
@@ -247,7 +254,11 @@ export default function PeoplePicker({
     };
   }, [clearAbort]);
 
-  const displayValue = value ? value.displayName : "";
+  const displayValue = value
+    ? value.email && value.email !== value.displayName
+      ? `${value.displayName} (${value.email})`
+      : value.displayName
+    : "";
 
   const menu = isOpen && (
     <div
@@ -296,11 +307,12 @@ export default function PeoplePicker({
         aria-haspopup="listbox"
       >
         <input
+          id={inputId}
           ref={inputRef}
           className="people-picker-input"
           type="text"
-          value={value ? "" : query}
-          placeholder={value ? displayValue : placeholder}
+          value={value ? displayValue : query}
+          placeholder={value ? "" : placeholder}
           onChange={(e) => handleInputChange(e.target.value)}
           onFocus={() => {
             if (state === "results" || state === "no-results" || state === "loading") {

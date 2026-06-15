@@ -5,12 +5,17 @@ import { INCIDENT_UPDATE } from "../../../../rbac/permissions";
 
 type RCASectionProps = {
   isRcaApproved: boolean | null;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
   onApproveRCA: () => void;
   onOpenRca: () => void;
 };
 
-export default function RCASection({ isRcaApproved, onApproveRCA, onOpenRca }: RCASectionProps) {
+export default function RCASection({ isRcaApproved, approvedBy, approvedAt, onApproveRCA, onOpenRca }: RCASectionProps) {
   const rca = mapToRCAIntegration(isRcaApproved);
+  // Override with real approval data if available
+  const effectiveApprover = approvedBy ?? rca.approver;
+  const effectiveApprovedAt = approvedAt ?? rca.approvedAt;
 
   return (
     <IntegrationCard
@@ -48,16 +53,16 @@ export default function RCASection({ isRcaApproved, onApproveRCA, onOpenRca }: R
             </span>
           </div>
         </div>
-        {rca.isApproved && rca.approver ? (
+        {rca.isApproved && effectiveApprover ? (
           <div className="integration-field-row">
             <div className="integration-field">
               <span className="integration-field-label">Approved By</span>
-              <span className="integration-field-value">{rca.approver}</span>
+              <span className="integration-field-value">{effectiveApprover}</span>
             </div>
             <div className="integration-field">
               <span className="integration-field-label">Approved At</span>
               <span className="integration-field-value">
-                {rca.approvedAt ? new Date(rca.approvedAt).toLocaleString() : "—"}
+                {effectiveApprovedAt ? new Date(effectiveApprovedAt).toLocaleString() : "—"}
               </span>
             </div>
           </div>

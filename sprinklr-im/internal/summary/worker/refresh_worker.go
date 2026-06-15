@@ -19,7 +19,7 @@ func NewRefreshWorker(db *gorm.DB, summaryWorker *SummaryWorker) *RefreshWorker 
 	return &RefreshWorker{
 		db:            db,
 		summaryWorker: summaryWorker,
-		pollInterval:  30 * time.Minute,
+		pollInterval:  time.Minute,
 	}
 }
 

@@ -1,6 +1,7 @@
 version: "3.9"
 
 services:
+  # ✅ POSTGRES
   postgres:
     image: postgres:15
     container_name: im-core-backend-postgres
@@ -14,11 +15,12 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  # ✅ MINIO
   minio:
     image: minio/minio:latest
     container_name: im-core-minio
-    restart: always
     command: server /data --console-address ":9001"
+    restart: always
     environment:
       MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-minioadmin}
@@ -28,6 +30,7 @@ services:
     volumes:
       - minio_data:/data
 
+  # ✅ MINIO INIT
   minio-init:
     image: minio/mc:latest
     container_name: im-core-minio-init
@@ -35,11 +38,85 @@ services:
       - minio
     entrypoint: >
       /bin/sh -c "
+      sleep 5;
       /usr/bin/mc alias set myminio http://minio:9000 ${STORAGE_ACCESS_KEY:-minioadmin} ${STORAGE_SECRET_KEY:-minioadmin};
       /usr/bin/mc mb --ignore-existing myminio/${STORAGE_BUCKET_NAME:-im-attachments};
+      exit 0;
+      "
+
+  # ✅ ZOOKEEPER
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.2.1
+    container_name: im-zookeeper
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    ports:
+      - "2181:2181"
+
+  # ✅ KAFKA
+  kafka:
+    image: confluentinc/cp-kafka:7.2.1
+    container_name: im-kafka
+    depends_on:
+      - zookeeper
+    restart: always
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+
+      # external + internal listeners
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  # ✅ KAFKA TOPIC INIT
+  kafka-init:
+    image: confluentinc/cp-kafka:7.2.1
+    container_name: im-kafka-init
+    depends_on:
+      - kafka
+    entrypoint: >
+      /bin/sh -c "
+      sleep 10;
+      kafka-topics --create --if-not-exists \
+        --bootstrap-server kafka:29092 \
+        --replication-factor 1 \
+        --partitions 1 \
+        --topic incident-context-events;
+      echo 'Kafka topic created';
+      exit 0;
+      "
+
+  # ✅ OLLAMA SERVER
+  ollama:
+    image: ollama/ollama:latest
+    container_name: im-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: always
+
+  # ✅ OLLAMA MODEL INIT
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: im-ollama-init
+    depends_on:
+      - ollama
+    entrypoint: >
+      /bin/sh -c "
+      sleep 5;
+      ollama pull mistral;
+      echo 'Model pulled';
       exit 0;
       "
 
 volumes:
   postgres_data:
   minio_data:
+  ollama_data:

@@ -46,10 +46,10 @@ function toSelectOptions(entries: { key: string; label: string }[] | undefined):
 }
 
 const fallbackSeverityOptions: SelectOption[] = [
-  { key: "SEV1", label: "SEV1 - Critical" },
-  { key: "SEV2", label: "SEV2 - High" },
-  { key: "SEV3", label: "SEV3 - Medium" },
-  { key: "SEV4", label: "SEV4 - Low" },
+  { key: "SEV0", label: "SEV0 - Critical" },
+  { key: "SEV1", label: "SEV1 - High" },
+  { key: "SEV2", label: "SEV2 - Medium" },
+  { key: "SEV3", label: "SEV3 - Low" },
 ];
 
 const initialOptions: FormOptions = {

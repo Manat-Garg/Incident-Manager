@@ -27,14 +27,14 @@ teams:
 severities:
   display_name: Severity
   values:
+    - key: SEV0
+      label: SEV0 - Critical
     - key: SEV1
-      label: SEV1 - Critical
+      label: SEV1 - High
     - key: SEV2
-      label: SEV2 - High
+      label: SEV2 - Medium
     - key: SEV3
-      label: SEV3 - Medium
-    - key: SEV4
-      label: SEV4 - Low
+      label: SEV3 - Low
 
 customers:
   display_name: Customer

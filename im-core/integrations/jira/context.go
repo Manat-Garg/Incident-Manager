@@ -55,27 +55,35 @@ func buildADF(text string) map[string]any {
 	}
 }
 
+// mapSeverityToPriority maps incident severities to Jira priority names that are
+// valid for the target project's priority scheme. The SRE project does NOT allow
+// "High"/"Low" (those are global-only); its allowed set is Blocker, Critical,
+// Highest, Major, Trivial, Medium, Minor.
 func mapSeverityToPriority(severity string) string {
 	switch severity {
+	case "SEV0":
+		return "Critical"
 	case "SEV1":
-		return "Highest"
+		return "Major"
 	case "SEV2":
-		return "High"
-	case "SEV3":
 		return "Medium"
-	case "SEV4":
-		return "Low"
+	case "SEV3":
+		return "Minor"
 	default:
 		return "Medium"
 	}
 }
 
+// validPriorities mirrors the priorities accepted by the target Jira project's
+// scheme, so we skip sending an invalid one rather than getting a 400.
 var validPriorities = map[string]bool{
-	"Highest": true,
-	"High":    true,
-	"Medium":  true,
-	"Low":     true,
-	"Lowest":  true,
+	"Blocker (Immediate Resolution)": true,
+	"Critical":                       true,
+	"Highest":                        true,
+	"Major":                          true,
+	"Medium":                         true,
+	"Minor":                          true,
+	"Trivial":                        true,
 }
 
 func isValidPriority(name string) bool {

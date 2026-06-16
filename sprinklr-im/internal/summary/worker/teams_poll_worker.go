@@ -35,7 +35,7 @@ func (w *TeamsPollWorker) Name() string {
 func (w *TeamsPollWorker) Start(ctx context.Context) {
 
 	//your time requirement
-	ticker := time.NewTicker(20 * time.Minute)
+	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
 	log.Println("teams poll worker started")
@@ -60,7 +60,8 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 	err := w.db.
 		Preload("Bridges").
 		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
-		Limit(100).
+		Order("updated_at DESC").
+		Limit(5).
 		Find(&incidents).Error
 
 	if err != nil {

@@ -73,7 +73,7 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 	if len(output.MissingSources) == 0 {
-		output.MissingSources = inferMissingSources(incident, events)
+		output.MissingSources = inferMissingSources(incident, allEvents)
 	}
 
 	//5. VERSIONING FIX (IMPORTANT)
@@ -166,7 +166,7 @@ func inferMissingSources(incident models.Incident, events []models.ContextEvent)
 		}
 	}
 	if hasJira && !hasEvent(events, "jira", "comment") {
-		missing = append(missing, "jira_comments")
+		missing = append(missing, "jira comments")
 	}
 
 	hasTeams := false
@@ -176,8 +176,8 @@ func inferMissingSources(incident models.Incident, events []models.ContextEvent)
 			break
 		}
 	}
-	if hasTeams && !hasEvent(events, "teams", "transcript") {
-		missing = append(missing, "teams_transcript")
+	if hasTeams && !hasEvent(events, "teams", "") {
+		missing = append(missing, "teams data")
 	}
 
 	return missing

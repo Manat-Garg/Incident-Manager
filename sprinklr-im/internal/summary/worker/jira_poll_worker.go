@@ -26,7 +26,7 @@ func NewJiraPollWorker(
 		db:            db,
 		registry:      registry,
 		summaryWorker: summaryWorker,
-		pollInterval:  20 * time.Minute,
+		pollInterval:  1 * time.Minute,
 	}
 }
 
@@ -58,7 +58,9 @@ func (w *JiraPollWorker) poll(ctx context.Context) {
 
 	var incidents []models.Incident
 
-	if err := w.db.Preload("Tickets").
+	if err := w.db.Preload("Tickets").Where("current_state NOT IN ?", []string{"resolved", "closed"}).
+		Order("updated_at DESC").
+		Limit(10).
 		Find(&incidents).Error; err != nil {
 		log.Println("jira poll: failed fetching incidents:", err)
 		return

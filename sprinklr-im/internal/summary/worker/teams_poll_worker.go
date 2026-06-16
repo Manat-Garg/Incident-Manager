@@ -61,7 +61,7 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 		Preload("Bridges").
 		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
 		Order("updated_at DESC").
-		Limit(5).
+		Limit(1).
 		Find(&incidents).Error
 
 	if err != nil {

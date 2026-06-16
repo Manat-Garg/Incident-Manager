@@ -31,10 +31,10 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 
-	//2. Load the latest summary so we can generate only from genuinely new events.
 	var latest models.Summary
 	var incident models.Incident
 	previous := (*plugins.SummaryOutput)(nil)
+
 	if err := s.db.Where("incident_id = ?", incidentID).Order("version DESC").First(&latest).Error; err == nil {
 		previous = summaryOutputFromJSON(latest.SummaryJSON)
 	} else if err != gorm.ErrRecordNotFound {
@@ -45,18 +45,19 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 
-	//3. Fetch all context events for this incident and keep only the ones ingested after the last summary.
-	var events []models.ContextEvent
+	// ✅ ✅ ✅ FIX 1: FETCH ALL EVENTS (for missing sources)
+	var allEvents []models.ContextEvent
 	if err := s.db.
 		Where("incident_id = ?", incidentID).
 		Order("occurred_at ASC").
-		Find(&events).Error; err != nil {
+		Find(&allEvents).Error; err != nil {
 		return err
 	}
 
-	events = filterNewEvents(events, latest)
+	// ✅ existing logic: filter new events for summary gen
+	events := filterNewEvents(allEvents, latest)
 
-	//SAFETY: no new events → skip generation and storage
+	// SAFETY check
 	if len(events) == 0 {
 		return nil
 	}
@@ -72,11 +73,13 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	if err != nil {
 		return err
 	}
+
+	// ✅ ✅ ✅ FIX 2: use ALL EVENTS (not filtered ones)
 	if len(output.MissingSources) == 0 {
 		output.MissingSources = inferMissingSources(incident, allEvents)
 	}
 
-	//5. VERSIONING FIX (IMPORTANT)
+	//5. VERSIONING
 	version := 1
 
 	err = s.db.
@@ -91,7 +94,7 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		version = 1
 	}
 
-	//6. SAVE summary (WITH TIMESTAMP)
+	//6. SAVE summary
 	summary := &models.Summary{
 		ID:          uuid.New(),
 		IncidentID:  incidentID,
@@ -136,7 +139,45 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	return nil
 }
 
-// helper: map DB events → plugin events
+func inferMissingSources(incident models.Incident, events []models.ContextEvent) []string {
+	missing := make([]string, 0, 2)
+
+	// ✅ JIRA check (less strict)
+	hasJira := false
+	for _, ticket := range incident.Tickets {
+		if ticket.PluginName == "jira" {
+			hasJira = true
+			break
+		}
+	}
+	if hasJira && !hasAnySource(events, "jira") {
+		missing = append(missing, "jira_comments")
+	}
+
+	// ✅ TEAMS check (less strict)
+	hasTeams := false
+	for _, bridge := range incident.Bridges {
+		if bridge.Provider == "teams" {
+			hasTeams = true
+			break
+		}
+	}
+	if hasTeams && !hasAnySource(events, "teams") {
+		missing = append(missing, "teams_data")
+	}
+
+	return missing
+}
+
+func hasAnySource(events []models.ContextEvent, source string) bool {
+	for _, e := range events {
+		if e.Source == source && e.Text != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func filterNewEvents(events []models.ContextEvent, latest models.Summary) []models.ContextEvent {
 	if latest.ID == uuid.Nil || latest.GeneratedAt.IsZero() {
 		return events
@@ -155,48 +196,24 @@ func filterNewEvents(events []models.ContextEvent, latest models.Summary) []mode
 	return filtered
 }
 
-func inferMissingSources(incident models.Incident, events []models.ContextEvent) []string {
-	missing := make([]string, 0, 2)
+func mapEvents(events []models.ContextEvent) []plugins.ContextEvent {
+	result := make([]plugins.ContextEvent, 0, len(events))
 
-	hasJira := false
-	for _, ticket := range incident.Tickets {
-		if ticket.PluginName == "jira" {
-			hasJira = true
-			break
-		}
-	}
-	if hasJira && !hasEvent(events, "jira", "comment") {
-		missing = append(missing, "jira comments")
+	for _, e := range events {
+		result = append(result, plugins.ContextEvent{
+			Text:       e.Text,
+			Source:     e.Source,
+			EventType:  e.EventType,
+			OccurredAt: e.OccurredAt,
+		})
 	}
 
-	hasTeams := false
-	for _, bridge := range incident.Bridges {
-		if bridge.Provider == "teams" {
-			hasTeams = true
-			break
-		}
-	}
-	if hasTeams && !hasEvent(events, "teams", "") {
-		missing = append(missing, "teams data")
-	}
-
-	return missing
-}
-
-func hasEvent(events []models.ContextEvent, source, eventType string) bool {
-	for _, event := range events {
-		if event.Source == source && event.EventType == eventType {
-			return true
-		}
-	}
-	return false
+	return result
 }
 
 func summaryOutputFromJSON(data map[string]interface{}) *plugins.SummaryOutput {
 	out := &plugins.SummaryOutput{}
-	if status, ok := data["status"].(string); ok {
-		out.Status = status
-	}
+
 	if currentState, ok := data["current_state"].(string); ok {
 		out.CurrentState = currentState
 	}
@@ -212,6 +229,7 @@ func summaryOutputFromJSON(data map[string]interface{}) *plugins.SummaryOutput {
 	if confidence, ok := data["confidence"].(string); ok {
 		out.Confidence = confidence
 	}
+
 	if openQuestions, ok := data["open_questions"].([]interface{}); ok {
 		out.OpenQuestions = toStringSlice(openQuestions)
 	}
@@ -221,6 +239,7 @@ func summaryOutputFromJSON(data map[string]interface{}) *plugins.SummaryOutput {
 	if missingSources, ok := data["missing_sources"].([]interface{}); ok {
 		out.MissingSources = toStringSlice(missingSources)
 	}
+
 	return out
 }
 
@@ -231,20 +250,5 @@ func toStringSlice(values []interface{}) []string {
 			result = append(result, s)
 		}
 	}
-	return result
-}
-
-func mapEvents(events []models.ContextEvent) []plugins.ContextEvent {
-	result := make([]plugins.ContextEvent, 0, len(events))
-
-	for _, e := range events {
-		result = append(result, plugins.ContextEvent{
-			Text:       e.Text,
-			Source:     e.Source,
-			EventType:  e.EventType,
-			OccurredAt: e.OccurredAt,
-		})
-	}
-
 	return result
 }

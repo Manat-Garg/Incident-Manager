@@ -1171,6 +1171,7 @@ func (h *IncidentHandler) List(c *gin.Context) {
 
 	var incidents []models.Incident
 	if err := baseQuery.
+		Preload("RCA").
 		Order("created_at DESC").
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
@@ -1180,8 +1181,46 @@ func (h *IncidentHandler) List(c *gin.Context) {
 		return
 	}
 
+	// Build response with rca_approved derived from the RCA table
+	incidentResponses := make([]gin.H, 0, len(incidents))
+	for _, inc := range incidents {
+		rcaApproved := false
+		if inc.RCA != nil {
+			rcaApproved = inc.RCA.IsApproved()
+		}
+		// Preserve all original incident fields for backward compatibility
+		incidentResponses = append(incidentResponses, gin.H{
+			"id":                   inc.ID,
+			"display_id":           inc.DisplayID,
+			"title":                inc.Title,
+			"description":          inc.Description,
+			"severity":             inc.Severity,
+			"state":                inc.CurrentState,
+			"workflow_name":        inc.WorkflowName,
+			"service":              inc.Service,
+			"team":                 inc.Team,
+			"customer_id":          inc.CustomerID,
+			"metadata":             inc.Metadata,
+			"state_timings":        inc.StateTimings,
+			"oncall_notified_at":   inc.OnCallNotifiedAt,
+			"created_by":           inc.CreatedBy,
+			"created_at":           inc.CreatedAt,
+			"updated_at":           inc.UpdatedAt,
+			"rca_approved":         rcaApproved,
+			"tickets":              inc.Tickets,
+			"bridges":              inc.Bridges,
+			"integration_jobs":     normalizeIntegrationJobs(inc.IntegrationJobs),
+			"action_items":         inc.ActionItems,
+			"attachments":          inc.Attachments,
+			"important_urls":       inc.ImportantURLs,
+			"state_timing_records": inc.StateTimingRecords,
+			"notes":                normalizeNotes(inc.Notes),
+			"rca":                  inc.RCA,
+		})
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"incidents":     incidents,
+		"incidents":     incidentResponses,
 		"page":          page,
 		"page_size":     pageSize,
 		"total":         total,
@@ -1246,6 +1285,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 			return db.Order("created_at ASC")
 		}).
 		Preload("Bridges").
+		Preload("RCA").
 		First(&incident, "id = ?", incidentID).
 		Error; err != nil {
 
@@ -1264,6 +1304,11 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 
 	backfillImportantURLs(&incident)
 
+	rcaApproved := false
+	if incident.RCA != nil {
+		rcaApproved = incident.RCA.IsApproved()
+	}
+
 	response := gin.H{
 		"id":                   incident.ID,
 		"display_id":           incident.DisplayID,
@@ -1281,6 +1326,7 @@ func (h *IncidentHandler) GetByID(c *gin.Context) {
 		"created_by":           incident.CreatedBy,
 		"created_at":           incident.CreatedAt,
 		"updated_at":           incident.UpdatedAt,
+		"rca_approved":         rcaApproved,
 		"tickets":              incident.Tickets,
 		"bridges":              normalizeBridges(incident.Bridges),
 		"integration_jobs":     normalizeIntegrationJobs(incident.IntegrationJobs),
@@ -1413,8 +1459,20 @@ func (h *IncidentHandler) validateRules(
 				switch rule.Type {
 
 				case "rca_approved":
-					// example: check metadata flag
-					if incident.Metadata["rca_approved"] != true {
+					// Check RCA table as the source of truth.
+					// If the DB is available, query the RCA record.
+					// If the DB is not available (e.g., unit tests), fall back to metadata.
+					rcaApproved := false
+					if h.db != nil {
+						var rca models.RCA
+						if err := h.db.Where("incident_id = ?", incident.ID).First(&rca).Error; err == nil {
+							rcaApproved = rca.IsApproved()
+						}
+					} else {
+						// Fallback for unit tests without a real DB
+						rcaApproved = incident.Metadata["rca_approved"] == true
+					}
+					if !rcaApproved {
 						return fmt.Errorf("RCA must be approved before closing")
 					}
 
@@ -1472,6 +1530,7 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 	if err := h.db.Preload("Tickets").
 		Preload("ImportantURLs").
 		Preload("StateTimingRecords").
+		Preload("RCA").
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).

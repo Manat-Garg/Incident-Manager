@@ -3,7 +3,7 @@ import { getIncidentById } from "../../../api/endpoints/incidents";
 import { addParticipants, listParticipants } from "../../../api/endpoints/participants";
 import { addTimelineEntry, getTimeline } from "../../../api/endpoints/timeline";
 import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timings";
-import { updateOrApproveRCA } from "../../../api/endpoints/rca";
+import { approveRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
 import { getIncidentSummary } from "../../../api/endpoints/summary";
@@ -263,6 +263,7 @@ export function useIncidentDetail(
       const api = incidentData as IncidentDetailApi;
       const mapped = mapIncidentDetailApiToIncident(api);
       setIncident(mapped);
+      setIsRcaApproved(mapped.rca_approved ?? false);
       setMetadata(extractMetadata(api));
 
       const bridgesFromApi = extractBridges(api);
@@ -341,6 +342,7 @@ export function useIncidentDetail(
         notes: mapped.notes ?? prev.notes,
       };
     });
+    setIsRcaApproved(mapped.rca_approved ?? false);
     setMetadata(extractMetadata(api));
 
     const bridgesFromApi = extractBridges(api);
@@ -498,7 +500,7 @@ export function useIncidentDetail(
   async function handleApproveRCA() {
     if (!incident) return;
     try {
-      const updatedRca = await updateOrApproveRCA(incident.id, { approved: true });
+      const updatedRca = await approveRCA(incident.id);
       setIsRcaApproved(Boolean(updatedRca.approved_at));
       await refreshIncident();
     } catch (error) {

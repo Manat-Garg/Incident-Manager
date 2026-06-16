@@ -16,4 +16,5 @@ type TicketingPlugin interface {
 	OnActionItemCreated(ctx context.Context, incident *models.Incident, item *models.ActionItem) error
 	OnActionItemUpdated(ctx context.Context, incident *models.Incident, item *models.ActionItem) error
 	OnNoteCreated(ctx context.Context, incident *models.Incident, note *models.Note) error
+	OnRCAApproved(ctx context.Context, incident *models.Incident, rca *models.RCA) error
 }

@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Incident } from "../../types/incident";
-import { updateOrApproveRCA } from "../../api/endpoints/rca";
-
-// ── Storage key — shared with RCATab for summary hand-off ─────────────────────
-export function summaryStorageKey(incidentId: string) {
-  return `im_summary_${incidentId}`;
-}
+import { updateRCA } from "../../api/endpoints/rca";
+import { useToast } from "../../hooks/useToast";
 
 // ── Live ticker ───────────────────────────────────────────────────────────────
 function useLiveTicker(fromIso: string | undefined) {
@@ -34,34 +30,6 @@ function formatElapsed(secs: number): string {
   return m === 0 ? `${h}h ago` : `${h}h ${m}m ago`;
 }
 
-const REFRESH_INTERVAL = 15 * 60;
-
-// ── Latest version badge ──────────────────────────────────────────────────────
-function LatestVersionBadge({ savedAgeSecs, onRefresh }: { savedAgeSecs: number; onRefresh: () => void }) {
-  if (savedAgeSecs === 0) return null;
-  const isDue = savedAgeSecs >= REFRESH_INTERVAL;
-  return (
-    <div className={`sum-version-badge${isDue ? " due" : ""}`}>
-      {isDue ? (
-        <>
-          <span className="sum-version-icon">🔄</span>
-          <span>Summary update due</span>
-          <button className="sum-refresh-btn" type="button" onClick={onRefresh}>Update now</button>
-        </>
-      ) : (
-        <>
-          <span className="sum-version-icon sum-version-ok">✓</span>
-          <span>Local draft</span>
-          <span className="sum-version-sep">·</span>
-          <span>saved {formatElapsed(savedAgeSecs)}</span>
-          <span className="sum-version-sep">·</span>
-          <span className="sum-version-next">carries to RCA · update due in {formatDuration(REFRESH_INTERVAL - savedAgeSecs)}</span>
-        </>
-      )}
-    </div>
-  );
-}
-
 // ── Props ─────────────────────────────────────────────────────────────────────
 type Props = {
   incident: Incident | null;
@@ -70,43 +38,44 @@ type Props = {
 };
 
 export default function SummaryTab({ incident, bridgeStartedAt, onSummarySaved }: Props) {
-  const stateAge     = useLiveTicker(bridgeStartedAt);
+  const { addToast } = useToast();
+  const stateAge = useLiveTicker(bridgeStartedAt);
   const [summaryText, setSummaryText] = useState("");
-  const [savedText,   setSavedText]   = useState("");
+  const [savedText, setSavedText] = useState("");
   const [lastSavedAt, setLastSavedAt] = useState<string | undefined>(undefined);
-  const [saving,      setSaving]      = useState(false);
-  const [saveErr,     setSaveErr]     = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
   const lastSavedAge = useLiveTicker(lastSavedAt);
-  const isDirty      = summaryText !== savedText;
-  const textareaRef  = useRef<HTMLTextAreaElement>(null);
+  const isDirty = summaryText !== savedText;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const incidentId = incident?.id ?? "";
 
-  // Load persisted summary on mount
-  useEffect(() => {
-    if (!incidentId) return;
-    const stored = localStorage.getItem(summaryStorageKey(incidentId));
-    if (stored) { setSummaryText(stored); setSavedText(stored); }
-  }, [incidentId]);
-
   const handleSave = useCallback(async () => {
+    if (!incidentId || !summaryText.trim()) return;
     setSaving(true);
     setSaveErr(null);
-    if (incidentId) localStorage.setItem(summaryStorageKey(incidentId), summaryText);
     try {
-      await updateOrApproveRCA(incidentId, { content: { summary: summaryText, description: "" } });
-    } catch {
-      setSaveErr("Could not save to server. Changes are stored locally.");
+      await updateRCA(incidentId, { content: { summary: summaryText, description: "" } });
+      setSavedText(summaryText);
+      setLastSavedAt(new Date().toISOString());
+      addToast("Summary saved to RCA.", "success");
+      onSummarySaved?.(summaryText);
+    } catch (err) {
+      setSaveErr("Could not save to server. Please try again.");
+      addToast("Failed to save summary.", "error");
+      console.error("Summary save error:", err);
+    } finally {
+      setSaving(false);
     }
-    setSavedText(summaryText);
-    setLastSavedAt(new Date().toISOString());
-    setSaving(false);
-    onSummarySaved?.(summaryText);
-  }, [summaryText, incidentId, onSummarySaved]);
+  }, [summaryText, incidentId, onSummarySaved, addToast]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (isDirty) handleSave(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+        e.preventDefault();
+        if (isDirty) handleSave();
+      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -124,7 +93,6 @@ export default function SummaryTab({ incident, bridgeStartedAt, onSummarySaved }
   const sevClass = sev === "SEV0" || sev === "P0" ? "red" : sev === "SEV1" || sev === "P1" ? "orange" : "blue";
   return (
     <div className="document-tab sum-root">
-
       {/* ── Live header strip ─────────────────────────────────────────── */}
       <div className="sum-header-strip">
         <div className="sum-header-item">
@@ -152,7 +120,7 @@ export default function SummaryTab({ incident, bridgeStartedAt, onSummarySaved }
       {/* ── Save error ────────────────────────────────────────────────── */}
       {saveErr && (
         <div className="rca-err-banner" role="alert">
-          <span>⚠ {saveErr}</span>
+          <span>{saveErr}</span>
           <button type="button" className="rca-err-close" onClick={() => setSaveErr(null)}>×</button>
         </div>
       )}
@@ -174,19 +142,14 @@ export default function SummaryTab({ incident, bridgeStartedAt, onSummarySaved }
         <textarea
           ref={textareaRef}
           className="document-tab-editor sum-editor-large"
-          placeholder="What is happening right now? (not synced with the backend yet)"
+          placeholder="What is happening right now?"
           value={summaryText}
           onChange={(e) => setSummaryText(e.target.value)}
         />
 
-        <LatestVersionBadge
-          savedAgeSecs={lastSavedAt ? lastSavedAge : 0}
-          onRefresh={() => textareaRef.current?.focus()}
-        />
-
         {savedText && isDirty && (
           <div className="sum-last-saved">
-            <span>🕐 Draft saved {formatElapsed(lastSavedAge)}</span>
+            <span>Draft saved {formatElapsed(lastSavedAge)}</span>
             <button className="sum-discard-btn" type="button" onClick={() => setSummaryText(savedText)}>
               Discard changes
             </button>

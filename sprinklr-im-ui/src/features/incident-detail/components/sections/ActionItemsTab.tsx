@@ -144,6 +144,7 @@ export default function ActionItemsTab({
               )}
 
               <div className="action-item-meta">
+                <JiraLinkage sync={jiraSyncMap.get(item.id)} />
                 {item.assignee && (
                   <span className="action-item-meta-item">
                     <span className="action-item-meta-label">Assignee:</span>
@@ -156,7 +157,6 @@ export default function ActionItemsTab({
                     <span className="action-item-meta-value">{formatDate(item.due_date)}</span>
                   </span>
                 )}
-                <JiraLinkage sync={jiraSyncMap.get(item.id)} />
               </div>
 
               <div className="action-item-actions">

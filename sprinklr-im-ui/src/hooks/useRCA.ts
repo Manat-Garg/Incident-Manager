@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { getRCA, updateOrApproveRCA } from "../api/endpoints/rca";
+import { getRCA, updateRCA, approveRCA } from "../api/endpoints/rca";
 import { RCA } from "../types/rca";
 
 export function useRCA(incidentId: string) {
@@ -22,11 +22,26 @@ export function useRCA(incidentId: string) {
     }
   }, [incidentId]);
 
-  const approveRCA = useCallback(async () => {
+  const updateRCAContent = useCallback(async (content: { summary: string; description: string }) => {
     setLoading(true);
     setError(null);
     try {
-      const updated = await updateOrApproveRCA(incidentId, { approved: true });
+      const updated = await updateRCA(incidentId, { content });
+      setData(updated);
+      return updated;
+    } catch {
+      setError("Failed to update RCA");
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, [incidentId]);
+
+  const approveRCAAction = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const updated = await approveRCA(incidentId);
       setData(updated);
       return updated;
     } catch {
@@ -37,5 +52,5 @@ export function useRCA(incidentId: string) {
     }
   }, [incidentId]);
 
-  return { loading, data, error, fetchRCA, approveRCA };
+  return { loading, data, error, fetchRCA, updateRCAContent, approveRCA: approveRCAAction };
 }

@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import PeoplePicker from "../../../../components/common/PeoplePicker";
 import type { ActionItem } from "../../../../types/actionItem";
+import type { PeoplePickerUser } from "../../../../types/peoplePicker";
 
 type ActionItemModalProps =
   | {
@@ -17,6 +20,16 @@ type ActionItemModalProps =
 
 const STATUS_OPTIONS = ["open", "in_progress", "done", "cancelled"];
 
+function assigneeToUser(assignee: string): PeoplePickerUser | null {
+  const value = assignee.trim();
+  if (!value) return null;
+  return {
+    id: value,
+    displayName: value,
+    email: value,
+  };
+}
+
 export default function ActionItemModal(props: ActionItemModalProps) {
   const { mode, onCancel, onSubmit } = props;
   const item = mode === "edit" ? props.item : null;
@@ -25,14 +38,21 @@ export default function ActionItemModal(props: ActionItemModalProps) {
 
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
-  // Prefill the assignee from the incident's assignee on create.
-  const [assignee, setAssignee] = useState(item?.assignee ?? defaultAssignee);
+  const [assignee, setAssignee] = useState(item?.assignee ?? "");
+  const [selectedAssignee, setSelectedAssignee] = useState<PeoplePickerUser | null>(
+    () => assigneeToUser(item?.assignee ?? ""),
+  );
   const [dueDate, setDueDate] = useState(item?.due_date ?? "");
   const [status, setStatus] = useState(item?.status ?? "open");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   const canSubmit = title.trim().length > 0 && !submitting;
+
+  const handleAssigneeChange = (user: PeoplePickerUser | null) => {
+    setSelectedAssignee(user);
+    setAssignee(user ? user.email || user.displayName : "");
+  };
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -69,7 +89,7 @@ export default function ActionItemModal(props: ActionItemModalProps) {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onCancel, canSubmit, handleSubmit]);
 
-  return (
+  const dialog = (
     <div
       className="action-item-modal-backdrop"
       role="dialog"
@@ -121,13 +141,16 @@ export default function ActionItemModal(props: ActionItemModalProps) {
               <label htmlFor="action-item-assignee" className="form-label">
                 Assignee
               </label>
-              <input
-                id="action-item-assignee"
-                className="search-input"
-                type="text"
-                value={assignee}
-                onChange={(e) => setAssignee(e.target.value)}
-                placeholder="Who is responsible?"
+              <PeoplePicker
+                inputId="action-item-assignee"
+                value={selectedAssignee}
+                onChange={handleAssigneeChange}
+                onInputValueChange={(value) => {
+                  setSelectedAssignee(null);
+                  setAssignee(value);
+                }}
+                placeholder="Search by name or email..."
+                className="action-item-assignee-picker"
               />
             </div>
 
@@ -189,4 +212,6 @@ export default function ActionItemModal(props: ActionItemModalProps) {
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(dialog, document.body) : null;
 }

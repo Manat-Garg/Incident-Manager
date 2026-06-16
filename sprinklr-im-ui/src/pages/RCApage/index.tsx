@@ -1,64 +1,19 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import RCASection from "../../features/rca/components/RCASection";
 import PageLayout from "../../components/layout/PageLayout";
-
-const timeline = [
-  { time: "1:00 PM", label: "Investigation", detail: "Search results returning incorrect data" },
-  { time: "1:20 PM", label: "Investigation", detail: "Elasticsearch index found to be partially corrupt" },
-  { time: "2:00 PM", label: "Mitigation", detail: "Full index rebuild initiated from source of truth" },
-  { time: "4:00 PM", label: "Mitigation", detail: "Index rebuild complete, search accuracy verified" },
-];
-
-const actionItems = [
-  {
-    priority: "P1",
-    title: "Increase alerting sensitivity for Search Service connection/latency thresholds",
-    owner: "James Liu",
-    due: "72h",
-    status: "Open",
-  },
-  {
-    priority: "P1",
-    title: "Implement auto-scaling runbook for the affected component",
-    owner: "Search Lead",
-    due: "1 week",
-    status: "Open",
-  },
-  {
-    priority: "P2",
-    title: "Conduct blameless post-mortem with all stakeholders",
-    owner: "IM Lead",
-    due: "48h",
-    status: "Open",
-  },
-  {
-    priority: "P2",
-    title: "Review and update capacity planning for Search Service",
-    owner: "Platform Team",
-    due: "2 weeks",
-    status: "In Progress",
-  },
-  {
-    priority: "P3",
-    title: "Update incident runbook documentation",
-    owner: "On-call rotation",
-    due: "1 week",
-    status: "Open",
-  },
-];
-
-const prevention = [
-  "Enhance monitoring with proactive threshold tuning and anomaly detection",
-  "Implement circuit breakers in the Search Service service layer",
-  "Increase load testing frequency to catch capacity issues pre-deployment",
-  "Establish a runbook for this class of failure with automated remediation steps",
-  "Conduct quarterly chaos engineering exercises targeting this service",
-];
+import { getIncidentById } from "../../api/endpoints/incidents";
+import { getRCA } from "../../api/endpoints/rca";
+import { useToast } from "../../hooks/useToast";
+import type { Incident, IncidentDetailApi } from "../../types/incident";
+import type { RCA } from "../../types/rca";
+import type { StateTimingRecord } from "../../types/timeline";
+import { mapIncidentDetailApiToIncident } from "../../features/incidents/mappers/apiToView";
 
 export default function RCAPage() {
   const { incidentID } = useParams<{ incidentID: string }>();
   const navigate = useNavigate();
+  const { addToast } = useToast();
   const [openSections, setOpenSections] = useState({
     summary: true,
     timeline: true,
@@ -67,12 +22,100 @@ export default function RCAPage() {
     actions: true,
     prevention: true,
   });
+  const [incident, setIncident] = useState<Incident | null>(null);
+  const [rca, setRca] = useState<RCA | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
 
-  const activeIncidentId = incidentID ?? "INC-009";
+  const activeIncidentId = incidentID ?? "INC-UNKNOWN";
 
   const toggleSection = (key: keyof typeof openSections) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const loadData = useCallback(async () => {
+    if (!incidentID) return;
+    setLoading(true);
+    setLoadErr(null);
+    try {
+      const [incidentData, rcaData] = await Promise.all([
+        getIncidentById(incidentID),
+        getRCA(incidentID),
+      ]);
+      const mapped = mapIncidentDetailApiToIncident(incidentData as IncidentDetailApi);
+      setIncident(mapped);
+      setRca(rcaData);
+    } catch (err) {
+      setLoadErr("Failed to load incident or RCA data.");
+      addToast("Failed to load RCA data.", "error");
+      console.error("RCA page load error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [incidentID, addToast]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  if (loading) {
+    return (
+      <PageLayout
+        breadcrumbs={[
+          { label: "Home", href: "/" },
+          { label: "Incidents", href: "/incidents" },
+          { label: activeIncidentId },
+          { label: "RCA" },
+        ]}
+        header={{ title: "Root Cause Analysis", subtitle: `${activeIncidentId}` }}
+        className="rca-page"
+      >
+        <div className="rca-tab-loading">
+          <div className="loading-spinner" />
+          <span className="muted-text">Loading RCA…</span>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (loadErr) {
+    return (
+      <PageLayout
+        breadcrumbs={[
+          { label: "Home", href: "/" },
+          { label: "Incidents", href: "/incidents" },
+          { label: activeIncidentId },
+          { label: "RCA" },
+        ]}
+        header={{ title: "Root Cause Analysis", subtitle: `${activeIncidentId}` }}
+        className="rca-page"
+      >
+        <div className="rca-tab-loading">
+          <span className="muted-text">{loadErr}</span>
+          <button className="topbar-button" type="button" onClick={loadData}>
+            Retry
+          </button>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  const rcaSummary = rca?.content?.summary ?? "";
+  const rcaDescription = rca?.content?.description ?? "";
+  const isApproved = rca?.status === "approved";
+  const approvedBy = rca?.approved_by;
+  const approvedAt = rca?.approved_at;
+  const displayTitle = incident?.title ?? "Untitled Incident";
+  const displaySev = incident?.severity ?? "SEV3";
+  const sevClass = displaySev === "SEV1" ? "red" : displaySev === "SEV2" ? "orange" : "blue";
+
+  // Real timeline data from incident state timing records
+  const stateTimings: StateTimingRecord[] = incident?.stateTimingRecords ?? [];
+  const hasTimeline = stateTimings.length > 0;
+
+  // Real action items from incident metadata extended details
+  const causes: string[] = (incident as Record<string, unknown>)?.metadata?.extended_details?.causes ?? [];
+  const hasCauses = Array.isArray(causes) && causes.length > 0;
 
   return (
     <PageLayout
@@ -84,19 +127,18 @@ export default function RCAPage() {
       ]}
       header={{
         title: "Root Cause Analysis",
-        subtitle: `${activeIncidentId} · P2`,
+        subtitle: `${activeIncidentId} · ${displaySev}`,
         metadata: (
           <>
-            <span className="badge orange">P2</span>
-            <span className="rca-pill">AI-Generated Draft</span>
+            <span className={`badge ${sevClass}`}>{displaySev}</span>
+            <span className="rca-pill">{isApproved ? "Approved" : "Draft"}</span>
           </>
         ),
         actions: (
           <>
-            <button className="topbar-button primary" type="button">Full RCA</button>
-            <button className="topbar-button" type="button">Summary</button>
-            <button className="topbar-button" type="button">Copy</button>
-            <button className="topbar-button primary" type="button">Share with Stakeholders</button>
+            <button className="topbar-button" type="button" onClick={() => navigate(`/incident/${activeIncidentId}`)}>
+              Back to Incident
+            </button>
           </>
         ),
       }}
@@ -104,22 +146,20 @@ export default function RCAPage() {
     >
       <div className="rca-hero">
         <div>
-          <div className="rca-hero-meta">{activeIncidentId} · P2</div>
-          <h2>Search Index Corruption</h2>
+          <div className="rca-hero-meta">{activeIncidentId} · {displaySev}</div>
+          <h2>{displayTitle}</h2>
           <div className="rca-hero-tags">
-            <span>Service: Search Service</span>
-            <span>Team: Search</span>
-            <span>Region: Global</span>
-            <span>MTTD: 6m 10s</span>
-            <span>MTTA: 9m 30s</span>
-            <span>MTTM: 45m</span>
-            <span>MTTR: 3h</span>
+            <span>Service: {incident?.service ?? "—"}</span>
+            <span>Team: {incident?.team ?? "—"}</span>
+            <span>Status: {incident?.state ?? "—"}</span>
           </div>
         </div>
         <div className="rca-generated">
-          <span>RCA Generated</span>
-          <strong>Mar 31, 2025</strong>
-          <span className="rca-pill">AI Draft v1</span>
+          <span>RCA Status</span>
+          <strong>{isApproved ? "Approved" : "Draft"}</strong>
+          {approvedBy && (
+            <span className="rca-pill">Approved by {approvedBy}</span>
+          )}
         </div>
       </div>
 
@@ -129,10 +169,7 @@ export default function RCAPage() {
         onToggle={() => toggleSection("summary")}
       >
         <p className="muted-text">
-          On 1:00 PM, Mar 27, a P2 severity incident was detected affecting the Search Service. The
-          incident, classified as "Search Index Corruption," impacted approximately 9,200 users across
-          the Global region. The Search team responded and resolved the issue. Mean time to detect was
-          6m 10s, with acknowledgement in 9m 30s and mitigation completed in 45m.
+          {rcaSummary || "No executive summary available yet."}
         </p>
       </RCASection>
 
@@ -142,17 +179,29 @@ export default function RCAPage() {
         onToggle={() => toggleSection("timeline")}
         dotVariant="warn"
       >
-        <div className="rca-timeline">
-          {timeline.map((entry) => (
-            <div className="rca-timeline-row" key={entry.time + entry.detail}>
-              <div className="rca-time">{entry.time}</div>
-              <div className="rca-timeline-content">
-                <span className="rca-tag">{entry.label}</span>
-                <span>{entry.detail}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+        {hasTimeline ? (
+          <div className="rca-timeline">
+            {stateTimings.map((entry) => {
+              const entered = new Date(entry.entered_at);
+              const timeStr = entered.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+              return (
+                <div className="rca-timeline-row" key={entry.id}>
+                  <div className="rca-time">{timeStr}</div>
+                  <div className="rca-timeline-content">
+                    <span className="rca-tag">{entry.state}</span>
+                    <span>
+                      {entry.duration_seconds
+                        ? `Duration: ${Math.round(entry.duration_seconds)}s`
+                        : "In progress"}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="muted-text">No timeline records available.</p>
+        )}
       </RCASection>
 
       <RCASection
@@ -162,41 +211,18 @@ export default function RCAPage() {
         dotVariant="danger"
       >
         <p className="muted-text">
-          Initial analysis indicates the root cause was an index corruption in the search service layer
-          triggered by configuration drift and a sudden traffic surge. Contributing factors include
-          insufficient capacity headroom, overly conservative alert thresholds, and a missing circuit
-          breaker on dependent service calls.
+          {rcaDescription || rcaSummary || "No root cause analysis available yet."}
         </p>
-        <div className="rca-alert">
-          <strong>Contributing Factors</strong>
-          <ul>
-            <li>Insufficient capacity headroom in Search Service</li>
-            <li>Alerting thresholds set too conservatively</li>
-            <li>Missing circuit breaker on dependent service calls</li>
-            <li>Lack of runbook for this failure mode</li>
-          </ul>
-        </div>
-      </RCASection>
-
-      <RCASection
-        title="Impact Assessment"
-        isOpen={openSections.impact}
-        onToggle={() => toggleSection("impact")}
-      >
-        <div className="rca-impact">
-          <div className="rca-impact-card danger">
-            <div className="rca-impact-value">9,200</div>
-            <div className="rca-impact-label">Users Impacted</div>
+        {hasCauses && (
+          <div className="rca-alert">
+            <strong>Contributing Factors</strong>
+            <ul>
+              {causes.map((cause, index) => (
+                <li key={index}>{cause}</li>
+              ))}
+            </ul>
           </div>
-          <div className="rca-impact-card">
-            <div className="rca-impact-value">Global</div>
-            <div className="rca-impact-label">Affected Region</div>
-          </div>
-          <div className="rca-impact-card success">
-            <div className="rca-impact-value">3h</div>
-            <div className="rca-impact-label">Resolution Time</div>
-          </div>
-        </div>
+        )}
       </RCASection>
 
       <RCASection
@@ -205,20 +231,7 @@ export default function RCAPage() {
         onToggle={() => toggleSection("actions")}
         dotVariant="success"
       >
-        <div className="rca-action-list">
-          {actionItems.map((item) => (
-            <div className="rca-action-item" key={item.title}>
-              <span className={`rca-priority ${item.priority.toLowerCase()}`}>{item.priority}</span>
-              <div>
-                <div className="rca-action-title">{item.title}</div>
-                <div className="muted-text">Owner: {item.owner} · Due: {item.due}</div>
-              </div>
-              <span className={`rca-status ${item.status === "In Progress" ? "progress" : "open"}`}>
-                {item.status}
-              </span>
-            </div>
-          ))}
-        </div>
+        <p className="muted-text">Action items are managed in the incident detail page.</p>
       </RCASection>
 
       <RCASection
@@ -226,27 +239,25 @@ export default function RCAPage() {
         isOpen={openSections.prevention}
         onToggle={() => toggleSection("prevention")}
       >
-        <div className="rca-prevention">
-          {prevention.map((item, index) => (
-            <div className="rca-prevention-row" key={item}>
-              <span className="rca-prevention-index">{index + 1}</span>
-              <span>{item}</span>
-            </div>
-          ))}
-        </div>
+        <p className="muted-text">
+          {rcaDescription
+            ? "See the RCA description above for prevention recommendations."
+            : "No prevention recommendations available yet."}
+        </p>
       </RCASection>
 
       <div className="rca-footer">
         <div>
-          <strong>Ready to share this RCA?</strong>
-          <div className="muted-text">3 stakeholders will receive the RCA report via email</div>
+          <strong>RCA Report</strong>
+          <div className="muted-text">
+            {isApproved
+              ? `Approved by ${approvedBy ?? "unknown"} on ${approvedAt ? new Date(approvedAt).toLocaleString() : "—"}`
+              : "This RCA is a draft and has not been approved yet."}
+          </div>
         </div>
         <div className="rca-footer-actions">
-            <button className="topbar-button" type="button" onClick={() => navigate(`/incident/${activeIncidentId}`)}>
+          <button className="topbar-button" type="button" onClick={() => navigate(`/incident/${activeIncidentId}`)}>
             Back to Incident
-          </button>
-          <button className="topbar-button primary" type="button">
-            Send to Stakeholders
           </button>
         </div>
       </div>

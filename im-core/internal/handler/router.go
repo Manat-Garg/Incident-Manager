@@ -39,6 +39,7 @@ func SetupRouter(
 	timingHandler := NewIncidentTimingHandler(db)
 	noteHandler := NewIncidentNoteHandler(db, registry)
 	actionItemHandler := NewIncidentActionItemHandler(db, registry)
+	rcaHandler := NewRCAHandler(db, registry)
 
 	attachmentService := service.NewAttachmentService(db, storageProvider)
 	attachmentHandler := NewAttachmentHandler(attachmentService)
@@ -275,6 +276,20 @@ func SetupRouter(
 		middleware.RequirePermission("incident.update"),
 		actionItemHandler.UpdateActionItem,
 	)
+
+	api.GET("/incidents/:id/rca",
+		middleware.RequirePermission("incident.read"),
+		rcaHandler.GetRCA,
+	)
+	api.PATCH("/incidents/:id/rca",
+		middleware.RequirePermission("incident.update"),
+		rcaHandler.UpdateRCA,
+	)
+	api.POST("/incidents/:id/rca/approve",
+		middleware.RequirePermission("incident.update"),
+		rcaHandler.ApproveRCA,
+	)
+
 	if extraRoutes != nil {
 		extraRoutes(api)
 	}

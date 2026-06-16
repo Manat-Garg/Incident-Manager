@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, type CSSProperties } from "react";
 import { LifecycleTimestamps } from "../../utils/lifecycle";
 import { buildLifecycleStages } from "../../utils/workflow";
 import { formatDuration } from "../../../../utils/duration";
@@ -23,6 +23,8 @@ type IncidentLifecyclePanelProps = {
   loading?: boolean;
 };
 
+type LifecycleTone = "red" | "orange" | "yellow" | "lime" | "green";
+
 function computeDurationFromPrev(
   stages: Array<{ key: string; timestamp: string | null }>,
   currentIndex: number
@@ -34,6 +36,21 @@ function computeDurationFromPrev(
   const diff = new Date(curr).getTime() - new Date(prev).getTime();
   if (diff < 0) return null;
   return formatDuration(diff);
+}
+
+function getLifecycleTone(stateKey: string, index: number, total: number): LifecycleTone {
+  const normalized = stateKey.toLowerCase();
+  if (normalized.includes("investigating")) return "red";
+  if (normalized.includes("mitigating") || normalized.includes("mitigated")) return "orange";
+  if (normalized.includes("monitoring") || normalized.includes("monitored")) return "yellow";
+  if (normalized.includes("resolved")) return "lime";
+  if (normalized.includes("closed")) return "green";
+
+  const progress = total <= 1 ? 0 : index / (total - 1);
+  if (progress <= 0.25) return "red";
+  if (progress <= 0.5) return "orange";
+  if (progress <= 0.75) return "yellow";
+  return "green";
 }
 
 export default function IncidentLifecyclePanel({
@@ -131,17 +148,34 @@ export default function IncidentLifecyclePanel({
 
   const totalStages = stages.length;
   const currentState = incident?.state ?? "";
+  const recordedCount = stages.filter((stage) => stage.timestamp).length;
+  const configuredCurrentIndex = stages.findIndex((stage) => stage.key === currentState);
+  const lastRecordedIndex = stages.reduce(
+    (lastIndex, stage, index) => (stage.timestamp ? index : lastIndex),
+    -1
+  );
+  const currentIndex = configuredCurrentIndex >= 0 ? configuredCurrentIndex : lastRecordedIndex;
+  const activeStageIndex = currentIndex >= 0 ? currentIndex : 0;
+  const activeBoundaryIndex = Math.min(activeStageIndex + 1, totalStages);
+  const lifecycleGridStyle = {
+    "--lifecycle-stage-count": Math.max(totalStages, 1),
+    "--lifecycle-track-min-width": `${Math.max(totalStages, 1) * 180 + Math.max(totalStages - 1, 0) * 12}px`,
+  } as CSSProperties;
+  const lifecycleDotBoundaries = Array.from(
+    new Set([0, activeBoundaryIndex, totalStages])
+  ).sort((a, b) => a - b);
 
   return (
     <EditableSectionShell
       title="Incident Lifecycle"
-      count={stages.filter((s) => s.timestamp).length}
+      count={recordedCount}
       isEditing={isEditing}
       isSaving={isSaving}
       hasChanges={hasChanges}
       onEdit={canEdit ? enterEdit : undefined}
       onSave={handleSave}
       onCancel={handleCancel}
+      className="lifecycle-panel"
     >
       {loading && !lifecycleTimestamps ? (
         <div className="muted-text section-empty-state">
@@ -164,11 +198,53 @@ export default function IncidentLifecyclePanel({
               </button>
             </div>
           )}
-          <div className="lifecycle-timeline">
+          <div className="lifecycle-progress-tracker" style={lifecycleGridStyle} aria-hidden="true">
+            <div className="lifecycle-progress-track-inner">
+              <div className="lifecycle-progress-segments">
+                {stages.map((stage, index) => {
+                  const tone = getLifecycleTone(stage.key, index, totalStages);
+                  const isProgressed = index <= activeStageIndex;
+
+                  return (
+                    <div
+                      key={`${stage.key}-segment`}
+                      className={`lifecycle-progress-segment lifecycle-progress-segment-${tone} ${
+                        isProgressed ? "progressed" : "pending"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <div className="lifecycle-progress-dots">
+                {lifecycleDotBoundaries.map((boundaryIndex) => {
+                  const toneIndex = Math.max(Math.min(boundaryIndex - 1, totalStages - 1), 0);
+                  const tone = getLifecycleTone(stages[toneIndex]?.key ?? "", toneIndex, totalStages);
+                  const isProgressed = boundaryIndex <= activeBoundaryIndex;
+                  const isCurrent = boundaryIndex === activeBoundaryIndex;
+                  const boundaryStyle = {
+                    "--lifecycle-boundary-position": `${totalStages > 0 ? (boundaryIndex / totalStages) * 100 : 0}%`,
+                  } as CSSProperties;
+
+                  return (
+                    <span
+                      key={`boundary-${boundaryIndex}`}
+                      style={boundaryStyle}
+                      className={`lifecycle-progress-dot lifecycle-progress-dot-${tone} ${
+                        isProgressed ? "progressed" : "pending"
+                      } ${isCurrent ? "current" : ""}`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="lifecycle-cards-grid" style={lifecycleGridStyle}>
             {stages.map((stage, index) => {
               const key = stage.key;
-              const isPending = pendingStates.has(key);
-              const isCurrent = key === currentState;
+              const isFuture = currentIndex >= 0 ? index > currentIndex : !stage.timestamp;
+              const isCurrent = index === activeStageIndex;
+              const isPending = isFuture || pendingStates.has(key);
               const editValue = isEditing
                 ? (draft[key] ?? lifecycleTimestamps?.[key] ?? "")
                 : "";
@@ -177,18 +253,16 @@ export default function IncidentLifecyclePanel({
                 <LifecycleTimelineItem
                   key={stage.key}
                   stage={stage}
-                  index={index}
-                  total={totalStages}
+                  tone={getLifecycleTone(stage.key, index, totalStages)}
                   durationFromPrev={computeDurationFromPrev(stages, index)}
                   isEditing={isEditing}
-                  isLast={index === totalStages - 1}
                   editValue={editValue ?? ""}
                   isPending={isPending}
+                  isFuture={isFuture}
                   isCurrent={isCurrent}
                   onEditChange={(value) => {
                     updateDraft(key, value);
                   }}
-                  workflowConfig={workflowConfig}
                 />
               );
             })}

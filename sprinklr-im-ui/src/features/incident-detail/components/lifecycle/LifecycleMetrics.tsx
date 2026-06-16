@@ -10,9 +10,11 @@ type LifecycleMetricsProps = {
 };
 
 // The metrics we show, in order, each with a definition rendered (faded) under
-// the value at all times. MTTS is intentionally excluded. MTTD is manual.
-const METRIC_DEFS: Array<{ abbr: string; definition: string; manual?: boolean }> = [
-  { abbr: "MTTD", definition: "Mean Time To Detect", manual: true },
+// the value at all times. MTTS is intentionally excluded.
+const MTTD_LABEL = "MTTD";
+
+const METRIC_DEFS: Array<{ abbr: string; definition: string }> = [
+  { abbr: MTTD_LABEL, definition: "Mean Time To Detect" },
   { abbr: "MTTM", definition: "Mean Time To Mitigate" },
   { abbr: "MTTMo", definition: "Mean Time To Monitoring" },
   { abbr: "MTTR", definition: "Mean Time To Resolve" },
@@ -33,30 +35,33 @@ export default function LifecycleMetricsDisplay({
 
   return (
     <div className="lifecycle-metrics-grid">
-      {METRIC_DEFS.map(({ abbr, definition, manual }) => {
+      {METRIC_DEFS.map(({ abbr, definition }) => {
         const valueMs = valueByLabel.get(abbr);
+        const isMttd = abbr === MTTD_LABEL;
         return (
           <div key={abbr} className="lifecycle-metric-card">
-            <span className="lifecycle-metric-label">{abbr}</span>
-            {manual ? (
-              isEditing ? (
-                <input
-                  className="lifecycle-mttd-input"
-                  type="text"
-                  value={mttd}
-                  placeholder="e.g. 15m"
-                  onChange={(e) => onMttdChange?.(e.target.value)}
-                />
+            <div className="lifecycle-metric-line">
+              <span className="lifecycle-metric-label">{abbr}</span>
+              {isMttd ? (
+                isEditing ? (
+                  <input
+                    className="lifecycle-mttd-input"
+                    type="text"
+                    value={mttd}
+                    placeholder="e.g. 15m"
+                    onChange={(e) => onMttdChange?.(e.target.value)}
+                  />
+                ) : (
+                  <span className="lifecycle-metric-value">{mttd || "—"}</span>
+                )
               ) : (
-                <span className="lifecycle-metric-value">{mttd || "—"}</span>
-              )
-            ) : (
-              <span className="lifecycle-metric-value">
-                {valueMs !== undefined && valueMs !== null && valueMs >= 0
-                  ? formatDuration(valueMs)
-                  : "—"}
-              </span>
-            )}
+                <span className="lifecycle-metric-value">
+                  {valueMs !== undefined && valueMs !== null && valueMs >= 0
+                    ? formatDuration(valueMs)
+                    : "—"}
+                </span>
+              )}
+            </div>
             {/* Definition always shown, faded. */}
             <span className="lifecycle-metric-definition">{definition}</span>
           </div>

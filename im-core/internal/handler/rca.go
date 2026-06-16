@@ -3,7 +3,6 @@ package handler
 import (
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -20,8 +19,8 @@ import (
 // ----------------------------------------------------------------
 
 type RCAHandler struct {
-	db      *gorm.DB
-	service *service.RCAService
+	db       *gorm.DB
+	service  *service.RCAService
 	registry *engine.PluginRegistry
 }
 
@@ -127,6 +126,24 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 		return
 	}
 
+	// --- BACKWARD COMPATIBILITY: also handle approval via PATCH ---
+	// The frontend currently sends { approved: true } via PATCH.
+	// Pure approval requests should only emit the approval event.
+	if req.Approved != nil && *req.Approved && req.Content == nil {
+		rca, err := h.approveRCA(c, incidentID)
+		if err != nil {
+			slog.ErrorContext(c.Request.Context(),
+				"RCA approval via PATCH failed",
+				"incident_id", incidentID,
+				"error", err,
+			)
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, normalizeRCA(rca))
+		return
+	}
+
 	// Normalize content to datatypes.JSONMap
 	var content datatypes.JSONMap
 	if req.Content != nil {
@@ -164,7 +181,8 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 	// The frontend currently sends { approved: true } via PATCH.
 	// We support this for now; the dedicated POST /approve endpoint is preferred.
 	if req.Approved != nil && *req.Approved {
-		if approvedErr := h.approveRCAInternal(c, incidentID, rca); approvedErr != nil {
+		approvedRCA, approvedErr := h.approveRCA(c, incidentID)
+		if approvedErr != nil {
 			// If approval fails, return the updated RCA but include a warning
 			slog.WarnContext(c.Request.Context(),
 				"RCA approval via PATCH failed",
@@ -177,8 +195,7 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 			})
 			return
 		}
-		// Re-fetch to get the approved state
-		rca, _ = h.service.GetOrCreate(c.Request.Context(), incidentID)
+		rca = approvedRCA
 	}
 
 	slog.InfoContext(c.Request.Context(),
@@ -204,12 +221,7 @@ func (h *RCAHandler) ApproveRCA(c *gin.Context) {
 		return
 	}
 
-	approvedBy := extractAuthorEmail(c)
-	if approvedBy == "" {
-		approvedBy = "unknown"
-	}
-
-	rca, err := h.service.Approve(c.Request.Context(), incidentID, approvedBy)
+	rca, err := h.approveRCA(c, incidentID)
 	if err != nil {
 		slog.ErrorContext(c.Request.Context(),
 			"Approve RCA failed",
@@ -220,124 +232,31 @@ func (h *RCAHandler) ApproveRCA(c *gin.Context) {
 		return
 	}
 
-	// Create timeline entry
-	if tlErr := h.service.CreateTimelineEntry(
-		incidentID,
-		"rca_approved",
-		fmt.Sprintf("RCA approved by %s", approvedBy),
-		approvedBy,
-	); tlErr != nil {
-		slog.ErrorContext(c.Request.Context(),
-			"RCA approval timeline entry failed",
-			"incident_id", incidentID,
-			"error", tlErr,
-		)
-	}
-
-	// --- Jira sync: create integration job if Jira ticket exists ---
-	if h.registry != nil {
-		if _, pluginErr := h.registry.GetTicketingPlugin(); pluginErr == nil {
-			if h.service.IncidentHasJiraTicket(incidentID) {
-				if jobErr := h.service.CreateRCAApprovedJob(incidentID, rca.ID); jobErr != nil {
-					slog.ErrorContext(c.Request.Context(),
-						"RCA approved job creation failed",
-						"incident_id", incidentID,
-						"rca_id", rca.ID,
-						"error", jobErr,
-					)
-				} else {
-					slog.InfoContext(c.Request.Context(),
-						"RCA approved job created",
-						"incident_id", incidentID,
-						"rca_id", rca.ID,
-					)
-				}
-			} else {
-				slog.InfoContext(c.Request.Context(),
-					"RCA approved — no Jira ticket, skipping sync job",
-					"incident_id", incidentID,
-				)
-			}
-		}
-	}
-
-	// --- BACKWARD COMPAT: also update incident metadata so legacy consumers see rca_approved ---
-	if err := h.db.Model(&models.Incident{}).
-		Where("id = ?", incidentID).
-		Update("metadata", datatypes.JSONMap{"rca_approved": true}).
-		Error; err != nil {
-		slog.ErrorContext(c.Request.Context(),
-			"Failed to update incident metadata rca_approved",
-			"incident_id", incidentID,
-			"error", err,
-		)
-	}
-
 	slog.InfoContext(c.Request.Context(),
 		"Approve RCA completed",
 		"incident_id", incidentID,
-		"approved_by", approvedBy,
+		"approved_by", rca.ApprovedBy,
 	)
 
 	c.JSON(http.StatusOK, normalizeRCA(rca))
 }
 
 // ----------------------------------------------------------------
-// Internal helper for approval logic shared by PATCH and POST
+// Internal helper for approval flow shared by PATCH and POST
 // ----------------------------------------------------------------
 
-func (h *RCAHandler) approveRCAInternal(c *gin.Context, incidentID uuid.UUID, rca *models.RCA) error {
+func (h *RCAHandler) approveRCA(c *gin.Context, incidentID uuid.UUID) (*models.RCA, error) {
 	approvedBy := extractAuthorEmail(c)
 	if approvedBy == "" {
 		approvedBy = "unknown"
 	}
 
-	if rca.Status == string(models.RCAStatusApproved) {
-		return nil
-	}
-
-	if !rca.HasContent() {
-		return fmt.Errorf("RCA content cannot be empty")
-	}
-
-	now := time.Now()
-	rca.Status = string(models.RCAStatusApproved)
-	rca.ApprovedBy = approvedBy
-	rca.ApprovedAt = &now
-	rca.UpdatedAt = now
-
-	if err := h.db.Save(rca).Error; err != nil {
-		return fmt.Errorf("failed to save approved RCA: %w", err)
-	}
-
-	// Timeline entry
-	if tlErr := h.service.CreateTimelineEntry(
-		incidentID,
-		"rca_approved",
-		fmt.Sprintf("RCA approved by %s", approvedBy),
-		approvedBy,
-	); tlErr != nil {
-		return fmt.Errorf("failed to create timeline entry: %w", tlErr)
-	}
-
-	// Jira sync job
+	createJiraJob := false
 	if h.registry != nil {
 		if _, pluginErr := h.registry.GetTicketingPlugin(); pluginErr == nil {
-			if h.service.IncidentHasJiraTicket(incidentID) {
-				if jobErr := h.service.CreateRCAApprovedJob(incidentID, rca.ID); jobErr != nil {
-					return fmt.Errorf("failed to create Jira sync job: %w", jobErr)
-				}
-			}
+			createJiraJob = true
 		}
 	}
 
-	// Update metadata
-	if err := h.db.Model(&models.Incident{}).
-		Where("id = ?", incidentID).
-		Update("metadata", datatypes.JSONMap{"rca_approved": true}).
-		Error; err != nil {
-		return fmt.Errorf("failed to update incident metadata: %w", err)
-	}
-
-	return nil
+	return h.service.ApproveWithSideEffects(c.Request.Context(), incidentID, approvedBy, createJiraJob)
 }

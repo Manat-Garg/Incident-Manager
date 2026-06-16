@@ -1458,23 +1458,23 @@ func (h *IncidentHandler) validateRules(
 
 				switch rule.Type {
 
-			case "rca_approved":
-				// Check RCA table as the source of truth.
-				// If the DB is available, query the RCA record.
-				// If the DB is not available (e.g., unit tests), fall back to metadata.
-				rcaApproved := false
-				if h.db != nil {
-					var rca models.RCA
-					if err := h.db.Where("incident_id = ?", incident.ID).First(&rca).Error; err == nil {
-						rcaApproved = rca.IsApproved()
+				case "rca_approved":
+					// Check RCA table as the source of truth.
+					// If the DB is available, query the RCA record.
+					// If the DB is not available (e.g., unit tests), fall back to metadata.
+					rcaApproved := false
+					if h.db != nil {
+						var rca models.RCA
+						if err := h.db.Where("incident_id = ?", incident.ID).First(&rca).Error; err == nil {
+							rcaApproved = rca.IsApproved()
+						}
+					} else {
+						// Fallback for unit tests without a real DB
+						rcaApproved = incident.Metadata["rca_approved"] == true
 					}
-				} else {
-					// Fallback for unit tests without a real DB
-					rcaApproved = incident.Metadata["rca_approved"] == true
-				}
-				if !rcaApproved {
-					return fmt.Errorf("RCA must be approved before closing")
-				}
+					if !rcaApproved {
+						return fmt.Errorf("RCA must be approved before closing")
+					}
 
 				case "stakeholder_assigned":
 					if incident.CustomerID == nil {

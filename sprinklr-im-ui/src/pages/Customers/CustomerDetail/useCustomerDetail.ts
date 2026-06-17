@@ -20,7 +20,8 @@ function normalizeStatus(state: string): string {
 }
 
 function isActive(state: string): boolean {
-  return normalizeStatus(state) === "Active" || normalizeStatus(state) === "Investigating";
+  // Active = anything that hasn't reached the terminal "closed" state.
+  return (state ?? "").toLowerCase().trim() !== "closed";
 }
 
 // ── Duration helpers ──────────────────────────────────────────────────────────
@@ -246,10 +247,16 @@ export function useCustomerDetail(partnerId: string) {
     let resolved = 0;
 
     incidents.forEach((inc) => {
-      if (inc.status === "Active") active++;
-      else if (inc.status === "Investigating") investigating++;
-      else if (inc.status === "Pending") pending++;
-      else resolved++;
+      // An incident is "done" only once it reaches the closed state; everything
+      // else (investigating, mitigating, monitoring, resolved) counts as active.
+      const isClosed = (inc.state ?? "").toLowerCase().trim() === "closed";
+      if (isClosed) {
+        resolved++;
+      } else {
+        active++;
+        if (inc.status === "Investigating") investigating++;
+        else pending++;
+      }
     });
 
     return { total: incidents.length, active, investigating, pending, resolved };

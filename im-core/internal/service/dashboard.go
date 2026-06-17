@@ -1,6 +1,9 @@
 package service
 
 import (
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	wfconfig "github.com/sprinklr/im-core/config"
@@ -82,6 +85,21 @@ func (s *DashboardService) GetDashboard(window DashboardAggregationWindow) (*Das
 	if err != nil {
 		return nil, err
 	}
+
+	// MTTD is recorded manually per incident (in the lifecycle panel) and stored
+	// in incident metadata. Aggregate it here so the dashboard reflects the
+	// real per-incident values rather than a placeholder.
+	mttdAvg, mttdSamples, err := s.computeMTTD(window)
+	if err != nil {
+		return nil, err
+	}
+	workflowMetrics = append([]WorkflowMetric{{
+		Key:     "mttd",
+		Label:   "MTTD",
+		Value:   mttdAvg,
+		Unit:    "seconds",
+		Samples: mttdSamples,
+	}}, workflowMetrics...)
 
 	activeIncidents, err := s.computeActiveIncidents()
 	if err != nil {
@@ -272,6 +290,81 @@ func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, er
 	}
 
 	return summaries, nil
+}
+
+// computeMTTD aggregates the manually-recorded MTTD value across incidents in
+// the window. The value lives in incident metadata (extended_details.mttd,
+// falling back to a top-level mttd key) as a human-friendly duration string
+// like "1m 15s". Returns the average in seconds and the number of incidents
+// that had a parseable value.
+func (s *DashboardService) computeMTTD(window DashboardAggregationWindow) (*float64, int64, error) {
+	if s.db == nil {
+		return nil, 0, nil
+	}
+	var rows []struct {
+		Mttd string
+	}
+	if err := s.db.Table("incidents").
+		Select("COALESCE(NULLIF(metadata->'extended_details'->>'mttd', ''), metadata->>'mttd') AS mttd").
+		Where("created_at >= ? AND created_at <= ?", window.Since, window.Until).
+		Scan(&rows).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var total float64
+	var samples int64
+	for _, r := range rows {
+		secs, ok := parseDurationToSeconds(r.Mttd)
+		if !ok {
+			continue
+		}
+		total += secs
+		samples++
+	}
+
+	if samples == 0 {
+		return nil, 0, nil
+	}
+
+	avg := roundTo2(total / float64(samples))
+	return &avg, samples, nil
+}
+
+var durationTokenRe = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*([hms])`)
+
+// parseDurationToSeconds parses duration strings such as "1m 15s", "2h 3m",
+// "45s" or "1h" into seconds. A bare number is treated as minutes. Returns
+// ok=false when nothing parseable is found.
+func parseDurationToSeconds(raw string) (float64, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false
+	}
+
+	matches := durationTokenRe.FindAllStringSubmatch(raw, -1)
+	if len(matches) == 0 {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			return v * 60, true
+		}
+		return 0, false
+	}
+
+	var total float64
+	for _, m := range matches {
+		val, err := strconv.ParseFloat(m[1], 64)
+		if err != nil {
+			continue
+		}
+		switch strings.ToLower(m[2]) {
+		case "h":
+			total += val * 3600
+		case "m":
+			total += val * 60
+		case "s":
+			total += val
+		}
+	}
+	return total, true
 }
 
 // severityOrderSQL returns a SQL CASE expression for ordering incidents

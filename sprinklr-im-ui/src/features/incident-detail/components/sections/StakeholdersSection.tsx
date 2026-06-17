@@ -62,7 +62,7 @@ function RemoveConfirmDialog({ stakeholderName, isRemoving, onConfirm, onCancel 
     >
       <div className="modal-card remove-stakeholder-modal">
         <div className="modal-header">
-          <h3 id="remove-stakeholder-title">Remove Stakeholder?</h3>
+          <h3 id="remove-stakeholder-title">Remove Owner?</h3>
         </div>
         <div className="modal-section">
           <p className="remove-stakeholder-text">
@@ -174,7 +174,7 @@ export default function StakeholdersSection({
     <div className="surface-card stakeholders-section">
       <div className="table-header">
         <div className="table-header-title-group">
-          <h3>Stakeholders</h3>
+          <h3>Owners</h3>
           <span className="badge blue">{safeStakeholders.length}</span>
         </div>
         {!isAdding && (
@@ -184,7 +184,7 @@ export default function StakeholdersSection({
             className="topbar-button"
             onClick={() => setIsAdding(true)}
           >
-            Add Stakeholder
+            Add
           </PermissionButton>
         )}
       </div>
@@ -239,10 +239,10 @@ export default function StakeholdersSection({
       )}
 
       {loading && safeStakeholders.length === 0 ? (
-        <div className="muted-text section-empty-state-compact">Loading stakeholders...</div>
+        <div className="muted-text section-empty-state-compact">Loading owners...</div>
       ) : safeStakeholders.length === 0 ? (
         <div className="stakeholders-empty">
-          <p className="muted-text">No stakeholders added</p>
+          <p className="muted-text">No owners added</p>
           <p className="muted-text stakeholders-empty-subtext">
             Add people to involve them in this incident
           </p>
@@ -252,7 +252,7 @@ export default function StakeholdersSection({
             className="topbar-button"
             onClick={() => setIsAdding(true)}
           >
-            Add Stakeholder
+            Add
           </PermissionButton>
         </div>
       ) : (

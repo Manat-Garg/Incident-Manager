@@ -17,12 +17,12 @@ import (
 
 // ErrNotStakeholder is returned when a user who is not an assigned stakeholder
 // attempts to approve an RCA for an incident that has stakeholders assigned.
-var ErrNotStakeholder = errors.New("Only assigned stakeholders can finalize this RCA.")
+var ErrNotStakeholder = errors.New("Only assigned owners can finalize this RCA.")
 
 // ErrNoStakeholders is returned when an RCA approval is attempted on an incident
 // that has no stakeholders assigned yet. Stakeholders must be added (in the
 // incident details page) before the RCA can be finalized.
-var ErrNoStakeholders = errors.New("No stakeholders have been assigned. Add stakeholders in the incident details to finalize the RCA.")
+var ErrNoStakeholders = errors.New("No owners have been assigned. Add owners in the incident details to finalize the RCA.")
 
 // ----------------------------------------------------------------
 // RCA Handler

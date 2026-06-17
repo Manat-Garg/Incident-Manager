@@ -21,7 +21,7 @@ export default function CloseCsoModal({ activeIncidentId, incident, onCancel, on
           </div>
         </div>
         <div className="modal-section">
-          <div className="modal-kicker">RCA WILL BE SHARED WITH 3 STAKEHOLDERS</div>
+          <div className="modal-kicker">RCA WILL BE SHARED WITH 3 OWNERS</div>
           <div className="modal-list">
             <div className="modal-row">
               <div className="modal-avatar blue">GP</div>
@@ -49,7 +49,7 @@ export default function CloseCsoModal({ activeIncidentId, incident, onCancel, on
             </div>
           </div>
           <div className="modal-link-card">
-            <div className="modal-link-title">RCA Team Link (shared with all stakeholders)</div>
+            <div className="modal-link-title">RCA Team Link (shared with all owners)</div>
             <div className="modal-link-url">
               https://rca.sprinklr.com/incidents/{activeIncidentId}/rca
             </div>

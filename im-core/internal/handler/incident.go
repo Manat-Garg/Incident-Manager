@@ -1480,7 +1480,7 @@ func (h *IncidentHandler) validateRules(
 					// Satisfied by either a linked customer or at least one
 					// stakeholder assigned via the incident's Stakeholders section.
 					if incident.CustomerID == nil && len(incident.Stakeholders) == 0 {
-						return fmt.Errorf("stakeholder must be assigned")
+						return fmt.Errorf("owner must be assigned")
 					}
 
 				case "plugin":

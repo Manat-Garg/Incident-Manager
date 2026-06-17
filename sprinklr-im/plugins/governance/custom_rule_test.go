@@ -57,7 +57,7 @@ func TestCustomRule_AllChecksMissing(t *testing.T) {
 	if passed {
 		t.Fatal("expected failure when all checks missing")
 	}
-	for _, field := range []string{"rca_approved", "stakeholder_assigned"} {
+	for _, field := range []string{"rca_approved", "owner_assigned"} {
 		if !contains(reason, field) {
 			t.Errorf("expected %q in reason, got: %s", field, reason)
 		}
@@ -146,7 +146,7 @@ func TestCustomRule_PartialFailures(t *testing.T) {
 			name:        "no stakeholder",
 			rca:         approvedRCA,
 			metadata:    map[string]any{},
-			wantMissing: "stakeholder_assigned",
+			wantMissing: "owner_assigned",
 		},
 	}
 

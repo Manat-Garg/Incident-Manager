@@ -44,7 +44,9 @@ func (r *CustomRule) Check(_ context.Context, incident *models.Incident) (bool, 
 		missing = append(missing, "rca_approved")
 	}
 
-	if incident.CustomerID == nil && getString(incident.Metadata, "stakeholder") == "" {
+	// Stakeholder is satisfied by a linked customer, an assigned stakeholder
+	// (from the incident's Stakeholders section), or a stakeholder set in metadata.
+	if incident.CustomerID == nil && len(incident.Stakeholders) == 0 && getString(incident.Metadata, "stakeholder") == "" {
 		missing = append(missing, "stakeholder_assigned")
 	}
 

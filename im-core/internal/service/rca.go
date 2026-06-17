@@ -94,16 +94,21 @@ func (s *RCAService) Update(ctx context.Context, incidentID uuid.UUID, content d
 }
 
 // ApproveWithSideEffects approves an RCA and records all approval side effects atomically.
-func (s *RCAService) ApproveWithSideEffects(ctx context.Context, incidentID uuid.UUID, approvedBy string, createJiraJob bool) (*models.RCA, error) {
+func (s *RCAService) ApproveWithSideEffects(ctx context.Context, incidentID uuid.UUID, approvedBy, approvedByName string, createJiraJob bool) (*models.RCA, error) {
 	var approved *models.RCA
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		rca, err := s.approve(ctx, tx, incidentID, approvedBy)
+		rca, err := s.approve(ctx, tx, incidentID, approvedBy, approvedByName)
 		if err != nil {
 			return err
 		}
 		approved = rca
 
-		if err := s.createTimelineEntry(ctx, tx, incidentID, "rca_approved", fmt.Sprintf("RCA approved by %s", approvedBy), approvedBy); err != nil {
+		// Prefer the display name in the human-readable timeline message.
+		approverLabel := approvedByName
+		if approverLabel == "" {
+			approverLabel = approvedBy
+		}
+		if err := s.createTimelineEntry(ctx, tx, incidentID, "rca_approved", fmt.Sprintf("RCA approved by %s", approverLabel), approvedBy); err != nil {
 			return fmt.Errorf("failed to create timeline entry: %w", err)
 		}
 
@@ -127,7 +132,7 @@ func (s *RCAService) ApproveWithSideEffects(ctx context.Context, incidentID uuid
 	return approved, nil
 }
 
-func (s *RCAService) approve(ctx context.Context, db *gorm.DB, incidentID uuid.UUID, approvedBy string) (*models.RCA, error) {
+func (s *RCAService) approve(ctx context.Context, db *gorm.DB, incidentID uuid.UUID, approvedBy, approvedByName string) (*models.RCA, error) {
 	var rca models.RCA
 	if err := db.WithContext(ctx).Where("incident_id = ?", incidentID).First(&rca).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -147,6 +152,7 @@ func (s *RCAService) approve(ctx context.Context, db *gorm.DB, incidentID uuid.U
 	now := time.Now()
 	rca.Status = string(models.RCAStatusApproved)
 	rca.ApprovedBy = approvedBy
+	rca.ApprovedByName = approvedByName
 	rca.ApprovedAt = &now
 	rca.UpdatedAt = now
 

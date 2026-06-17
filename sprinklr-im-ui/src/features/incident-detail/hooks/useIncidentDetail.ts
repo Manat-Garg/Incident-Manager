@@ -3,7 +3,7 @@ import { getIncidentById } from "../../../api/endpoints/incidents";
 import { addParticipants, listParticipants } from "../../../api/endpoints/participants";
 import { addTimelineEntry, getTimeline } from "../../../api/endpoints/timeline";
 import { getStateTimings, upsertStateTiming } from "../../../api/endpoints/timings";
-import { approveRCA } from "../../../api/endpoints/rca";
+import { approveRCA, getRCA } from "../../../api/endpoints/rca";
 import { listAttachments } from "../../../api/endpoints/attachments";
 import { createNote } from "../../../api/endpoints/notes";
 import { getIncidentSummary } from "../../../api/endpoints/summary";
@@ -220,6 +220,8 @@ export function useIncidentDetail(
   const [timelineTitle, setTimelineTitle] = useState("");
   const [timelineDescription, setTimelineDescription] = useState("");
   const [isRcaApproved, setIsRcaApproved] = useState<boolean | null>(null);
+  const [rcaApprovedBy, setRcaApprovedBy] = useState<string | null>(null);
+  const [rcaApprovedAt, setRcaApprovedAt] = useState<string | null>(null);
   const [showCloseCsoModal, setShowCloseCsoModal] = useState(false);
   const [metadata, setMetadata] = useState<OperationalMetadata>(initialMetadata);
   const [attachmentsLoading, setAttachmentsLoading] = useState(true);
@@ -250,6 +252,8 @@ export function useIncidentDetail(
     setTimelineEntries([]);
     setMetadata(initialMetadata);
     setIsRcaApproved(null);
+    setRcaApprovedBy(null);
+    setRcaApprovedAt(null);
     setAttachmentsLoading(true);
     setActionItems([]);
 
@@ -265,6 +269,16 @@ export function useIncidentDetail(
       setIncident(mapped);
       setIsRcaApproved(mapped.rca_approved ?? false);
       setMetadata(extractMetadata(api));
+
+      // Load the RCA approver (display name preferred) for the overview card.
+      getRCA(incidentId)
+        .then((rca) => {
+          setRcaApprovedBy(rca.approved_by_name || rca.approved_by || null);
+          setRcaApprovedAt(rca.approved_at ?? null);
+        })
+        .catch(() => {
+          /* RCA may not exist yet — leave approver empty */
+        });
 
       const bridgesFromApi = extractBridges(api);
       try {
@@ -502,10 +516,17 @@ export function useIncidentDetail(
     try {
       const updatedRca = await approveRCA(incident.id);
       setIsRcaApproved(Boolean(updatedRca.approved_at));
+      setRcaApprovedBy(updatedRca.approved_by_name || updatedRca.approved_by || null);
+      setRcaApprovedAt(updatedRca.approved_at ?? null);
       await refreshIncident();
     } catch (error) {
       console.error("Error approving RCA for incident:", error);
-      onError?.("Failed to approve RCA.");
+      // Surface the backend's actual message (e.g. the stakeholder gate:
+      // "No stakeholders have been assigned…" / "Only assigned stakeholders…")
+      // and rethrow so the caller knows the approval did not succeed.
+      const message = error instanceof Error && error.message ? error.message : "Failed to approve RCA.";
+      onError?.(message);
+      throw error instanceof Error ? error : new Error(message);
     }
   }
 
@@ -687,6 +708,8 @@ export function useIncidentDetail(
     timelineDescription,
     setTimelineDescription,
     isRcaApproved,
+    rcaApprovedBy,
+    rcaApprovedAt,
     showCloseCsoModal,
     setShowCloseCsoModal,
     activeIncidentId,

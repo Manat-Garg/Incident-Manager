@@ -83,6 +83,8 @@ export default function IncidentDetail() {
     handleCreateActionItem,
     handleUpdateActionItem,
     handleApproveRCA,
+    rcaApprovedBy,
+    rcaApprovedAt,
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const summaryData = (summary ?? {}) as Record<string, unknown>;
@@ -128,8 +130,9 @@ export default function IncidentDetail() {
       await handleApproveRCA();
       setShowRcaApprovalModal(false);
       addToast("RCA approved successfully.", "success");
-    } catch {
-      addToast("Failed to approve RCA.", "error");
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : "Failed to approve RCA.";
+      addToast(message, "error");
     } finally {
       setIsApprovingRca(false);
     }
@@ -264,6 +267,8 @@ export default function IncidentDetail() {
               />
               <RCASection
                 isRcaApproved={incident?.rca_approved ?? false}
+                approvedBy={rcaApprovedBy}
+                approvedAt={rcaApprovedAt}
                 onApproveRCA={() => setShowRcaApprovalModal(true)}
                 onOpenRca={() => {
                   setSearchParams({ tab: "rca" }, { replace: true });

@@ -53,4 +53,6 @@ type Incident struct {
 	StateTimingRecords []StateTiming  `gorm:"foreignKey:IncidentID" json:"state_timing_records"`
 	Notes              []Note         `gorm:"foreignKey:IncidentID" json:"notes"`
 	RCA                *RCA           `gorm:"foreignKey:IncidentID" json:"rca,omitempty"`
+
+	Stakeholders []IncidentStakeholder `gorm:"foreignKey:IncidentID" json:"stakeholders,omitempty"`
 }

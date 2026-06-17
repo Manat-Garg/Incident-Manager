@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -193,6 +194,41 @@ func (s *StakeholderService) GetStakeholders(ctx context.Context, incidentID uui
 	)
 
 	return result, nil
+}
+
+// IsAssignedStakeholder reports whether the given user — identified by Entra
+// OID and/or email — is an assigned stakeholder of the incident, and whether
+// the incident has any stakeholders assigned at all.
+//
+// Callers use hasAny to decide policy: when an incident has stakeholders, only
+// they may perform stakeholder-gated actions (e.g. RCA approval); when it has
+// none, the action falls back to normal RBAC.
+func (s *StakeholderService) IsAssignedStakeholder(ctx context.Context, incidentID uuid.UUID, userID, email string) (isStakeholder bool, hasAny bool, err error) {
+	var stakeholders []models.IncidentStakeholder
+	if err := s.db.WithContext(ctx).Where("incident_id = ?", incidentID).Find(&stakeholders).Error; err != nil {
+		slog.ErrorContext(ctx, "stakeholder service: membership check failed",
+			"incident_id", incidentID,
+			"error", err,
+		)
+		return false, false, err
+	}
+
+	if len(stakeholders) == 0 {
+		return false, false, nil
+	}
+
+	uid := strings.TrimSpace(userID)
+	em := strings.ToLower(strings.TrimSpace(email))
+	for _, sh := range stakeholders {
+		if uid != "" && sh.UserID == uid {
+			return true, true, nil
+		}
+		if em != "" && strings.ToLower(strings.TrimSpace(sh.Email)) == em {
+			return true, true, nil
+		}
+	}
+
+	return false, true, nil
 }
 
 var ErrIncidentNotFound = &IncidentNotFoundError{}

@@ -2,7 +2,6 @@ package governance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -76,35 +75,4 @@ func getString(metadata map[string]any, key string) string {
 		return strings.TrimSpace(s)
 	}
 	return ""
-}
-
-func getNestedString(metadata map[string]any, parentKey, childKey string) string {
-	parent, ok := metadata[parentKey].(map[string]any)
-	if !ok {
-		return ""
-	}
-	if s, ok := parent[childKey].(string); ok {
-		return strings.TrimSpace(s)
-	}
-	return ""
-}
-
-func getInt(metadata map[string]any, key string) int {
-	value, ok := metadata[key]
-	if !ok {
-		return -1
-	}
-	switch v := value.(type) {
-	case int:
-		return v
-	case int64:
-		return int(v)
-	case float64:
-		return int(v)
-	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return int(i)
-		}
-	}
-	return -1
 }

@@ -44,6 +44,7 @@ func TestCustomRule_NilMetadata(t *testing.T) {
 	}
 }
 
+// When neither RCA approval nor a stakeholder is present, both checks fail.
 func TestCustomRule_AllChecksMissing(t *testing.T) {
 	r := NewCustomRule()
 	inc := &models.Incident{
@@ -56,27 +57,20 @@ func TestCustomRule_AllChecksMissing(t *testing.T) {
 	if passed {
 		t.Fatal("expected failure when all checks missing")
 	}
-	for _, field := range []string{"rca_approved", "rca_doc_url", "pagerduty_resolved", "ticket_status_done", "bridge_closed_or_transcript", "stakeholder_assigned"} {
+	for _, field := range []string{"rca_approved", "stakeholder_assigned"} {
 		if !contains(reason, field) {
 			t.Errorf("expected %q in reason, got: %s", field, reason)
 		}
 	}
 }
 
-func TestCustomRule_AllChecksPassed(t *testing.T) {
+// RCA approved via the first-class RCA entity + stakeholder via CustomerID.
+func TestCustomRule_AllChecksPassed_RCAEntity(t *testing.T) {
 	r := NewCustomRule()
 	inc := &models.Incident{
 		CustomerID: ptr("customer-123"),
-		Metadata: map[string]any{
-			"rca_approved": true,
-			"rca_doc_url":  "https://docs.example.com/rca",
-			"oncall_notify": map[string]any{
-				"resolve_status": "sent",
-			},
-			"ticket_status":    "done",
-			"bridge_closed":    true,
-			"action_items_open": 0,
-		},
+		RCA:        &models.RCA{Status: string(models.RCAStatusApproved)},
+		Metadata:   map[string]any{},
 	}
 	passed, reason, err := r.Check(context.Background(), inc)
 	if err != nil {
@@ -90,21 +84,31 @@ func TestCustomRule_AllChecksPassed(t *testing.T) {
 	}
 }
 
+// Backward-compatible path: RCA not preloaded, approval read from metadata flag.
+func TestCustomRule_RCAApprovedViaMetadataFallback(t *testing.T) {
+	r := NewCustomRule()
+	inc := &models.Incident{
+		CustomerID: ptr("customer-123"),
+		Metadata: map[string]any{
+			"rca_approved": true,
+		},
+	}
+	passed, reason, err := r.Check(context.Background(), inc)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !passed {
+		t.Fatalf("expected pass with metadata rca_approved, got: %s", reason)
+	}
+}
+
+// Stakeholder satisfied via metadata rather than CustomerID.
 func TestCustomRule_StakeholderViaMetadata(t *testing.T) {
 	r := NewCustomRule()
 	inc := &models.Incident{
 		// CustomerID is nil — stakeholder comes from metadata
-		Metadata: map[string]any{
-			"rca_approved": true,
-			"rca_doc_url":  "https://docs.example.com/rca",
-			"oncall_notify": map[string]any{
-				"resolve_status": "sent",
-			},
-			"ticket_status":    "DONE", // case-insensitive
-			"transcript_url":   "https://transcript.example.com",
-			"action_items_open": 0,
-			"stakeholder":       "oncall-team",
-		},
+		RCA:      &models.RCA{Status: string(models.RCAStatusApproved)},
+		Metadata: map[string]any{"stakeholder": "oncall-team"},
 	}
 	passed, reason, err := r.Check(context.Background(), inc)
 	if err != nil {
@@ -116,97 +120,32 @@ func TestCustomRule_StakeholderViaMetadata(t *testing.T) {
 }
 
 func TestCustomRule_PartialFailures(t *testing.T) {
+	approvedRCA := &models.RCA{Status: string(models.RCAStatusApproved)}
+
 	tests := []struct {
 		name        string
 		metadata    map[string]any
 		customerID  *string
+		rca         *models.RCA
 		wantMissing string
 	}{
 		{
-			name: "rca not approved",
-			metadata: map[string]any{
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "done",
-				"bridge_closed":    true,
-				"action_items_open": 0,
-				"stakeholder":       "team",
-			},
+			name:        "rca not approved",
+			customerID:  ptr("customer-1"),
+			metadata:    map[string]any{},
 			wantMissing: "rca_approved",
 		},
 		{
-			name: "rca doc url missing",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "done",
-				"bridge_closed":    true,
-				"action_items_open": 0,
-				"stakeholder":       "team",
-			},
-			wantMissing: "rca_doc_url",
+			name:        "rca present but draft",
+			customerID:  ptr("customer-1"),
+			rca:         &models.RCA{Status: string(models.RCAStatusDraft)},
+			metadata:    map[string]any{},
+			wantMissing: "rca_approved",
 		},
 		{
-			name: "pagerduty not resolved",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "pending"},
-				"ticket_status":    "done",
-				"bridge_closed":    true,
-				"action_items_open": 0,
-				"stakeholder":       "team",
-			},
-			wantMissing: "pagerduty_resolved",
-		},
-		{
-			name: "ticket not done",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "in_progress",
-				"bridge_closed":    true,
-				"action_items_open": 0,
-				"stakeholder":       "team",
-			},
-			wantMissing: "ticket_status_done",
-		},
-		{
-			name: "open action items",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "done",
-				"bridge_closed":    true,
-				"action_items_open": 3,
-				"stakeholder":       "team",
-			},
-			wantMissing: "action_items_open",
-		},
-		{
-			name: "no bridge and no transcript",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "done",
-				"action_items_open": 0,
-				"stakeholder":       "team",
-			},
-			wantMissing: "bridge_closed_or_transcript",
-		},
-		{
-			name: "no stakeholder",
-			metadata: map[string]any{
-				"rca_approved":     true,
-				"rca_doc_url":      "https://docs.example.com/rca",
-				"oncall_notify":    map[string]any{"resolve_status": "sent"},
-				"ticket_status":    "done",
-				"bridge_closed":    true,
-				"action_items_open": 0,
-			},
+			name:        "no stakeholder",
+			rca:         approvedRCA,
+			metadata:    map[string]any{},
 			wantMissing: "stakeholder_assigned",
 		},
 	}
@@ -216,6 +155,7 @@ func TestCustomRule_PartialFailures(t *testing.T) {
 			r := NewCustomRule()
 			inc := &models.Incident{
 				CustomerID: tc.customerID,
+				RCA:        tc.rca,
 				Metadata:   tc.metadata,
 			}
 			passed, reason, err := r.Check(context.Background(), inc)
@@ -229,29 +169,6 @@ func TestCustomRule_PartialFailures(t *testing.T) {
 				t.Errorf("expected %q in reason, got: %s", tc.wantMissing, reason)
 			}
 		})
-	}
-}
-
-func TestCustomRule_ActionItemsFloat64(t *testing.T) {
-	// JSON unmarshalling produces float64 for numbers — test that path too.
-	r := NewCustomRule()
-	inc := &models.Incident{
-		CustomerID: ptr("c-1"),
-		Metadata: map[string]any{
-			"rca_approved":     true,
-			"rca_doc_url":      "https://docs.example.com/rca",
-			"oncall_notify":    map[string]any{"resolve_status": "sent"},
-			"ticket_status":    "done",
-			"bridge_closed":    true,
-			"action_items_open": float64(0),
-		},
-	}
-	passed, reason, err := r.Check(context.Background(), inc)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !passed {
-		t.Fatalf("expected pass with float64(0) action items, got: %s", reason)
 	}
 }
 

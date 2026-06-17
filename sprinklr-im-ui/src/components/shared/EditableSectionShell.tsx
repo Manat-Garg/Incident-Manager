@@ -2,7 +2,8 @@ import { ReactNode } from "react";
 
 type EditableSectionShellProps = {
   title: string;
-  count: number;
+  /** When omitted, no count badge is rendered next to the title. */
+  count?: number;
   isEditing: boolean;
   isSaving: boolean;
   hasChanges: boolean;
@@ -40,7 +41,7 @@ export default function EditableSectionShell({
       <div className="table-header">
         <div className="table-header-title-group">
           <h3>{title}</h3>
-          <span className="badge blue">{count}</span>
+          {count !== undefined && <span className="badge blue">{count}</span>}
         </div>
         {isEditing ? (
           <div className="editable-section-actions">

@@ -148,7 +148,6 @@ export default function IncidentLifecyclePanel({
 
   const totalStages = stages.length;
   const currentState = incident?.state ?? "";
-  const recordedCount = stages.filter((stage) => stage.timestamp).length;
   const configuredCurrentIndex = stages.findIndex((stage) => stage.key === currentState);
   const lastRecordedIndex = stages.reduce(
     (lastIndex, stage, index) => (stage.timestamp ? index : lastIndex),
@@ -168,7 +167,6 @@ export default function IncidentLifecyclePanel({
   return (
     <EditableSectionShell
       title="Incident Lifecycle"
-      count={recordedCount}
       isEditing={isEditing}
       isSaving={isSaving}
       hasChanges={hasChanges}

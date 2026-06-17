@@ -74,7 +74,7 @@ export default function CreateBridgeModal({
         </div>
 
         <div className="modal-section">
-          <label className="bridge-modal-label">Entra Groups</label>
+          <label className="bridge-modal-label">Groups</label>
           <DirectoryGroupMultiSelect
             selectedIds={selectedGroupIds}
             onChange={setSelectedGroupIds}

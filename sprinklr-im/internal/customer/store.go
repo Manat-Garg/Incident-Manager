@@ -1,6 +1,7 @@
 package customer
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/sprinklr/im-core/models"
@@ -87,13 +88,28 @@ func (s *Store) GetByPartnerID(partnerID string) (*Customer, error) {
 	return &c, err
 }
 
-// IncidentsByCustomerID returns incidents where customer_id = partnerID, newest first.
+// IncidentsByCustomerID returns incidents linked to the given customer, newest
+// first. An incident is linked either via the dedicated customer_id column or by
+// referencing the customer's display name in metadata.extended_details.customers
+// (the array written when a customer is selected in the extended-details form).
 func (s *Store) IncidentsByCustomerID(partnerID string, severity, state string) ([]models.Incident, error) {
 	var incidents []models.Incident
-	q := s.db.Where("customer_id = ?", partnerID).
+
+	q := s.db.
 		Preload("Tickets").
 		Preload("Bridges").
 		Order("created_at desc")
+
+	// Resolve the customer's display name so we can also match incidents that
+	// reference it only by name in extended_details.customers.
+	if cust, err := s.GetByPartnerID(partnerID); err == nil && cust.Partner != "" {
+		q = q.Where(
+			"customer_id = ? OR (metadata->'extended_details'->'customers') @> ?::jsonb",
+			partnerID, fmt.Sprintf("[%q]", cust.Partner),
+		)
+	} else {
+		q = q.Where("customer_id = ?", partnerID)
+	}
 	if severity != "" {
 		q = q.Where("severity = ?", severity)
 	}

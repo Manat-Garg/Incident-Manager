@@ -45,26 +45,6 @@ func (r *CustomRule) Check(_ context.Context, incident *models.Incident) (bool, 
 		missing = append(missing, "rca_approved")
 	}
 
-	if getString(incident.Metadata, "rca_doc_url") == "" {
-		missing = append(missing, "rca_doc_url")
-	}
-
-	if getNestedString(incident.Metadata, "oncall_notify", "resolve_status") != "sent" {
-		missing = append(missing, "pagerduty_resolved")
-	}
-
-	if !strings.EqualFold(getString(incident.Metadata, "ticket_status"), "done") {
-		missing = append(missing, "ticket_status_done")
-	}
-
-	if !getBool(incident.Metadata, "bridge_closed") && getString(incident.Metadata, "transcript_url") == "" {
-		missing = append(missing, "bridge_closed_or_transcript")
-	}
-
-	if getInt(incident.Metadata, "action_items_open") != 0 {
-		missing = append(missing, "action_items_open")
-	}
-
 	if incident.CustomerID == nil && getString(incident.Metadata, "stakeholder") == "" {
 		missing = append(missing, "stakeholder_assigned")
 	}

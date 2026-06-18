@@ -128,6 +128,12 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
         continue
       }
 
+      // Stamp ingestion time so the summary service treats freshly polled
+      // events as new (filterNewEvents compares IngestedAt against the last
+      // summary; a zero value would fall back to OccurredAt, which for past
+      // chat/transcript events predates the summary and would be skipped).
+      e.IngestedAt = time.Now()
+
       if err := w.db.Create(&e).Error; err != nil {
         log.Println("teams poll: failed to insert event:", err)
         continue

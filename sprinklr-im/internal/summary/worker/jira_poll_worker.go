@@ -123,6 +123,12 @@ func (w *JiraPollWorker) poll(ctx context.Context) {
         continue
       }
 
+      // Stamp ingestion time so the summary service treats freshly polled
+      // events as new (filterNewEvents compares IngestedAt against the last
+      // summary; a zero value would fall back to OccurredAt, which for past
+      // Jira comments predates the summary and would be skipped).
+      e.IngestedAt = time.Now()
+
       if err := w.db.Create(&e).Error; err != nil {
         log.Println("failed to insert jira event:", err)
         continue

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -19,61 +18,84 @@ type OllamaResponse struct {
 }
 
 func GenerateSummary(prompt string) (map[string]interface{}, error) {
-	baseURL := strings.TrimSpace(os.Getenv("OLLAMA_BASE_URL"))
+
+	baseURL := strings.TrimSpace(os.Getenv("LLM_BASE_URL"))
 	if baseURL == "" {
-		baseURL = "http://localhost:11434"
+		baseURL = "http://localhost:4000/v1"
 	}
 
-	model := strings.TrimSpace(os.Getenv("OLLAMA_MODEL"))
+	apiKey := strings.TrimSpace(os.Getenv("LLM_API_KEY"))
+
+	model := strings.TrimSpace(os.Getenv("LLM_MODEL"))
 	if model == "" {
-		model = "mistral"
+		model = "gpt-4o"
 	}
 
 	body := map[string]interface{}{
-		"model":  model,
-		"prompt": prompt,
-		"stream": false,
+		"model": model,
+		"messages": []map[string]string{
+			{
+				"role":    "system",
+				"content": "You are an incident summarization engine. ALWAYS return only valid JSON. Do not include explanation.",
+			},
+			{
+				"role":    "user",
+				"content": prompt,
+			},
+		},
+		"temperature": 0.3,
+		"response_format": map[string]string{
+			"type": "json_object",
+		},
 	}
 
 	b, _ := json.Marshal(body)
 
-	req, err := http.NewRequest("POST", baseURL+"/api/generate", bytes.NewBuffer(b))
+	req, err := http.NewRequest("POST", baseURL+"/chat/completions", bytes.NewBuffer(b))
 	if err != nil {
 		return nil, err
 	}
+
 	req.Header.Set("Content-Type", "application/json")
+
+	// ✅ IMPORTANT
+	req.Header.Set("Authorization", "Bearer "+apiKey)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return fallbackSummary(prompt, err)
 	}
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			slog.Error("failed to close response body", "error", err)
-		}
-	}()
+	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)
-		return fallbackSummary(prompt, fmt.Errorf("ollama api error: status=%d body=%s", resp.StatusCode, strings.TrimSpace(string(body))))
+		return fallbackSummary(prompt,
+			fmt.Errorf("liteLLM error: %s", string(body)))
 	}
 
-	var llmResp OllamaResponse
-	if err := json.NewDecoder(resp.Body).Decode(&llmResp); err != nil {
-		return nil, err
+	var result struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
 	}
 
-	text := strings.TrimSpace(llmResp.Response)
-	if text == "" {
-		return fallbackSummary(prompt, fmt.Errorf("empty ollama response"))
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return fallbackSummary(prompt, err)
 	}
 
-	var parsed map[string]interface{}
+	if len(result.Choices) == 0 {
+		return fallbackSummary(prompt, fmt.Errorf("no choices returned"))
+	}
+
+	text := strings.TrimSpace(result.Choices[0].Message.Content)
 
 	clean := extractJSON(text)
 
+	var parsed map[string]interface{}
 	if err := json.Unmarshal([]byte(clean), &parsed); err != nil {
-		return fallbackSummary(prompt, fmt.Errorf("failed to parse ollama JSON: %v", err))
+		return fallbackSummary(prompt, err)
 	}
 
 	return parsed, nil
@@ -81,17 +103,17 @@ func GenerateSummary(prompt string) (map[string]interface{}, error) {
 
 func fallbackSummary(prompt string, err error) (map[string]interface{}, error) {
 	_ = prompt
-	_ = err
+
 	return map[string]interface{}{
-		"status":          "fallback",
-		"current_state":   "Summary generation is temporarily unavailable",
-		"what_happened":   "The local LLM service did not return a structured summary.",
-		"current_impact":  "Impact details are pending until Ollama responds normally.",
+		"status":          "error",
+		"current_state":   "Summary generation failed",
+		"what_happened":   "The LLM service did not return a valid structured response.",
+		"current_impact":  "Unable to compute impact without summary generation.",
 		"actions_taken":   "",
 		"open_questions":  []interface{}{},
-		"next_steps":      []interface{}{"Start Ollama and pull a model.", "Retry summary generation after the local model is ready."},
+		"next_steps":      []interface{}{"Check LLM API key", "Verify LiteLLM service is running", "Retry summary generation"},
 		"confidence":      "low",
-		"missing_sources": []interface{}{"ollama_response_unavailable"},
+		"missing_sources": []interface{}{"llm_response_failed"},
 	}, nil
 }
 

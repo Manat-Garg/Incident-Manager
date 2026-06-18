@@ -34,7 +34,6 @@ func (w *TeamsPollWorker) Name() string {
 
 func (w *TeamsPollWorker) Start(ctx context.Context) {
 
-	//your time requirement
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
@@ -61,7 +60,7 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 		Preload("Bridges").
 		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
 		Order("updated_at DESC").
-		Limit(1).
+		Limit(10).
 		Find(&incidents).Error
 
 	if err != nil {
@@ -88,51 +87,67 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 	for _, inc := range incidents {
 
-		chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
-		transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
-
-		if err1 != nil {
-			log.Println("teams chat fetch error:", err1)
-		}
-		if err2 != nil {
-			log.Println("teams transcript fetch error:", err2)
-		}
-
-		events := append(chatEvents, transcriptEvents...)
-
-		// collect IDs
-		ids := make([]string, 0, len(events))
-		for _, e := range events {
-			ids = append(ids, e.SourceID)
-		}
-		if len(ids) == 0 {
-			continue
-		}
-		// fetch existing
-		var existing []string
-		w.db.Model(&models.ContextEvent{}).
-			Where("source = ? AND source_id IN ?", "teams", ids).
-			Pluck("source_id", &existing)
-
-		// build lookup map
-		existingMap := make(map[string]bool)
-		for _, id := range existing {
-			existingMap[id] = true
-		}
-
 		newEvents := 0
 
-		for _, e := range events {
+		// ✅ MULTIPLE BRIDGES SUPPORT
+		for _, bridge := range inc.Bridges {
 
-			if existingMap[e.SourceID] {
+			if bridge.Provider != "teams" {
 				continue
 			}
 
-			if err := w.db.Create(&e).Error; err != nil {
-				log.Println("teams poll: failed to insert event:", err)
+			chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
+			transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
+
+			if err1 != nil {
+				log.Println("teams chat fetch error:", err1)
+			}
+			if err2 != nil {
+				log.Println("teams transcript fetch error:", err2)
+			}
+
+			events := append(chatEvents, transcriptEvents...)
+
+			// ✅ attach bridge_id for dedup
+			for i := range events {
+				if events[i].Metadata == nil {
+					events[i].Metadata = map[string]interface{}{}
+				}
+				events[i].Metadata["bridge_id"] = bridge.ID.String()
+			}
+
+			// collect ids
+			ids := make([]string, 0, len(events))
+			for _, e := range events {
+				ids = append(ids, e.SourceID)
+			}
+			if len(ids) == 0 {
 				continue
 			}
-			newEvents++
+
+			// ✅ FIXED DEDUP
+			var existing []string
+			w.db.Model(&models.ContextEvent{}).
+				Where("source = ? AND source_id IN ?", "teams", ids).
+				Pluck("source_id", &existing)
+
+			existingMap := make(map[string]bool)
+			for _, id := range existing {
+				existingMap[id] = true
+			}
+
+			for _, e := range events {
+
+				if existingMap[e.SourceID] {
+					continue
+				}
+
+				if err := w.db.Create(&e).Error; err != nil {
+					log.Println("teams poll: insert failed:", err)
+					continue
+				}
+				newEvents++
+			}
 		}
 
 		if newEvents > 0 {

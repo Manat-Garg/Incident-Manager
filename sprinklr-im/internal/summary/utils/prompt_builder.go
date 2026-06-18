@@ -9,11 +9,24 @@ import (
 
 func BuildPrompt(prev map[string]interface{}, events []models.ContextEvent) string {
 	var builder strings.Builder
-	builder.WriteString("PREVIOUS SUMMARY:\n")
+
+	builder.WriteString(`
+You are an incident summarization system.
+
+IMPORTANT RULES:
+- ALWAYS maintain full context from previous summary
+- Merge previous summary + new events
+- NEVER delete valid past information
+- ONLY update what has changed
+- Output must be complete and self-contained
+`)
+
+	builder.WriteString("\n\nPREVIOUS SUMMARY:\n")
 	if prev != nil {
 		b, _ := json.Marshal(prev)
 		builder.WriteString(string(b))
 	}
+
 	builder.WriteString("\n\nNEW EVENTS:\n")
 	for _, e := range events {
 		builder.WriteString("- ")
@@ -23,11 +36,12 @@ func BuildPrompt(prev map[string]interface{}, events []models.ContextEvent) stri
 
 	builder.WriteString(`
 Instructions:
-- Update summary incrementally
-- Do NOT repeat unchanged info
+- Combine previous summary + new updates into ONE unified summary
 - Do NOT hallucinate
-- Return ONLY valid JSON with no markdown fences, no commentary, no extra text
-- Use this exact schema:
+- Do NOT output markdown
+- Return ONLY valid JSON
+- Always include all fields
+
 {
   "current_state": "",
   "what_happened": "",
@@ -39,6 +53,7 @@ Instructions:
   "missing_sources": []
 }
 `)
+
 	return builder.String()
 }
 

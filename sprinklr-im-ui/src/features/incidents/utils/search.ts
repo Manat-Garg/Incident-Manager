@@ -15,22 +15,16 @@
 export type SearchableIncident = {
   title?: string;
   displayId?: string;
-  service?: string;
-  team?: string;
 };
 
 function scoreIncident(item: SearchableIncident, term: string): number {
   const title = (item.title ?? "").toLowerCase();
   const displayId = (item.displayId ?? "").toLowerCase();
-  const service = (item.service ?? "").toLowerCase();
-  const team = (item.team ?? "").toLowerCase();
 
   if (title.startsWith(term)) return 100;
   if (title.includes(term)) return 80;
   if (displayId.startsWith(term)) return 60;
   if (displayId.includes(term)) return 50;
-  if (service.includes(term)) return 30;
-  if (team.includes(term)) return 20;
   return 0;
 }
 

@@ -49,7 +49,8 @@ func (w *RefreshWorker) poll(ctx context.Context) {
 
 	err := w.db.
 		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
-		Limit(100).
+		Order("updated_at DESC").
+		Limit(15).
 		Find(&incidents).Error
 
 	if err != nil {

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	"github.com/sprinklr/im-core/models"
@@ -22,11 +23,17 @@ func NewJiraPollWorker(
 	registry plugins.PluginRegistry,
 	summaryWorker *SummaryWorker,
 ) *JiraPollWorker {
+
+	interval := 20 * time.Minute
+	if os.Getenv("ENV") == "local" {
+		interval = 1 * time.Minute
+	}
+
 	return &JiraPollWorker{
 		db:            db,
 		registry:      registry,
 		summaryWorker: summaryWorker,
-		pollInterval:  20 * time.Minute,
+		pollInterval:  interval,
 	}
 }
 
@@ -58,7 +65,9 @@ func (w *JiraPollWorker) poll(ctx context.Context) {
 
 	var incidents []models.Incident
 
-	if err := w.db.Preload("Tickets").
+	if err := w.db.Preload("Tickets").Where("current_state NOT IN ?", []string{"resolved", "closed"}).
+		Order("updated_at DESC").
+		Limit(10).
 		Find(&incidents).Error; err != nil {
 		log.Println("jira poll: failed fetching incidents:", err)
 		return

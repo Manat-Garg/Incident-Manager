@@ -247,15 +247,26 @@ export function useCustomerDetail(partnerId: string) {
     let resolved = 0;
 
     incidents.forEach((inc) => {
-      // An incident is "done" only once it reaches the closed state; everything
-      // else (investigating, mitigating, monitoring, resolved) counts as active.
+      // An incident is "done" only once it reaches the terminal closed state.
+      // Everything else (investigating, mitigating, monitoring, and even a
+      // non-closed "resolved") is still open and counts as active.
+      //
+      // `active` is the umbrella for all open incidents; `investigating` and
+      // `pending` are mutually-exclusive sub-buckets of it, so by construction
+      // active === investigating + pending. We bucket on the normalized status
+      // (not the raw state) so the labels stay correct as workflow states grow:
+      //   - "Investigating" (investigating / mitigating) → investigating
+      //   - anything else still open (monitoring, resolved-not-closed) → pending
       const isClosed = (inc.state ?? "").toLowerCase().trim() === "closed";
       if (isClosed) {
         resolved++;
+        return;
+      }
+      active++;
+      if (inc.status === "Investigating") {
+        investigating++;
       } else {
-        active++;
-        if (inc.status === "Investigating") investigating++;
-        else pending++;
+        pending++;
       }
     });
 

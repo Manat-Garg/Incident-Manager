@@ -1,7 +1,7 @@
 package customer
 
 import (
-	"fmt"
+	"encoding/json"
 	"math"
 
 	"github.com/sprinklr/im-core/models"
@@ -101,12 +101,20 @@ func (s *Store) IncidentsByCustomerID(partnerID string, severity, state string) 
 		Order("created_at desc")
 
 	// Resolve the customer's display name so we can also match incidents that
-	// reference it only by name in extended_details.customers.
+	// reference it only by name in extended_details.customers (a JSON array of
+	// name strings). Build the @> operand with json.Marshal rather than
+	// fmt.Sprintf("[%q]", ...): %q is Go-quoting, not JSON encoding, so names
+	// containing backslashes or certain runes could produce a non-lossless or
+	// invalid JSON literal. If marshalling fails, fall back to ID-only matching.
 	if cust, err := s.GetByPartnerID(partnerID); err == nil && cust.Partner != "" {
-		q = q.Where(
-			"customer_id = ? OR (metadata->'extended_details'->'customers') @> ?::jsonb",
-			partnerID, fmt.Sprintf("[%q]", cust.Partner),
-		)
+		if operand, mErr := json.Marshal([]string{cust.Partner}); mErr == nil {
+			q = q.Where(
+				"customer_id = ? OR (metadata->'extended_details'->'customers') @> ?::jsonb",
+				partnerID, string(operand),
+			)
+		} else {
+			q = q.Where("customer_id = ?", partnerID)
+		}
 	} else {
 		q = q.Where("customer_id = ?", partnerID)
 	}

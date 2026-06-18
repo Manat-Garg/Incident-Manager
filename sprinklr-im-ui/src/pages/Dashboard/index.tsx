@@ -1,45 +1,70 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import PageLayout from "../../components/layout/PageLayout";
 import { useDashboardData } from "../../features/dashboard/hooks/useDashboardData";
 import OverviewCards from "../../features/dashboard/components/OverviewCards";
 import WorkflowMetrics from "../../features/dashboard/components/WorkflowMetrics";
-import ActiveIncidentsTable from "../../features/dashboard/components/ActiveIncidentsTable";
+import IncidentsTable from "../../features/incidents/components/IncidentsTable";
+import Pagination from "../../features/incidents/components/Pagination";
+import { activeIncidentToDashboardIncident } from "../../features/incidents/mappers/apiToView";
+import { rankedIncidentSearch } from "../../features/incidents/utils/search";
+import { buildStateLabelMap } from "../../features/incidents/constants/statusMapping";
 import { useFormOptions } from "../../features/incident-form/hooks/useFormOptions";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 
+const PAGE_SIZE = 20;
+
 export default function Dashboard() {
+  const navigate = useNavigate();
   const { data, loading, error } = useDashboardData();
   const { severityOptions } = useFormOptions();
   const { config: workflowConfig } = useIncidentWorkflow();
+  const stateLabels = buildStateLabelMap(workflowConfig.states);
 
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   // Default: ascending order of age (youngest age first = most recently created).
   const [ageOrder, setAgeOrder] = useState<"asc" | "desc">("asc");
+  const [page, setPage] = useState(1);
 
-  const allIncidents = useMemo(() => data?.active_incidents ?? [], [data]);
+  const allIncidents = useMemo(
+    () => (data?.active_incidents ?? []).map(activeIncidentToDashboardIncident),
+    [data]
+  );
 
-  const visibleIncidents = useMemo(() => {
-    const term = search.trim().toLowerCase();
-
+  // Apply severity + status filters, then rank by search relevance (title-priority).
+  // When there is no search term, fall back to age ordering.
+  const matchedIncidents = useMemo(() => {
     const filtered = allIncidents.filter((inc) => {
       if (severityFilter !== "All" && inc.severity !== severityFilter) return false;
-      if (statusFilter !== "All" && inc.current_state !== statusFilter) return false;
-      if (term) {
-        const haystack = `${inc.display_id} ${inc.title} ${inc.team} ${inc.service}`.toLowerCase();
-        if (!haystack.includes(term)) return false;
-      }
+      if (statusFilter !== "All" && inc.currentState !== statusFilter) return false;
       return true;
     });
 
-    // Sort by age. age = now - created_at. Ascending age = newest created first.
+    if (search.trim()) {
+      // Ranked search already orders strongest title matches first.
+      return rankedIncidentSearch(filtered, search);
+    }
+
     return [...filtered].sort((a, b) => {
-      const aTime = new Date(a.created_at).getTime();
-      const bTime = new Date(b.created_at).getTime();
+      const aTime = new Date(a.createdAt).getTime();
+      const bTime = new Date(b.createdAt).getTime();
       return ageOrder === "asc" ? bTime - aTime : aTime - bTime;
     });
   }, [allIncidents, search, severityFilter, statusFilter, ageOrder]);
+
+  // Reset to first page whenever the result set changes shape.
+  useEffect(() => {
+    setPage(1);
+  }, [search, severityFilter, statusFilter, ageOrder]);
+
+  const totalPages = Math.max(1, Math.ceil(matchedIncidents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const visibleIncidents = matchedIncidents.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
 
   return (
     <PageLayout
@@ -78,7 +103,7 @@ export default function Dashboard() {
                 ? "Loading incidents..."
                 : error
                   ? error
-                  : `${visibleIncidents.length} of ${allIncidents.length} incidents · Click any row to view details`}
+                  : `${matchedIncidents.length} of ${allIncidents.length} incidents · Click any row to view details`}
             </div>
           </div>
         </div>
@@ -87,7 +112,7 @@ export default function Dashboard() {
           <input
             className="dashboard-search-input"
             type="search"
-            placeholder="Search incidents (id, title, team, service)…"
+            placeholder="Search incidents (title, id, team, service)…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -124,11 +149,23 @@ export default function Dashboard() {
           </select>
         </div>
 
-        <ActiveIncidentsTable
-          incidents={visibleIncidents}
-          loading={loading}
+        <IncidentsTable
+          isLoading={loading}
           error={error}
+          incidents={visibleIncidents}
+          stateLabels={stateLabels}
+          onSelectIncident={(id) => navigate(`/incident/${id}`)}
         />
+
+        {!loading && (
+          <Pagination
+            page={currentPage}
+            totalPages={totalPages}
+            total={matchedIncidents.length}
+            pageSize={PAGE_SIZE}
+            onPageChange={setPage}
+          />
+        )}
       </section>
     </PageLayout>
   );

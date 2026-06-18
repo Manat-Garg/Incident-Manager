@@ -1,41 +1,47 @@
 import { DashboardIncident } from "../mappers/apiToView";
 import { severityBadgeColor } from "../utils/formatters";
-import StatusPill from "./StatusPill";
+import { stateLabel } from "../constants/statusMapping";
+import { formatAge, formatRelativeTime, statePillTone } from "../../dashboard/utils/formatters";
 
 type IncidentsTableProps = {
   isLoading: boolean;
   error: string | null;
   incidents: DashboardIncident[];
+  /** raw workflow state → human label, from the workflow config */
+  stateLabels: Record<string, string>;
   onSelectIncident: (incidentId: string) => void;
 };
 
-export default function IncidentsTable({ isLoading, error, incidents, onSelectIncident }: IncidentsTableProps) {
+const COLUMNS = ["ID", "Title", "Severity", "Status", "Service", "Team", "Age", "Last Updated"];
+
+export default function IncidentsTable({
+  isLoading,
+  error,
+  incidents,
+  stateLabels,
+  onSelectIncident,
+}: IncidentsTableProps) {
   return (
     <div className="table-card">
       <table className="table incidents-table">
         <thead>
           <tr>
-            <th>ID</th>
-            <th>Title</th>
-            <th>Severity</th>
-            <th>Status</th>
-            <th>Service</th>
-            <th>Team</th>
-            <th>Started At</th>
-            <th>Info</th>
+            {COLUMNS.map((col) => (
+              <th key={col}>{col}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {isLoading && (
             <tr>
-              <td className="muted-text" colSpan={8}>
+              <td className="muted-text" colSpan={COLUMNS.length}>
                 Loading incidents...
               </td>
             </tr>
           )}
           {!isLoading && incidents.length === 0 && (
             <tr>
-              <td className="muted-text" colSpan={8}>
+              <td className="muted-text" colSpan={COLUMNS.length}>
                 {error ?? "No incidents found."}
               </td>
             </tr>
@@ -64,14 +70,15 @@ export default function IncidentsTable({ isLoading, error, incidents, onSelectIn
                   </span>
                 </td>
                 <td>
-                  <StatusPill status={incident.status} />
+                  <span className="status-pill">
+                    <span className={`status-dot ${statePillTone(incident.currentState)}`} />
+                    {stateLabel(incident.currentState, stateLabels)}
+                  </span>
                 </td>
                 <td className="muted-text">{incident.service}</td>
                 <td className="muted-text">{incident.team}</td>
-                <td className="muted-text">{incident.startedAt}</td>
-                <td>
-                  <span className={`info-pill ${incident.info.toLowerCase()}`}>{incident.info}</span>
-                </td>
+                <td className="muted-text">{incident.createdAt ? formatAge(incident.createdAt) : "—"}</td>
+                <td className="muted-text">{incident.updatedAt ? formatRelativeTime(incident.updatedAt) : "—"}</td>
               </tr>
             ))}
         </tbody>

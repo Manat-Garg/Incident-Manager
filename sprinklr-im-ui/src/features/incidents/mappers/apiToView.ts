@@ -4,6 +4,7 @@ import {
   ImportantUrlRecord,
   IntegrationJobRecord,
 } from "../../../types/incident";
+import type { DashboardActiveIncident } from "../../../types/dashboard";
 import type { StateTimingRecord } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
 import { formatStartedAt } from "../../../utils/dates";
@@ -49,7 +50,8 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     title: api.title,
     description: api.description,
     severity: api.severity,
-    state: api.current_state ?? "",
+    // The list endpoint returns `state`; the detail endpoint returns `current_state`.
+    state: api.current_state ?? (raw["state"] as string | undefined) ?? "",
     rca_approved: api.rca_approved ?? false,
     created_at: api.created_at,
     updated_at: api.updated_at,
@@ -87,49 +89,54 @@ export type DashboardIncident = {
   title: string;
   displayId: string;
   severity: string;
-  status: string;
+  /** Raw workflow state (e.g. "mitigating") — source of truth for the status pill. */
+  currentState: string;
   service: string;
   team: string;
   startedAt: string;
+  createdAt: string;
+  updatedAt: string;
   affectedUsers: string;
-  info: string;
 };
 
-function statusFromState(state: string): string {
-  const normalized = state.toLowerCase().replace(/[\s_-]+/g, "");
-
-  if (normalized === "open" || normalized === "active") {
-    return "Active";
-  }
-
-  if (normalized === "investigating" || normalized === "mitigating" || normalized === "inprogress") {
-    return "Investigating";
-  }
-
-  if (normalized === "resolved" || normalized === "closed") {
-    return "Resolved";
-  }
-
-  return "Pending";
-}
-
-function infoFromStatus(status: string): string {
-  return status === "Resolved" ? "Closed" : "Open";
-}
-
 export function toDashboardIncident(incident: Incident): DashboardIncident {
-  const status = statusFromState(incident.state || "");
-
   return {
     id: incident.id,
     title: incident.title || "Untitled Incident",
     displayId: incident.displayId ?? "INC-UNKNOWN",
     severity: incident.severity || "SEV3",
-    status,
+    currentState: incident.state || "",
     service: incident.service ?? "-",
     team: incident.team ?? "-",
     startedAt: formatStartedAt(new Date(incident.created_at || incident.updated_at)),
+    createdAt: incident.created_at || incident.updated_at || "",
+    updatedAt: incident.updated_at || incident.created_at || "",
     affectedUsers: incident.affectedUsers ?? "",
-    info: infoFromStatus(status),
+  };
+}
+
+/**
+ * Map a dashboard "active incident" summary (from /api/dashboard) into the
+ * same DashboardIncident view-model used by the incidents list, so both
+ * pages can render the one shared IncidentsTable.
+ *
+ * Note: /api/dashboard returns the full unbounded active set (no server-side
+ * limit), so client-side pagination over active_incidents reflects the true total.
+ */
+export function activeIncidentToDashboardIncident(
+  inc: DashboardActiveIncident
+): DashboardIncident {
+  return {
+    id: inc.id,
+    title: inc.title || "Untitled Incident",
+    displayId: inc.display_id ?? "INC-UNKNOWN",
+    severity: inc.severity || "SEV3",
+    currentState: inc.current_state || "",
+    service: inc.service ?? "-",
+    team: inc.team ?? "-",
+    startedAt: formatStartedAt(new Date(inc.created_at || inc.updated_at)),
+    createdAt: inc.created_at || inc.updated_at || "",
+    updatedAt: inc.updated_at || inc.created_at || "",
+    affectedUsers: "",
   };
 }

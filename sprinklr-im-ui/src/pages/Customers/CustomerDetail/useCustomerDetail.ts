@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { rankedIncidentSearch } from "../../../features/incidents/utils/search";
 import { getCustomers, getCustomerIncidentHistory } from "../../../api/endpoints/customers";
 import { Customer } from "../../../types/customer";
 import { CustomerIncident } from "../../../types/incident";
@@ -308,15 +309,12 @@ export function useCustomerDetail(partnerId: string) {
   // ── Filtered all-incidents table ──────────────────────────────────────────
 
   const filteredIncidents = useMemo(() => {
-    return incidents.filter((inc) => {
+    const filtered = incidents.filter((inc) => {
       if (severityFilter !== "All" && inc.severity !== severityFilter) return false;
       if (statusFilter !== "All" && inc.status !== statusFilter) return false;
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        if (!inc.title.toLowerCase().includes(q) && !inc.displayId.toLowerCase().includes(q)) return false;
-      }
       return true;
     });
+    return rankedIncidentSearch(filtered, searchQuery);
   }, [incidents, severityFilter, statusFilter, searchQuery]);
 
   const activeIncidents = useMemo(() => incidents.filter((inc) => isActive(inc.state)), [incidents]);

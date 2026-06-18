@@ -366,6 +366,29 @@ func (j *JiraPlugin) OnTimelineEntry(
 	return nil
 }
 
+// resolveAssigneeField builds the Jira "assignee" field value for an action
+// item. The action item's assignee is stored as an email (as selected in the
+// UI), and Jira requires an accountId, so we resolve it. Returns nil when the
+// assignee is empty or cannot be resolved, so the caller omits the field rather
+// than failing the whole sync.
+func (j *JiraPlugin) resolveAssigneeField(ctx context.Context, assignee string) map[string]interface{} {
+	assignee = strings.TrimSpace(assignee)
+	if assignee == "" {
+		return nil
+	}
+	if strings.Contains(assignee, "@") {
+		accountID, err := j.client.findAccountIDByEmail(ctx, assignee)
+		if err != nil || accountID == "" {
+			slog.Warn("jira action item: assignee lookup failed — leaving unassigned",
+				"assignee", assignee, "error", err)
+			return nil
+		}
+		return map[string]interface{}{"accountId": accountID}
+	}
+	// Fallback: treat the value as an accountId already.
+	return map[string]interface{}{"accountId": assignee}
+}
+
 func (j *JiraPlugin) OnActionItemCreated(
 	ctx context.Context,
 	incident *models.Incident,
@@ -386,20 +409,27 @@ func (j *JiraPlugin) OnActionItemCreated(
 
 	parentKey := ticket.ExternalID
 
-	payload := map[string]interface{}{
-		"fields": map[string]interface{}{
-			"project": map[string]string{
-				"key": j.ProjectKey,
-			},
-			"summary":     item.Title,
-			"description": buildADF(item.Description),
-			"issuetype": map[string]string{
-				"name": j.SubTaskIssueType,
-			},
-			"parent": map[string]string{
-				"key": parentKey,
-			},
+	fields := map[string]interface{}{
+		"project": map[string]string{
+			"key": j.ProjectKey,
 		},
+		"summary":     item.Title,
+		"description": buildADF(item.Description),
+		"issuetype": map[string]string{
+			"name": j.SubTaskIssueType,
+		},
+		"parent": map[string]string{
+			"key": parentKey,
+		},
+	}
+
+	// Link the action item's assignee to the Jira subtask's assignee.
+	if asg := j.resolveAssigneeField(ctx, item.Assignee); asg != nil {
+		fields["assignee"] = asg
+	}
+
+	payload := map[string]interface{}{
+		"fields": fields,
 	}
 
 	var resp struct {
@@ -447,10 +477,8 @@ func (j *JiraPlugin) OnActionItemUpdated(
 		"description": buildADF(item.Description),
 	}
 
-	if item.Assignee != "" {
-		fields["assignee"] = map[string]interface{}{
-			"accountId": item.Assignee,
-		}
+	if asg := j.resolveAssigneeField(ctx, item.Assignee); asg != nil {
+		fields["assignee"] = asg
 	}
 
 	if item.DueDate != nil {

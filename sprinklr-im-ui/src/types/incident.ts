@@ -218,6 +218,8 @@ export interface CustomerIncident extends Omit<Incident, "jiraUrl" | "participan
   /** Snake-case fields as returned by the customer incident-history endpoint. */
   display_id?: string;
   service?: string;
+  /** The endpoint returns the workflow state as `current_state` (Go json tag). */
+  current_state?: string;
 }
 
 export interface CustomerIncidentListResponse {

@@ -26,7 +26,7 @@ export function useIncidentStakeholders(
       setStakeholders(data);
     } catch (err) {
       console.error("Failed to load stakeholders:", err);
-      onErrorRef.current?.("Failed to load stakeholders.");
+      onErrorRef.current?.("Failed to load owners.");
     } finally {
       setLoading(false);
     }
@@ -74,7 +74,7 @@ export function useIncidentStakeholders(
       } catch (err) {
         console.error("Failed to add stakeholders:", err);
         setStakeholders(previous);
-        onErrorRef.current?.("Failed to add stakeholders.");
+        onErrorRef.current?.("Failed to add owners.");
       }
     },
     [incidentId]
@@ -92,7 +92,7 @@ export function useIncidentStakeholders(
       } catch (err) {
         console.error("Failed to remove stakeholder:", err);
         setStakeholders(previous);
-        onErrorRef.current?.("Failed to remove stakeholder.");
+        onErrorRef.current?.("Failed to remove owner.");
       }
     },
     [incidentId]

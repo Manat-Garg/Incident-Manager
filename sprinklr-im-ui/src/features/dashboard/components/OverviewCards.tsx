@@ -10,7 +10,7 @@ export default function OverviewCards({ overview, loading }: OverviewCardsProps)
     { label: "Active Incidents", value: overview.active_incidents },
     { label: "Critical Incidents", value: overview.critical_incidents },
     { label: "Created Today", value: overview.created_today },
-    { label: "Resolved Today", value: overview.resolved_today },
+    { label: "Closed Today", value: overview.resolved_today },
   ];
 
   if (loading) {

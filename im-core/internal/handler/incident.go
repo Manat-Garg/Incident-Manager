@@ -1487,8 +1487,10 @@ func (h *IncidentHandler) validateRules(
 					}
 
 				case "stakeholder_assigned":
-					if incident.CustomerID == nil {
-						return fmt.Errorf("stakeholder must be assigned")
+					// Satisfied by either a linked customer or at least one
+					// stakeholder assigned via the incident's Stakeholders section.
+					if incident.CustomerID == nil && len(incident.Stakeholders) == 0 {
+						return fmt.Errorf("owner must be assigned")
 					}
 
 				case "plugin":
@@ -1541,6 +1543,7 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 		Preload("ImportantURLs").
 		Preload("StateTimingRecords").
 		Preload("RCA").
+		Preload("Stakeholders").
 		Preload("Notes", func(db *gorm.DB) *gorm.DB {
 			return db.Order("created_at ASC")
 		}).

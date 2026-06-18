@@ -31,6 +31,10 @@ type RCA struct {
 	// ApprovedBy is the email or identifier of the user who approved the RCA.
 	ApprovedBy string `json:"approved_by"`
 
+	// ApprovedByName is the display name of the approver (e.g. "Manat Garg"),
+	// shown in the UI. ApprovedBy keeps the email for downstream use (Jira, etc.).
+	ApprovedByName string `json:"approved_by_name"`
+
 	// ApprovedAt is the timestamp when the RCA was approved.
 	ApprovedAt *time.Time `json:"approved_at,omitempty"`
 

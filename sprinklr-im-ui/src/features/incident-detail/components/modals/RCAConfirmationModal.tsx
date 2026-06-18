@@ -46,7 +46,7 @@ export default function RCAConfirmationModal({
         <div className="modal-section">
           <p className="modal-copy">
             {incidentTitle ? <strong>{incidentTitle}</strong> : "This RCA"} will be marked as approved.
-            Approved RCA details may be shared with connected systems and stakeholders.
+            Approved RCA details may be shared with connected systems and owners.
           </p>
         </div>
 

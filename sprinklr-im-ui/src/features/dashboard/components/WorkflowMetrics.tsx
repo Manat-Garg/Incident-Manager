@@ -32,15 +32,9 @@ export default function WorkflowMetrics({ metrics, loading }: WorkflowMetricsPro
 
   return (
     <div className="dashboard-metrics-grid">
-      {/* MTTD — manual per incident (synced with each incident's lifecycle), so
-          there is no aggregate value to show on the dashboard. */}
-      <div className="metric-card workflow-metric-card">
-        <span className="metric-acronym">MTTD</span>
-        <span className="metric-value workflow-value">—</span>
-        <span className="metric-definition muted-text">{METRIC_DEFINITIONS.MTTD}</span>
-        <span className="metric-samples muted-text">manual</span>
-      </div>
-
+      {/* MTTD is now an aggregate (average of each incident's manually-recorded
+          MTTD) supplied by the backend as a workflow metric, so it renders
+          through the same map as MTTR/MTTM/MTTC below. */}
       {metrics
         .filter((metric) => metric.label !== "MTTMo")
         .map((metric) => (

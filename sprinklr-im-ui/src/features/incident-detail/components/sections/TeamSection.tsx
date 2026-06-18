@@ -19,7 +19,7 @@ export default function TeamSection({
   return (
     <div className="surface-card">
       <div className="table-header">
-        <h3>Stakeholders</h3>
+        <h3>Owners</h3>
         <PermissionButton
           requires={INCIDENT_UPDATE}
           mode="hidden"

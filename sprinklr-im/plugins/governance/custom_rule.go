@@ -2,7 +2,6 @@ package governance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -10,6 +9,21 @@ import (
 )
 
 // CustomRule blocks closure until operational readiness checks pass.
+//
+// Policy: this rule enforces exactly two close-time gates, both backed by
+// first-class data — rca_approved (the RCA entity) and owner_assigned (linked
+// customer / Stakeholders).
+//
+// An earlier version enforced five more gates read from incident.Metadata
+// flags (rca_doc_url, pagerduty_resolved, ticket_status_done,
+// bridge_closed_or_transcript, action_items_open). Those flags stopped being
+// populated once RCA and action items became first-class entities, so the
+// checks no longer reflected reality (e.g. action_items_open was absent →
+// closure was blocked for every incident). They are intentionally removed:
+// ticket status lives in Jira, bridge "closed" had no first-class state, and
+// PagerDuty resolution is async — none have authoritative local state to gate
+// on. If any must return as a hard gate, back it with real data (e.g. an
+// action_items table query) rather than a metadata flag.
 type CustomRule struct{}
 
 // NewCustomRule creates a new governance rule instance.
@@ -45,28 +59,10 @@ func (r *CustomRule) Check(_ context.Context, incident *models.Incident) (bool, 
 		missing = append(missing, "rca_approved")
 	}
 
-	if getString(incident.Metadata, "rca_doc_url") == "" {
-		missing = append(missing, "rca_doc_url")
-	}
-
-	if getNestedString(incident.Metadata, "oncall_notify", "resolve_status") != "sent" {
-		missing = append(missing, "pagerduty_resolved")
-	}
-
-	if !strings.EqualFold(getString(incident.Metadata, "ticket_status"), "done") {
-		missing = append(missing, "ticket_status_done")
-	}
-
-	if !getBool(incident.Metadata, "bridge_closed") && getString(incident.Metadata, "transcript_url") == "" {
-		missing = append(missing, "bridge_closed_or_transcript")
-	}
-
-	if getInt(incident.Metadata, "action_items_open") != 0 {
-		missing = append(missing, "action_items_open")
-	}
-
-	if incident.CustomerID == nil && getString(incident.Metadata, "stakeholder") == "" {
-		missing = append(missing, "stakeholder_assigned")
+	// Stakeholder is satisfied by a linked customer, an assigned stakeholder
+	// (from the incident's Stakeholders section), or a stakeholder set in metadata.
+	if incident.CustomerID == nil && len(incident.Stakeholders) == 0 && getString(incident.Metadata, "stakeholder") == "" {
+		missing = append(missing, "owner_assigned")
 	}
 
 	if len(missing) > 0 {
@@ -96,35 +92,4 @@ func getString(metadata map[string]any, key string) string {
 		return strings.TrimSpace(s)
 	}
 	return ""
-}
-
-func getNestedString(metadata map[string]any, parentKey, childKey string) string {
-	parent, ok := metadata[parentKey].(map[string]any)
-	if !ok {
-		return ""
-	}
-	if s, ok := parent[childKey].(string); ok {
-		return strings.TrimSpace(s)
-	}
-	return ""
-}
-
-func getInt(metadata map[string]any, key string) int {
-	value, ok := metadata[key]
-	if !ok {
-		return -1
-	}
-	switch v := value.(type) {
-	case int:
-		return v
-	case int64:
-		return int(v)
-	case float64:
-		return int(v)
-	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return int(i)
-		}
-	}
-	return -1
 }

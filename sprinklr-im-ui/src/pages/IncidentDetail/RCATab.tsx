@@ -64,9 +64,9 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
         setSummary(s);
         setSavedSummary(s);
         setStatus(data.status ?? "draft");
-        if (data.approved_by) {
+        if (data.approved_by || data.approved_by_name) {
           setApproval({
-            name: data.approved_by,
+            name: data.approved_by_name || data.approved_by || "",
             approvedAt: data.approved_at ?? new Date().toISOString(),
           });
         }
@@ -130,9 +130,9 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
       setSavedSummary(summary);
       setStatus("approved");
       setIsEditing(false);
-      if (updated.approved_by) {
+      if (updated.approved_by || updated.approved_by_name) {
         setApproval({
-          name: updated.approved_by,
+          name: updated.approved_by_name || updated.approved_by || "",
           approvedAt: updated.approved_at ?? new Date().toISOString(),
         });
       } else {
@@ -141,8 +141,10 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
       addToast("RCA finalised and approved.", "success");
       setShowApprovalModal(false);
     } catch (err) {
-      setSaveErr("Could not finalise the RCA on the server. Please try again.");
-      addToast("Failed to finalise RCA.", "error");
+      // Surface the backend's actual message (e.g. the stakeholder gate).
+      const message = err instanceof Error && err.message ? err.message : "Could not finalise the RCA on the server. Please try again.";
+      setSaveErr(message);
+      addToast(message, "error");
       console.error("RCA finalise error:", err);
     } finally {
       setApproving(false);

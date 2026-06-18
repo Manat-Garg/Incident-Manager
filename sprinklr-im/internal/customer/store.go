@@ -1,6 +1,7 @@
 package customer
 
 import (
+	"encoding/json"
 	"math"
 
 	"github.com/sprinklr/im-core/models"
@@ -87,13 +88,36 @@ func (s *Store) GetByPartnerID(partnerID string) (*Customer, error) {
 	return &c, err
 }
 
-// IncidentsByCustomerID returns incidents where customer_id = partnerID, newest first.
+// IncidentsByCustomerID returns incidents linked to the given customer, newest
+// first. An incident is linked either via the dedicated customer_id column or by
+// referencing the customer's display name in metadata.extended_details.customers
+// (the array written when a customer is selected in the extended-details form).
 func (s *Store) IncidentsByCustomerID(partnerID string, severity, state string) ([]models.Incident, error) {
 	var incidents []models.Incident
-	q := s.db.Where("customer_id = ?", partnerID).
+
+	q := s.db.
 		Preload("Tickets").
 		Preload("Bridges").
 		Order("created_at desc")
+
+	// Resolve the customer's display name so we can also match incidents that
+	// reference it only by name in extended_details.customers (a JSON array of
+	// name strings). Build the @> operand with json.Marshal rather than
+	// fmt.Sprintf("[%q]", ...): %q is Go-quoting, not JSON encoding, so names
+	// containing backslashes or certain runes could produce a non-lossless or
+	// invalid JSON literal. If marshalling fails, fall back to ID-only matching.
+	if cust, err := s.GetByPartnerID(partnerID); err == nil && cust.Partner != "" {
+		if operand, mErr := json.Marshal([]string{cust.Partner}); mErr == nil {
+			q = q.Where(
+				"customer_id = ? OR (metadata->'extended_details'->'customers') @> ?::jsonb",
+				partnerID, string(operand),
+			)
+		} else {
+			q = q.Where("customer_id = ?", partnerID)
+		}
+	} else {
+		q = q.Where("customer_id = ?", partnerID)
+	}
 	if severity != "" {
 		q = q.Where("severity = ?", severity)
 	}

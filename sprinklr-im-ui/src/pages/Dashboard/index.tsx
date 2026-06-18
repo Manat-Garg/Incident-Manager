@@ -88,7 +88,7 @@ export default function Dashboard() {
         <div className="section-header">
           <div>
             <h2>Workflow Metrics</h2>
-            <div className="muted-text">Mean time to x · Computed from workflow state transitions</div>
+            <div className="muted-text">Mean time to x</div>
           </div>
         </div>
         <WorkflowMetrics metrics={data?.workflow_metrics ?? []} loading={loading} />

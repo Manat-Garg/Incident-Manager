@@ -7,6 +7,7 @@ export interface RCA {
   generated_at: string;
   last_modified_at: string;
   approved_by?: string;
+  approved_by_name?: string;
   approved_at?: string;
 }
 

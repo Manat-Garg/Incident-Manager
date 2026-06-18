@@ -21,7 +21,8 @@ function normalizeStatus(state: string): string {
 }
 
 function isActive(state: string): boolean {
-  return normalizeStatus(state) === "Active" || normalizeStatus(state) === "Investigating";
+  // Active = anything that hasn't reached the terminal "closed" state.
+  return (state ?? "").toLowerCase().trim() !== "closed";
 }
 
 // ── Duration helpers ──────────────────────────────────────────────────────────
@@ -227,11 +228,11 @@ export function useCustomerDetail(partnerId: string) {
         displayId: inc.display_id ?? inc.displayId ?? inc.id.slice(0, 8).toUpperCase(),
         title: inc.title,
         severity: inc.severity,
-        status: normalizeStatus(inc.state),
-        state: inc.state,
+        status: normalizeStatus(inc.current_state ?? inc.state),
+        state: inc.current_state ?? inc.state,
         service: inc.service ?? "—",
         startedAt: formatStartedAt(new Date(inc.created_at)),
-        duration: formatDuration(inc.created_at, inc.updated_at, inc.state),
+        duration: formatDuration(inc.created_at, inc.updated_at, inc.current_state ?? inc.state),
         createdAt: inc.created_at,
         rcaApproved: inc.rca_approved ?? false,
       })),
@@ -247,10 +248,27 @@ export function useCustomerDetail(partnerId: string) {
     let resolved = 0;
 
     incidents.forEach((inc) => {
-      if (inc.status === "Active") active++;
-      else if (inc.status === "Investigating") investigating++;
-      else if (inc.status === "Pending") pending++;
-      else resolved++;
+      // An incident is "done" only once it reaches the terminal closed state.
+      // Everything else (investigating, mitigating, monitoring, and even a
+      // non-closed "resolved") is still open and counts as active.
+      //
+      // `active` is the umbrella for all open incidents; `investigating` and
+      // `pending` are mutually-exclusive sub-buckets of it, so by construction
+      // active === investigating + pending. We bucket on the normalized status
+      // (not the raw state) so the labels stay correct as workflow states grow:
+      //   - "Investigating" (investigating / mitigating) → investigating
+      //   - anything else still open (monitoring, resolved-not-closed) → pending
+      const isClosed = (inc.state ?? "").toLowerCase().trim() === "closed";
+      if (isClosed) {
+        resolved++;
+        return;
+      }
+      active++;
+      if (inc.status === "Investigating") {
+        investigating++;
+      } else {
+        pending++;
+      }
     });
 
     return { total: incidents.length, active, investigating, pending, resolved };

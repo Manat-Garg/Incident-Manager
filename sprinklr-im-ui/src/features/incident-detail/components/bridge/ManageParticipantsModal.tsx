@@ -82,7 +82,7 @@ export default function ManageParticipantsModal({
         </div>
 
         <div className="modal-section">
-          <label className="bridge-modal-label">Add Entra Groups</label>
+          <label className="bridge-modal-label">Add Groups</label>
           <DirectoryGroupMultiSelect
             selectedIds={selectedGroupIds}
             onChange={setSelectedGroupIds}

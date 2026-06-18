@@ -89,10 +89,14 @@ func AuthMiddleware(parse ClaimsParser) gin.HandlerFunc {
 		c.Set("user_email", claims.Email)
 		c.Set("user_groups", claims.Groups)
 
+		// Display name comes from the verified token claim ONLY. We intentionally
+		// do NOT fall back to a client-supplied header (e.g. X-User-Display-Name):
+		// user_name is persisted as RCA.ApprovedByName and written into timeline
+		// messages, so accepting a client value would let a caller spoof the
+		// display name on an approval/audit record. When the claim is absent,
+		// user_name is left empty and downstream code falls back to the
+		// authenticated email.
 		userName := claims.Name
-		if userName == "" {
-			userName = c.GetHeader("X-User-Display-Name")
-		}
 		c.Set("user_name", userName)
 
 		// - DEBUG LEVEL: Don't log PII (user_email) at INFO level

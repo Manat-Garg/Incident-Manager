@@ -4,6 +4,7 @@ import {
   ImportantUrlRecord,
   IntegrationJobRecord,
 } from "../../../types/incident";
+import type { DashboardActiveIncident } from "../../../types/dashboard";
 import type { StateTimingRecord } from "../../../types/timeline";
 import type { Note } from "../../../types/note";
 import { formatStartedAt } from "../../../utils/dates";
@@ -49,7 +50,8 @@ export function mapIncidentDetailApiToIncident(api: IncidentDetailApi): Incident
     title: api.title,
     description: api.description,
     severity: api.severity,
-    state: api.current_state ?? "",
+    // The list endpoint returns `state`; the detail endpoint returns `current_state`.
+    state: api.current_state ?? (raw["state"] as string | undefined) ?? "",
     rca_approved: api.rca_approved ?? false,
     created_at: api.created_at,
     updated_at: api.updated_at,
@@ -87,10 +89,15 @@ export type DashboardIncident = {
   title: string;
   displayId: string;
   severity: string;
+  /** Bucketed status label (Active/Investigating/Pending/Resolved) — legacy. */
   status: string;
+  /** Raw workflow state (e.g. "mitigating") — source of truth for the status pill. */
+  currentState: string;
   service: string;
   team: string;
   startedAt: string;
+  createdAt: string;
+  updatedAt: string;
   affectedUsers: string;
   info: string;
 };
@@ -126,10 +133,40 @@ export function toDashboardIncident(incident: Incident): DashboardIncident {
     displayId: incident.displayId ?? "INC-UNKNOWN",
     severity: incident.severity || "SEV3",
     status,
+    currentState: incident.state || "",
     service: incident.service ?? "-",
     team: incident.team ?? "-",
     startedAt: formatStartedAt(new Date(incident.created_at || incident.updated_at)),
+    createdAt: incident.created_at || incident.updated_at || "",
+    updatedAt: incident.updated_at || incident.created_at || "",
     affectedUsers: incident.affectedUsers ?? "",
+    info: infoFromStatus(status),
+  };
+}
+
+/**
+ * Map a dashboard "active incident" summary (from /api/dashboard) into the
+ * same DashboardIncident view-model used by the incidents list, so both
+ * pages can render the one shared IncidentsTable.
+ */
+export function activeIncidentToDashboardIncident(
+  inc: DashboardActiveIncident
+): DashboardIncident {
+  const status = statusFromState(inc.current_state || "");
+
+  return {
+    id: inc.id,
+    title: inc.title || "Untitled Incident",
+    displayId: inc.display_id ?? "INC-UNKNOWN",
+    severity: inc.severity || "SEV3",
+    status,
+    currentState: inc.current_state || "",
+    service: inc.service ?? "-",
+    team: inc.team ?? "-",
+    startedAt: formatStartedAt(new Date(inc.created_at || inc.updated_at)),
+    createdAt: inc.created_at || inc.updated_at || "",
+    updatedAt: inc.updated_at || inc.created_at || "",
+    affectedUsers: "",
     info: infoFromStatus(status),
   };
 }

@@ -43,6 +43,40 @@ export function displayLabelToStateParam(label: string): string | undefined {
 }
 
 /**
+ * Build a lookup map from raw workflow state name → human label,
+ * using the workflow config states. Falls back to a title-cased
+ * version of the raw name when no label is provided.
+ */
+export function buildStateLabelMap(
+  states: { name: string; label?: string }[]
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const s of states) {
+    map[s.name] = s.label || titleCase(s.name);
+  }
+  return map;
+}
+
+function titleCase(value: string): string {
+  if (!value) return value;
+  return value
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Resolve a raw workflow state to its display label using a label map,
+ * falling back to a title-cased version of the raw state.
+ */
+export function stateLabel(
+  state: string,
+  labels: Record<string, string>
+): string {
+  if (!state) return "—";
+  return labels[state] ?? titleCase(state);
+}
+
+/**
  * Aggregate a raw status_counts map (keyed by current_state) into
  * display-label counts.
  */

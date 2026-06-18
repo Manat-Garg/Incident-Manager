@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -12,10 +13,6 @@ import (
 )
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
-
-type OllamaResponse struct {
-	Response string `json:"response"`
-}
 
 func GenerateSummary(prompt string) (map[string]interface{}, error) {
 
@@ -68,7 +65,7 @@ func GenerateSummary(prompt string) (map[string]interface{}, error) {
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			// optional: log this
-			fmt.Println("failed to close response body:", err)
+			slog.Error("failed to close response body", "error", err)
 		}
 	}()
 

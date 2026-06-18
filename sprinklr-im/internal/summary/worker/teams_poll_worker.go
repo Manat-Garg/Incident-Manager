@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	"github.com/sprinklr/im-core/models"
@@ -34,7 +35,12 @@ func (w *TeamsPollWorker) Name() string {
 
 func (w *TeamsPollWorker) Start(ctx context.Context) {
 
-	ticker := time.NewTicker(1 * time.Minute)
+	interval := 20 * time.Minute
+	if os.Getenv("ENV") == "local" {
+		interval = 1 * time.Minute
+	}
+
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	log.Println("teams poll worker started")
@@ -89,65 +95,68 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 		newEvents := 0
 
-		// ✅ MULTIPLE BRIDGES SUPPORT
-		for _, bridge := range inc.Bridges {
+		// ✅ FETCH ONCE PER INCIDENT (FIXED)
+		chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
+		transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
 
-			if bridge.Provider != "teams" {
+		if err1 != nil {
+			log.Println("teams chat fetch error:", err1)
+		}
+		if err2 != nil {
+			log.Println("teams transcript fetch error:", err2)
+		}
+
+		events := append(chatEvents, transcriptEvents...)
+
+		// ✅ tag events with ONE teams bridge (safe fallback)
+		var teamsBridgeID string
+		for _, b := range inc.Bridges {
+			if b.Provider == "teams" {
+				teamsBridgeID = b.ID.String()
+				break
+			}
+		}
+
+		for i := range events {
+			if events[i].Metadata == nil {
+				events[i].Metadata = map[string]interface{}{}
+			}
+			events[i].Metadata["bridge_id"] = teamsBridgeID
+		}
+
+		// collect source IDs
+		ids := make([]string, 0, len(events))
+		for _, e := range events {
+			ids = append(ids, e.SourceID)
+		}
+
+		if len(ids) == 0 {
+			continue
+		}
+
+		// ✅ dedup
+		var existing []string
+		w.db.Model(&models.ContextEvent{}).
+			Where("source = ? AND source_id IN ?", "teams", ids).
+			Pluck("source_id", &existing)
+
+		existingMap := make(map[string]bool)
+		for _, id := range existing {
+			existingMap[id] = true
+		}
+
+		for _, e := range events {
+
+			if existingMap[e.SourceID] {
 				continue
 			}
 
-			chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
-			transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
-
-			if err1 != nil {
-				log.Println("teams chat fetch error:", err1)
-			}
-			if err2 != nil {
-				log.Println("teams transcript fetch error:", err2)
-			}
-
-			events := append(chatEvents, transcriptEvents...)
-
-			// ✅ attach bridge_id for dedup
-			for i := range events {
-				if events[i].Metadata == nil {
-					events[i].Metadata = map[string]interface{}{}
-				}
-				events[i].Metadata["bridge_id"] = bridge.ID.String()
-			}
-
-			// collect ids
-			ids := make([]string, 0, len(events))
-			for _, e := range events {
-				ids = append(ids, e.SourceID)
-			}
-			if len(ids) == 0 {
+			if err := w.db.Create(&e).Error; err != nil {
+				log.Println("teams poll: insert failed:", err)
 				continue
 			}
 
-			// ✅ FIXED DEDUP
-			var existing []string
-			w.db.Model(&models.ContextEvent{}).
-				Where("source = ? AND source_id IN ?", "teams", ids).
-				Pluck("source_id", &existing)
-
-			existingMap := make(map[string]bool)
-			for _, id := range existing {
-				existingMap[id] = true
-			}
-
-			for _, e := range events {
-
-				if existingMap[e.SourceID] {
-					continue
-				}
-
-				if err := w.db.Create(&e).Error; err != nil {
-					log.Println("teams poll: insert failed:", err)
-					continue
-				}
-				newEvents++
-			}
+			newEvents++
 		}
 
 		if newEvents > 0 {

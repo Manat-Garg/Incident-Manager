@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	"github.com/sprinklr/im-core/models"
@@ -22,11 +23,17 @@ func NewJiraPollWorker(
 	registry plugins.PluginRegistry,
 	summaryWorker *SummaryWorker,
 ) *JiraPollWorker {
+
+	interval := 20 * time.Minute
+	if os.Getenv("ENV") == "local" {
+		interval = 1 * time.Minute
+	}
+
 	return &JiraPollWorker{
 		db:            db,
 		registry:      registry,
 		summaryWorker: summaryWorker,
-		pollInterval:  1 * time.Minute,
+		pollInterval:  interval,
 	}
 }
 

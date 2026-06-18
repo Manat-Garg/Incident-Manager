@@ -16,7 +16,6 @@ const MTTD_LABEL = "MTTD";
 const METRIC_DEFS: Array<{ abbr: string; definition: string }> = [
   { abbr: MTTD_LABEL, definition: "Mean Time To Detect" },
   { abbr: "MTTM", definition: "Mean Time To Mitigate" },
-  { abbr: "MTTMo", definition: "Mean Time To Monitoring" },
   { abbr: "MTTR", definition: "Mean Time To Resolve" },
   { abbr: "MTTC", definition: "Mean Time To Close" },
 ];

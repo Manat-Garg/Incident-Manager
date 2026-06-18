@@ -3555,7 +3555,7 @@ h4 {
 
 @media (max-width: 720px) {
   .lifecycle-metrics-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -4486,15 +4486,20 @@ h4 {
 
 .lifecycle-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   padding: 28px 32px 32px;
   border-top: 1px solid #d9dee6;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .lifecycle-metric-card {
   display: grid;
+  align-content: center;
   gap: 8px;
+  min-width: 0;
+  min-height: 96px;
   padding: 16px 12px;
   border-radius: 8px;
   background: #ffffff;
@@ -4509,6 +4514,7 @@ h4 {
   justify-content: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
 .lifecycle-metric-label {

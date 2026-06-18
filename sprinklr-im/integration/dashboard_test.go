@@ -108,7 +108,7 @@ func TestDashboard_EndToEnd(t *testing.T) {
 	defer cleanupIncident(t, db, sev3ID)
 
 	// Transition sev3 to resolved
-	for _, state := range []string{"mitigating", "monitoring", "resolved"} {
+	for _, state := range []string{"mitigating", "resolved"} {
 		w = doJSON(t, h, http.MethodPost, "/api/incidents/"+sev3ID+"/transition", map[string]any{"to": state})
 		if w.Code != http.StatusOK {
 			t.Fatalf("transition sev3 to %s: expected 200, got %d — %s", state, w.Code, w.Body)
@@ -230,7 +230,7 @@ func TestDashboard_MTTRCalculation(t *testing.T) {
 	defer cleanupIncident(t, db, incidentID)
 
 	// Transition to resolved
-	for _, state := range []string{"mitigating", "monitoring", "resolved"} {
+	for _, state := range []string{"mitigating", "resolved"} {
 		w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/transition", map[string]any{"to": state})
 		if w.Code != http.StatusOK {
 			t.Fatalf("transition to %s: expected 200, got %d — %s", state, w.Code, w.Body)

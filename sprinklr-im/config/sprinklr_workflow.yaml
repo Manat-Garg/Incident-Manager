@@ -8,9 +8,6 @@ states:
   - name: mitigating
     label: Mitigating
 
-  - name: monitoring
-    label: Monitoring
-
   - name: resolved
     label: Resolved
 
@@ -24,10 +21,6 @@ transitions:
     timing_key: mitigated_at
 
   - from: mitigating
-    to: monitoring
-    timing_key: monitored_at
-
-  - from: monitoring
     to: resolved
     timing_key: resolved_at
 
@@ -42,13 +35,11 @@ transitions:
 
 timing_labels:
   mitigated_at: "MTTM"
-  monitored_at: "MTTMo"
   resolved_at: "MTTR"
   closed_at: "MTTC"
 
 ticket_status_mapping:
   investigating: "In Progress"
   mitigating: "In Progress"
-  monitoring: "In Review"
   resolved: "Documentation"
   closed: "Done"

@@ -35,9 +35,7 @@ export default function WorkflowMetrics({ metrics, loading }: WorkflowMetricsPro
       {/* MTTD is now an aggregate (average of each incident's manually-recorded
           MTTD) supplied by the backend as a workflow metric, so it renders
           through the same map as MTTR/MTTM/MTTC below. */}
-      {metrics
-        .filter((metric) => metric.label !== "MTTMo")
-        .map((metric) => (
+      {metrics.map((metric) => (
         <div key={metric.key} className="metric-card workflow-metric-card">
           <span className="metric-acronym">{metric.label}</span>
           <span className="metric-value workflow-value">

@@ -17,7 +17,7 @@ function normalizeStatus(state: string): string {
   if (s === "open" || s === "active") return "Active";
   if (s === "investigating" || s === "mitigating" || s === "inprogress") return "Investigating";
   if (s === "resolved" || s === "closed") return "Resolved";
-  return "Pending";
+  return "Investigating";
 }
 
 function isActive(state: string): boolean {
@@ -249,7 +249,7 @@ export function useCustomerDetail(partnerId: string) {
 
     incidents.forEach((inc) => {
       // An incident is "done" only once it reaches the terminal closed state.
-      // Everything else (investigating, mitigating, monitoring, and even a
+      // Everything else (investigating, mitigating, and even a
       // non-closed "resolved") is still open and counts as active.
       //
       // `active` is the umbrella for all open incidents; `investigating` and
@@ -257,7 +257,7 @@ export function useCustomerDetail(partnerId: string) {
       // active === investigating + pending. We bucket on the normalized status
       // (not the raw state) so the labels stay correct as workflow states grow:
       //   - "Investigating" (investigating / mitigating) → investigating
-      //   - anything else still open (monitoring, resolved-not-closed) → pending
+      //   - anything else still open (resolved-not-closed) → pending
       const isClosed = (inc.state ?? "").toLowerCase().trim() === "closed";
       if (isClosed) {
         resolved++;

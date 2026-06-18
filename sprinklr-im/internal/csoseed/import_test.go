@@ -1,4 +1,4 @@
-package importcso
+package csoseed
 
 import (
 	"strings"
@@ -145,7 +145,6 @@ func TestNormalizeState(t *testing.T) {
 		{"Closed", "resolved"},
 		{"Done", "resolved"},
 		{"Cancelled", "cancelled"},
-		{"Monitoring", "open"},
 		{"Mitigated", "mitigated"},
 		{"Root Caused", "root_caused"},
 	}

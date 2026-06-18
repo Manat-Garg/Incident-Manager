@@ -42,7 +42,6 @@ function getLifecycleTone(stateKey: string, index: number, total: number): Lifec
   const normalized = stateKey.toLowerCase();
   if (normalized.includes("investigating")) return "red";
   if (normalized.includes("mitigating") || normalized.includes("mitigated")) return "orange";
-  if (normalized.includes("monitoring") || normalized.includes("monitored")) return "yellow";
   if (normalized.includes("resolved")) return "lime";
   if (normalized.includes("closed")) return "green";
 

@@ -41,7 +41,6 @@ export function statePillTone(state: string): string {
   const s = state.toLowerCase();
   if (s === "investigating") return "investigating";
   if (s === "mitigating") return "active";
-  if (s === "monitoring") return "pending";
   if (s === "resolved" || s === "closed") return "resolved";
-  return "pending";
+  return "investigating";
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/sprinklr-im/db"
-	"github.com/sprinklr/sprinklr-im/internal/importcso"
+	"github.com/sprinklr/sprinklr-im/internal/csoseed"
 	"gorm.io/gorm"
 )
 
@@ -58,7 +58,7 @@ func main() {
 		}
 	}
 
-	opts := importcso.ImportOptions{
+	opts := csoseed.ImportOptions{
 		Mode:          *mode,
 		DryRun:        *dryRun,
 		Strict:        *strict,
@@ -69,7 +69,7 @@ func main() {
 		CommentsLimit: *commentsLimit,
 	}
 
-	summary, err := importcso.Import(dbConn, *csvPath, opts)
+	summary, err := csoseed.Import(dbConn, *csvPath, opts)
 	if err != nil {
 		log.Fatalf("import failed: %v", err)
 	}

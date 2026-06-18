@@ -121,7 +121,7 @@ func TestGovernanceRule_EndToEnd(t *testing.T) {
 	})
 
 	// ── 2. Walk to resolved ──────────────────────────────────────────────────
-	for _, state := range []string{"mitigating", "monitoring", "resolved"} {
+	for _, state := range []string{"mitigating", "resolved"} {
 		w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/transition", map[string]any{"to": state})
 		if w.Code != http.StatusOK {
 			t.Fatalf("transition to %s: expected 200, got %d — %s", state, w.Code, w.Body)
@@ -213,7 +213,7 @@ func TestGovernanceRule_PartialMetadata(t *testing.T) {
 		db.Exec("DELETE FROM incidents WHERE id = ?", incidentID)
 	})
 
-	for _, state := range []string{"mitigating", "monitoring", "resolved"} {
+	for _, state := range []string{"mitigating", "resolved"} {
 		w = doJSON(t, h, http.MethodPost, "/api/incidents/"+incidentID+"/transition", map[string]any{"to": state})
 		if w.Code != http.StatusOK {
 			t.Fatalf("transition to %s: %d — %s", state, w.Code, w.Body)

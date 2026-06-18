@@ -1,4 +1,4 @@
-package importcso
+package csoseed
 
 import (
 	"encoding/json"

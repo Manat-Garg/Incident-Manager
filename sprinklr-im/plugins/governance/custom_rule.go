@@ -9,6 +9,21 @@ import (
 )
 
 // CustomRule blocks closure until operational readiness checks pass.
+//
+// Policy: this rule enforces exactly two close-time gates, both backed by
+// first-class data — rca_approved (the RCA entity) and owner_assigned (linked
+// customer / Stakeholders).
+//
+// An earlier version enforced five more gates read from incident.Metadata
+// flags (rca_doc_url, pagerduty_resolved, ticket_status_done,
+// bridge_closed_or_transcript, action_items_open). Those flags stopped being
+// populated once RCA and action items became first-class entities, so the
+// checks no longer reflected reality (e.g. action_items_open was absent →
+// closure was blocked for every incident). They are intentionally removed:
+// ticket status lives in Jira, bridge "closed" had no first-class state, and
+// PagerDuty resolution is async — none have authoritative local state to gate
+// on. If any must return as a hard gate, back it with real data (e.g. an
+// action_items table query) rather than a metadata flag.
 type CustomRule struct{}
 
 // NewCustomRule creates a new governance rule instance.

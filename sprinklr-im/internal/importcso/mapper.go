@@ -127,12 +127,13 @@ func mapRow(row map[string]string, opts MapOptions) (*MappedRow, []string, []str
 	m.Description = strings.TrimSpace(getFirst(row, "Description"))
 	m.Severity = normalizeSeverity(getFirst(row, "severity", "incident_severity", "Severity", "Custom field (Severity)", "Custom field (Incident Severity)"))
 
-	// Parse closed_at first; if present, override state to closed
+	// A CSO is only closed when a closed timestamp exists. Otherwise keep it
+	// in the workflow initial state regardless of the Jira status text.
 	closedAt, _ := parseTimestamp(getFirst(row, "closed_at", "Closed At", "Custom field (Closed At)", "Custom field (Date / Time Closed)"))
 	if closedAt != nil {
 		m.State = "closed"
 	} else {
-		m.State = normalizeState(getFirst(row, "Status", "State"))
+		m.State = "investigating"
 	}
 
 	// Service: affected_service -> product -> empty string
@@ -160,7 +161,7 @@ func mapRow(row map[string]string, opts MapOptions) (*MappedRow, []string, []str
 	m.ResolvedAt, _ = parseTimestamp(getFirst(row, "Resolved At", "ResolvedAt", "Resolved"))
 	m.IncidentStartAt, _ = parseTimestamp(getFirst(row, "Incident Start", "IncidentStart", "Start Time"))
 	m.IncidentEndAt, _ = parseTimestamp(getFirst(row, "Incident End", "IncidentEnd", "End Time"))
-	m.CreatedAt, _ = parseTimestamp(getFirst(row, "Created", "Issue Created", "Created Date"))
+	m.CreatedAt, _ = parseTimestamp(getFirst(row, "Custom field (Date / Time Reported)", "Date / Time Reported", "Created", "Issue Created", "Created Date"))
 	m.UpdatedAt, _ = parseTimestamp(getFirst(row, "Updated", "Issue Updated", "Updated Date"))
 	m.ClosedAt = closedAt
 
@@ -257,10 +258,10 @@ func buildURLs(row map[string]string, opts MapOptions) []URLData {
 			if raw == "" {
 				continue
 			}
-			if !isURL(raw) {
+			if !isImportableURL(raw) {
 				continue
 			}
-			if isJiraURL(raw) || isTeamsURL(raw) {
+			if isFilteredJiraURL(raw) || isTeamsURL(raw) {
 				continue
 			}
 			urls = append(urls, URLData{
@@ -278,7 +279,7 @@ func buildURLs(row map[string]string, opts MapOptions) []URLData {
 			if raw == "" {
 				continue
 			}
-			if isURL(raw) && !isJiraURL(raw) && !isTeamsURL(raw) {
+			if isImportableURL(raw) && !isFilteredJiraURL(raw) && !isTeamsURL(raw) {
 				urls = append(urls, URLData{
 					URL:   raw,
 					Title: "Attachment Link",
@@ -287,15 +288,24 @@ func buildURLs(row map[string]string, opts MapOptions) []URLData {
 		}
 	}
 
-	description := getFirst(row, "Description")
-	for _, raw := range extractHTTPURLs(description) {
-		if isJiraURL(raw) || isTeamsURL(raw) {
-			continue
+	textURLFields := []struct {
+		title   string
+		aliases []string
+	}{
+		{title: "Description Link", aliases: []string{"Description"}},
+		{title: "Details Link", aliases: []string{"Details"}},
+	}
+	for _, field := range textURLFields {
+		text := getFirst(row, field.aliases...)
+		for _, raw := range extractHTTPURLs(text) {
+			if isFilteredJiraURL(raw) || isTeamsURL(raw) {
+				continue
+			}
+			urls = append(urls, URLData{
+				URL:   raw,
+				Title: field.title,
+			})
 		}
-		urls = append(urls, URLData{
-			URL:   raw,
-			Title: "Description Link",
-		})
 	}
 
 	return dedupeURLData(urls)
@@ -305,20 +315,39 @@ func extractHTTPURLs(text string) []string {
 	if text == "" {
 		return nil
 	}
-	matches := regexp.MustCompile(`https?://[^\s\]\)>,"]+`).FindAllString(text, -1)
+	matches := regexp.MustCompile(`(?:blob:)?https?://[^\s\]\)>,\"|!]+`).FindAllString(text, -1)
 	var urls []string
 	for _, match := range matches {
 		match = strings.TrimRight(match, ".;:")
-		if isURL(match) {
+		if isImportableURL(match) {
 			urls = append(urls, match)
 		}
 	}
 	return urls
 }
 
+func isImportableURL(value string) bool {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(strings.ToLower(value), "blob:http://") || strings.HasPrefix(strings.ToLower(value), "blob:https://") {
+		return true
+	}
+	return isURL(value)
+}
+
 func isJiraURL(url string) bool {
 	l := strings.ToLower(url)
 	return strings.Contains(l, ".atlassian.net") || strings.Contains(l, "/browse/")
+}
+
+func isFilteredJiraURL(url string) bool {
+	l := strings.ToLower(url)
+	if strings.HasPrefix(l, "blob:https://") || strings.HasPrefix(l, "blob:http://") {
+		return false
+	}
+	if strings.Contains(l, "/rest/api/") && strings.Contains(l, "/attachment/content/") {
+		return false
+	}
+	return isJiraURL(url)
 }
 
 func isTeamsURL(url string) bool {
@@ -510,17 +539,10 @@ func buildRCA(row map[string]string, opts MapOptions) *RCAData {
 func buildStateTimings(row map[string]string, opts MapOptions) []StateTimingData {
 	var timings []StateTimingData
 
-	if created, _ := parseTimestamp(getFirst(row, "Created", "Issue Created", "Created Date")); created != nil {
+	if reported, _ := parseTimestamp(getFirst(row, "Custom field (Date / Time Reported)", "Date / Time Reported", "Created", "Issue Created", "Created Date")); reported != nil {
 		timings = append(timings, StateTimingData{
 			State:     "investigating",
-			EnteredAt: *created,
-		})
-	}
-
-	if detected, _ := parseTimestamp(getFirst(row, "Detected At", "DetectedAt", "Detected", "Custom field (Date / Time Reported)")); detected != nil {
-		timings = append(timings, StateTimingData{
-			State:     "open",
-			EnteredAt: *detected,
+			EnteredAt: *reported,
 		})
 	}
 

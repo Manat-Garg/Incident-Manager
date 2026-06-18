@@ -4,6 +4,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/sprinklr/im-core/models"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestNormalizeHeader(t *testing.T) {
@@ -344,8 +349,8 @@ func TestMapRowDemoModeSynthesis(t *testing.T) {
 		t.Fatal("expected mapped row")
 	}
 
-	if m.State != "resolved" {
-		t.Errorf("State = %q; want resolved", m.State)
+	if m.State != "investigating" {
+		t.Errorf("State = %q; want investigating without closed timestamp", m.State)
 	}
 	if m.RCA == nil {
 		t.Error("expected synthetic RCA in demo mode")
@@ -701,9 +706,29 @@ func TestClosedAtOverridesStatus(t *testing.T) {
 	}
 }
 
+func TestNoClosedAtKeepsStateInvestigating(t *testing.T) {
+	for _, status := range []string{"Done", "Resolved", "Closed"} {
+		row := map[string]string{
+			"issue key": "CSO-503",
+			"summary":   "Not closed without closed timestamp",
+			"status":    status,
+			"created":   "2026-01-10T10:00:00Z",
+			"resolved":  "2026-01-10T12:00:00Z",
+		}
+
+		m, _, errs := mapRow(row, MapOptions{})
+		if len(errs) > 0 {
+			t.Fatalf("unexpected errors for status %q: %v", status, errs)
+		}
+		if m.State != "investigating" {
+			t.Errorf("status %q mapped State = %q; want investigating without closed timestamp", status, m.State)
+		}
+	}
+}
+
 func TestMultipleURLsInOneField(t *testing.T) {
 	row := map[string]string{
-		"issue key":      "CSO-503",
+		"issue key":      "CSO-504",
 		"summary":        "Multiple URLs",
 		"status":         "Open",
 		"created":        "2026-01-10T10:00:00Z",
@@ -722,7 +747,7 @@ func TestMultipleURLsInOneField(t *testing.T) {
 
 func TestImportantURLRecognizesNewFields(t *testing.T) {
 	row := map[string]string{
-		"issue key":           "CSO-504",
+		"issue key":           "CSO-505",
 		"summary":             "URL fields test",
 		"status":              "Open",
 		"created":             "2026-01-10T10:00:00Z",
@@ -1181,6 +1206,46 @@ func TestDescriptionLinksBecomeImportantURLs(t *testing.T) {
 	}
 }
 
+func TestDescriptionAndDetailsImageLinksBecomeImportantURLs(t *testing.T) {
+	row := map[string]string{
+		"issue key":   "CSO-607",
+		"summary":     "Image URL extraction test",
+		"status":      "Open",
+		"created":     "2026-01-10T10:00:00Z",
+		"description": "Screenshot: https://cdn.example.com/images/error.png Jira: https://sprinklr.atlassian.net/browse/CSO-607 Attachment: https://sprinklr.atlassian.net/rest/api/3/attachment/content/2395300",
+		"details":     "Graph https://assets.example.com/graphs/latency.jpg Blob !blob:https://sprinklr.atlassian.net/1debce5a-da74-4e4f-9c8e-0158421b9e6a#media-blob-url=true&id=1ad5eaf4|width=250,alt=\"image.png\"! Teams https://teams.microsoft.com/l/meetup-join/abc",
+		"attachment":  "09/Jan/26 5:47 PM;9d067b3f;image-20260109.png;https://sprinklr.atlassian.net/rest/api/3/attachment/content/2395301",
+	}
+
+	m, _, errs := mapRow(row, MapOptions{})
+	if len(errs) > 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+
+	urls := make(map[string]string)
+	for _, u := range m.URLs {
+		if strings.Contains(u.URL, "/browse/") || strings.Contains(u.URL, "teams.microsoft.com") {
+			t.Fatalf("unexpected Jira issue/Teams URL in important_urls: %+v", m.URLs)
+		}
+		urls[u.URL] = u.Title
+	}
+	if urls["https://cdn.example.com/images/error.png"] != "Description Link" {
+		t.Errorf("description image URL missing or wrong title: %+v", m.URLs)
+	}
+	if urls["https://assets.example.com/graphs/latency.jpg"] != "Details Link" {
+		t.Errorf("details image URL missing or wrong title: %+v", m.URLs)
+	}
+	if urls["https://sprinklr.atlassian.net/rest/api/3/attachment/content/2395300"] != "Description Link" {
+		t.Errorf("description attachment URL missing or wrong title: %+v", m.URLs)
+	}
+	if urls["https://sprinklr.atlassian.net/rest/api/3/attachment/content/2395301"] != "Attachment Link" {
+		t.Errorf("attachment URL missing or wrong title: %+v", m.URLs)
+	}
+	if urls["blob:https://sprinklr.atlassian.net/1debce5a-da74-4e4f-9c8e-0158421b9e6a#media-blob-url=true&id=1ad5eaf4"] != "Details Link" {
+		t.Errorf("details blob image URL missing or wrong title: %+v", m.URLs)
+	}
+}
+
 func TestStateTimingsUseJiraAliasesAndSort(t *testing.T) {
 	row := map[string]string{
 		"issue key":                         "CSO-605",
@@ -1208,5 +1273,326 @@ func TestStateTimingsUseJiraAliasesAndSort(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("states = %v; want %v", got, want)
 		}
+	}
+}
+
+func TestReportedTimestampDoesNotCreateOpenTiming(t *testing.T) {
+	row := map[string]string{
+		"issue key":                           "CSO-606",
+		"summary":                             "Reported timestamp test",
+		"status":                              "Done",
+		"created":                             "2026-01-10T10:00:00Z",
+		"custom field (date / time reported)": "2026-01-10T10:15:00Z",
+		"resolved":                            "2026-01-10T12:00:00Z",
+	}
+
+	m, _, errs := mapRow(row, MapOptions{})
+	if len(errs) > 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	if m.State != "investigating" {
+		t.Errorf("State = %q; want investigating without closed timestamp", m.State)
+	}
+	if m.CreatedAt == nil || m.CreatedAt.Format(time.RFC3339) != "2026-01-10T10:15:00Z" {
+		t.Fatalf("CreatedAt = %v; want Date / Time Reported", m.CreatedAt)
+	}
+
+	got := make([]string, 0, len(m.StateTimings))
+	for _, timing := range m.StateTimings {
+		if timing.State == "open" {
+			t.Fatalf("unexpected open timing: %+v", m.StateTimings)
+		}
+		got = append(got, timing.State)
+	}
+	want := []string{"investigating", "resolved"}
+	if len(got) != len(want) {
+		t.Fatalf("states = %v; want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("states = %v; want %v", got, want)
+		}
+	}
+	if m.StateTimings[0].EnteredAt.Format(time.RFC3339) != "2026-01-10T10:15:00Z" {
+		t.Fatalf("investigating entered_at = %s; want Date / Time Reported", m.StateTimings[0].EnteredAt.Format(time.RFC3339))
+	}
+}
+
+func TestSubtaskClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		row  map[string]string
+		want bool
+	}{
+		{name: "sub-task issue type", row: map[string]string{"issue type": "Sub-task"}, want: true},
+		{name: "subtask issue type", row: map[string]string{"issue type": "Subtask"}, want: true},
+		{name: "sub task issue type", row: map[string]string{"issue type": "Sub Task"}, want: true},
+		{name: "parent key fallback", row: map[string]string{"parent key": "CSO-1"}, want: true},
+		{name: "story parent", row: map[string]string{"issue type": "Story"}, want: false},
+	}
+
+	for _, tc := range cases {
+		if got := isSubtaskRow(tc.row); got != tc.want {
+			t.Errorf("%s: isSubtaskRow = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestNormalizeActionItemStatus(t *testing.T) {
+	cases := map[string]string{
+		"Open":        "open",
+		"To Do":       "open",
+		"In Progress": "in_progress",
+		"Working":     "in_progress",
+		"Done":        "done",
+		"Fixed":       "done",
+		"Won't Fix":   "cancelled",
+		"Duplicate":   "cancelled",
+		"unexpected":  "open",
+	}
+
+	for input, want := range cases {
+		if got := normalizeActionItemStatus(input); got != want {
+			t.Errorf("normalizeActionItemStatus(%q) = %q; want %q", input, got, want)
+		}
+	}
+}
+
+func TestSubtaskRowCreatesActionItemFromInMemoryParent(t *testing.T) {
+	db := newImportTestDB(t)
+	parentID := uuid.New()
+	row := map[string]string{
+		"issue key":      "CSO-701",
+		"issue type":     "Sub-task",
+		"parent key":     "CSO-700",
+		"summary":        "Follow up",
+		"description":    "Do the thing",
+		"assignee email": "owner@example.com",
+		"status":         "In Progress",
+		"created":        "2026-01-10T10:00:00Z",
+		"updated":        "2026-01-10T11:00:00Z",
+		"due date":       "2026-01-12",
+	}
+
+	res := processSubtaskRow(db, 2, row, ImportOptions{
+		Mode:          "import",
+		JiraBaseURL:   "https://sprinklr.atlassian.net",
+		ImportBotUUID: uuid.New(),
+	}, map[string]uuid.UUID{"CSO-700": parentID})
+	if res.Result != "success" || res.ActionItemsCreated != 1 {
+		t.Fatalf("result = %+v; want successful action item creation", res)
+	}
+
+	var item models.ActionItem
+	if err := db.First(&item, "incident_id = ? AND external_ticket_id = ?", parentID, "CSO-701").Error; err != nil {
+		t.Fatalf("action item not found: %v", err)
+	}
+	if item.Title != "Follow up" || item.Description != "Do the thing" || item.Assignee != "owner@example.com" {
+		t.Errorf("unexpected action item fields: %+v", item)
+	}
+	if item.Status != "in_progress" {
+		t.Errorf("Status = %q; want in_progress", item.Status)
+	}
+	if item.ExternalTicketURL == nil || *item.ExternalTicketURL != "https://sprinklr.atlassian.net/browse/CSO-701" {
+		t.Errorf("ExternalTicketURL = %v", item.ExternalTicketURL)
+	}
+	if item.DueDate == nil {
+		t.Error("expected due date to be set")
+	}
+
+	var incidentCount int64
+	if err := db.Model(&models.Incident{}).Count(&incidentCount).Error; err != nil {
+		t.Fatalf("count incidents: %v", err)
+	}
+	if incidentCount != 0 {
+		t.Errorf("incident count = %d; want 0 from subtask processing", incidentCount)
+	}
+	var ticketCount int64
+	if err := db.Model(&models.Ticket{}).Count(&ticketCount).Error; err != nil {
+		t.Fatalf("count tickets: %v", err)
+	}
+	if ticketCount != 0 {
+		t.Errorf("ticket count = %d; want 0 from subtask processing", ticketCount)
+	}
+}
+
+func TestParentRowValidateSucceeds(t *testing.T) {
+	res := processRow(nil, 2, map[string]string{
+		"issue key": "CSO-706",
+		"summary":   "Parent incident",
+		"status":    "Open",
+		"created":   "2026-01-10T10:00:00Z",
+	}, ImportOptions{Mode: "validate"}, MapOptions{})
+	if res.Result != "success" {
+		t.Fatalf("result = %+v; want success", res)
+	}
+}
+
+func TestParentRowRequiresCreated(t *testing.T) {
+	res := processRow(nil, 2, map[string]string{
+		"issue key": "CSO-707",
+		"summary":   "Parent incident",
+		"status":    "Open",
+	}, ImportOptions{Mode: "validate"}, MapOptions{})
+	if res.Result != "failed" {
+		t.Fatalf("result = %+v; want failed", res)
+	}
+}
+
+func TestSubtaskRowUsesDBTicketParentFallback(t *testing.T) {
+	db := newImportTestDB(t)
+	parentID := uuid.New()
+	createParentIncidentAndTicket(t, db, parentID, "CSO-710")
+
+	res := processSubtaskRow(db, 2, map[string]string{
+		"issue key":  "CSO-711",
+		"issue type": "Sub-task",
+		"parent key": "CSO-710",
+		"summary":    "DB fallback action",
+	}, ImportOptions{Mode: "import", ImportBotUUID: uuid.New()}, nil)
+	if res.Result != "success" || res.ActionItemsCreated != 1 {
+		t.Fatalf("result = %+v; want action item via DB fallback", res)
+	}
+}
+
+func TestSubtaskMissingParentSkips(t *testing.T) {
+	db := newImportTestDB(t)
+	res := processSubtaskRow(db, 2, map[string]string{
+		"issue key":  "CSO-721",
+		"issue type": "Sub-task",
+		"summary":    "No parent",
+	}, ImportOptions{Mode: "import"}, nil)
+	if res.Result != "skipped" || len(res.Warnings) == 0 {
+		t.Fatalf("result = %+v; want skipped warning", res)
+	}
+}
+
+func TestSubtaskReimportUpdatesExistingActionItem(t *testing.T) {
+	db := newImportTestDB(t)
+	parentID := uuid.New()
+	externalID := "CSO-731"
+	if err := db.Create(&models.ActionItem{
+		ID:               uuid.New(),
+		IncidentID:       parentID,
+		Title:            "Old title",
+		Status:           "open",
+		ExternalTicketID: strPtr(externalID),
+		CreatedAt:        time.Now().UTC(),
+		UpdatedAt:        time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatalf("seed action item: %v", err)
+	}
+
+	res := processSubtaskRow(db, 2, map[string]string{
+		"issue key":  externalID,
+		"issue type": "Sub-task",
+		"parent key": "CSO-730",
+		"summary":    "New title",
+		"status":     "Done",
+	}, ImportOptions{Mode: "reimport", ImportBotUUID: uuid.New()}, map[string]uuid.UUID{"CSO-730": parentID})
+	if res.Result != "success" || res.ActionItemsUpdated != 1 {
+		t.Fatalf("result = %+v; want update", res)
+	}
+
+	var item models.ActionItem
+	if err := db.First(&item, "incident_id = ? AND external_ticket_id = ?", parentID, externalID).Error; err != nil {
+		t.Fatalf("action item not found: %v", err)
+	}
+	if item.Title != "New title" || item.Status != "done" {
+		t.Errorf("item = %+v; want updated title/status", item)
+	}
+}
+
+func TestSubtaskImportSkipsExistingActionItem(t *testing.T) {
+	db := newImportTestDB(t)
+	parentID := uuid.New()
+	externalID := "CSO-741"
+	if err := db.Create(&models.ActionItem{
+		ID:               uuid.New(),
+		IncidentID:       parentID,
+		Title:            "Existing",
+		Status:           "open",
+		ExternalTicketID: strPtr(externalID),
+		CreatedAt:        time.Now().UTC(),
+		UpdatedAt:        time.Now().UTC(),
+	}).Error; err != nil {
+		t.Fatalf("seed action item: %v", err)
+	}
+
+	res := processSubtaskRow(db, 2, map[string]string{
+		"issue key":  externalID,
+		"issue type": "Sub-task",
+		"parent key": "CSO-740",
+		"summary":    "Changed",
+	}, ImportOptions{Mode: "import", ImportBotUUID: uuid.New()}, map[string]uuid.UUID{"CSO-740": parentID})
+	if res.Result != "success" || res.ActionItemsSkipped != 1 {
+		t.Fatalf("result = %+v; want duplicate skip", res)
+	}
+}
+
+func TestImplicitFieldsDoNotCreateActionItems(t *testing.T) {
+	row := map[string]string{
+		"issue key":                          "CSO-750",
+		"summary":                            "Parent with implicit fields",
+		"status":                             "Open",
+		"created":                            "2026-01-10T10:00:00Z",
+		"custom field (mitigation plan)":     "Do not create action item",
+		"custom field (functional solution)": "Do not create action item",
+		"custom field (rca completed)":       "Yes",
+		"custom field (notes)":               "No action item",
+		"comment":                            "No action item",
+	}
+	if isSubtaskRow(row) {
+		t.Fatal("parent row with implicit fields must not be classified as subtask")
+	}
+	m, _, errs := mapRow(row, MapOptions{})
+	if len(errs) > 0 {
+		t.Fatalf("unexpected map errors: %v", errs)
+	}
+	if m == nil {
+		t.Fatal("expected mapped parent row")
+	}
+}
+
+func newImportTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&models.Incident{}, &models.Ticket{}, &models.ActionItem{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return db
+}
+
+func createParentIncidentAndTicket(t *testing.T, db *gorm.DB, incidentID uuid.UUID, issueKey string) {
+	t.Helper()
+	now := time.Now().UTC()
+	incident := models.Incident{
+		ID:           incidentID,
+		DisplayID:    issueKey,
+		Title:        "Parent",
+		Description:  "",
+		Severity:     "SEV3",
+		CurrentState: "open",
+		WorkflowName: "sprinklr_default",
+		CreatedBy:    uuid.New(),
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := db.Create(&incident).Error; err != nil {
+		t.Fatalf("create parent incident: %v", err)
+	}
+	ticket := models.Ticket{
+		ID:         uuid.New(),
+		IncidentID: incidentID,
+		PluginName: "jira",
+		ExternalID: issueKey,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	if err := db.Create(&ticket).Error; err != nil {
+		t.Fatalf("create parent ticket: %v", err)
 	}
 }

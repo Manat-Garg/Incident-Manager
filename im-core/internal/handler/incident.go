@@ -1128,11 +1128,21 @@ func (h *IncidentHandler) List(c *gin.Context) {
 		rawStates := strings.Split(state, ",")
 		baseQuery = baseQuery.Where("current_state IN ?", rawStates)
 	}
+	var searchOrderExpr interface{} = "created_at DESC"
 	if q := c.Query("q"); q != "" {
 		searchTerm := "%" + q + "%"
+		prefixTerm := q + "%"
+		// Search title and display_id only — service/team have dedicated filter params
+		// and their values (e.g. "api_reliability") would otherwise match almost every
+		// incident for common substrings like "ab".
 		baseQuery = baseQuery.Where(
-			"display_id ILIKE ? OR title ILIKE ? OR service ILIKE ? OR team ILIKE ?",
-			searchTerm, searchTerm, searchTerm, searchTerm,
+			"title ILIKE ? OR display_id ILIKE ?",
+			searchTerm, searchTerm,
+		)
+		// Title-prefix matches rank first, then title-contains, then display_id.
+		searchOrderExpr = gorm.Expr(
+			"CASE WHEN title ILIKE ? THEN 1 WHEN title ILIKE ? THEN 2 WHEN display_id ILIKE ? THEN 3 ELSE 4 END, created_at DESC",
+			prefixTerm, searchTerm, searchTerm,
 		)
 	}
 
@@ -1172,7 +1182,7 @@ func (h *IncidentHandler) List(c *gin.Context) {
 	var incidents []models.Incident
 	if err := baseQuery.
 		Preload("RCA").
-		Order("created_at DESC").
+		Order(searchOrderExpr).
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&incidents).Error; err != nil {

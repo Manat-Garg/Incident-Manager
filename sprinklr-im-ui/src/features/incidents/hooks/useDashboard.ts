@@ -4,8 +4,10 @@ import { Incident, IncidentDetailApi, IncidentListQuery } from "../../../types/i
 import { DashboardIncident, mapIncidentDetailApiToIncident, toDashboardIncident } from "../mappers/apiToView";
 import { displayLabelToStateParam, aggregateStatusCounts } from "../constants/statusMapping";
 
+const SEARCH_DEBOUNCE_MS = 300;
+
 export function useDashboard() {
-  const isMountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
   const [apiIncidents, setApiIncidents] = useState<Incident[]>([]);
   const [isLoadingIncidents, setIsLoadingIncidents] = useState(true);
   const [incidentLoadError, setIncidentLoadError] = useState<string | null>(null);
@@ -19,6 +21,10 @@ export function useDashboard() {
   const pageSize = 20;
 
   const fetchIncidents = useCallback(async (pageNum: number, filters?: { searchQuery?: string; severity?: string; status?: string }) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setIsLoadingIncidents(true);
     setIncidentLoadError(null);
 
@@ -41,7 +47,7 @@ export function useDashboard() {
       }
 
       const response = await getIncidents(query);
-      if (isMountedRef.current) {
+      if (!controller.signal.aborted) {
         setApiIncidents(response.incidents);
         setPage(response.page);
         setTotalPages(response.total_pages);
@@ -49,26 +55,26 @@ export function useDashboard() {
         setStatusCounts(aggregateStatusCounts(response.status_counts ?? {}));
       }
     } catch {
-      if (isMountedRef.current) {
+      if (!controller.signal.aborted) {
         setIncidentLoadError("Failed to load incidents");
         setApiIncidents([]);
       }
     } finally {
-      if (isMountedRef.current) {
+      if (!controller.signal.aborted) {
         setIsLoadingIncidents(false);
       }
     }
   }, [pageSize]);
 
-  // Fetch incidents whenever search or severity/status filters change.
-  // Reset to page 1 automatically when filters change.
+  // Debounce search input so we don't fire a request on every keystroke.
+  // The abort controller in fetchIncidents cancels any in-flight request
+  // when a new one starts, so results always match the latest query.
   useEffect(() => {
-    isMountedRef.current = true;
-    fetchIncidents(1, { searchQuery, severity: severityFilter, status: statusFilter });
-
-    return () => {
-      isMountedRef.current = false;
-    };
+    const timer = setTimeout(
+      () => fetchIncidents(1, { searchQuery, severity: severityFilter, status: statusFilter }),
+      searchQuery ? SEARCH_DEBOUNCE_MS : 0,
+    );
+    return () => clearTimeout(timer);
   }, [pageSize, searchQuery, severityFilter, statusFilter, fetchIncidents]);
 
   const goToPage = useCallback((pageNum: number) => {

@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log"
+	"os"
 	"time"
 
 	"github.com/sprinklr/im-core/models"
@@ -34,8 +35,12 @@ func (w *TeamsPollWorker) Name() string {
 
 func (w *TeamsPollWorker) Start(ctx context.Context) {
 
-	//your time requirement
-	ticker := time.NewTicker(20 * time.Minute)
+	interval := 20 * time.Minute
+	if os.Getenv("ENV") == "local" {
+		interval = 1 * time.Minute
+	}
+
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	log.Println("teams poll worker started")
@@ -60,7 +65,8 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 	err := w.db.
 		Preload("Bridges").
 		Where("current_state NOT IN ?", []string{"resolved", "closed"}).
-		Limit(100).
+		Order("updated_at DESC").
+		Limit(10).
 		Find(&incidents).Error
 
 	if err != nil {
@@ -87,6 +93,9 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 	for _, inc := range incidents {
 
+		newEvents := 0
+
+		// ✅ FETCH ONCE PER INCIDENT (FIXED)
 		chatEvents, err1 := fetcher.FetchChatEvents(ctx, &inc)
 		transcriptEvents, err2 := fetcher.FetchTranscriptEvents(ctx, &inc)
 
@@ -99,27 +108,42 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 
 		events := append(chatEvents, transcriptEvents...)
 
-		// collect IDs
+		// ✅ tag events with ONE teams bridge (safe fallback)
+		var teamsBridgeID string
+		for _, b := range inc.Bridges {
+			if b.Provider == "teams" {
+				teamsBridgeID = b.ID.String()
+				break
+			}
+		}
+
+		for i := range events {
+			if events[i].Metadata == nil {
+				events[i].Metadata = map[string]interface{}{}
+			}
+			events[i].Metadata["bridge_id"] = teamsBridgeID
+		}
+
+		// collect source IDs
 		ids := make([]string, 0, len(events))
 		for _, e := range events {
 			ids = append(ids, e.SourceID)
 		}
+
 		if len(ids) == 0 {
 			continue
 		}
-		// fetch existing
+
+		// ✅ dedup
 		var existing []string
 		w.db.Model(&models.ContextEvent{}).
 			Where("source = ? AND source_id IN ?", "teams", ids).
 			Pluck("source_id", &existing)
 
-		// build lookup map
 		existingMap := make(map[string]bool)
 		for _, id := range existing {
 			existingMap[id] = true
 		}
-
-		newEvents := 0
 
 		for _, e := range events {
 
@@ -128,9 +152,10 @@ func (w *TeamsPollWorker) poll(ctx context.Context) {
 			}
 
 			if err := w.db.Create(&e).Error; err != nil {
-				log.Println("teams poll: failed to insert event:", err)
+				log.Println("teams poll: insert failed:", err)
 				continue
 			}
+
 			newEvents++
 		}
 

@@ -58,14 +58,19 @@ func GenerateSummary(prompt string) (map[string]interface{}, error) {
 
 	req.Header.Set("Content-Type", "application/json")
 
-	// ✅ IMPORTANT
+	//IMPORTANT
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fallbackSummary(prompt, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if err := resp.Body.Close(); err != nil {
+			// optional: log this
+			fmt.Println("failed to close response body:", err)
+		}
+	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(resp.Body)

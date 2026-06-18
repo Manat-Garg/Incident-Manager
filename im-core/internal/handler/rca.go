@@ -277,6 +277,31 @@ func (h *RCAHandler) ApproveRCA(c *gin.Context) {
 // Internal helper for approval flow shared by PATCH and POST
 // ----------------------------------------------------------------
 
+// approveRCA finalizes an incident's RCA, enforcing the stakeholder gate that
+// is shared by both the PATCH ({approved:true}) and POST /approve entry points.
+//
+// Policy (intentional — "gate RCA approval to assigned stakeholders"):
+//
+//   - If the incident has one or more assigned stakeholders (Owners), ONLY an
+//     assigned stakeholder may finalize the RCA. The caller is matched against
+//     the stakeholder list by Entra user_oid OR email (email compared
+//     case-insensitively). Anyone else is rejected with ErrNotStakeholder (403)
+//     regardless of their RBAC permission — there is deliberately NO admin /
+//     incident-commander override. Ownership of the RCA-approval permission is
+//     necessary (enforced by the route's RequirePermission middleware) but not
+//     sufficient.
+//   - If the incident has NO stakeholders assigned, approval is blocked with
+//     ErrNoStakeholders (403): owners must be added (on the incident details
+//     page) before the RCA can be finalized. RBAC alone does not unlock it.
+//
+// Consequence to be aware of: a user who holds the RCA-approval permission but
+// is not on the Owners list cannot finalize. This is the desired behavior —
+// accountability for sign-off is tied to named owners, not to a role. To grant
+// someone approval rights, add them as an owner.
+//
+// Mechanics: the membership check is read-only and runs before the approval
+// transaction; both user_oid and user_email are populated by the auth
+// middleware upstream of this handler.
 func (h *RCAHandler) approveRCA(c *gin.Context, incidentID uuid.UUID) (*models.RCA, error) {
 	// Stakeholder gate: an RCA can only be finalized once stakeholders have been
 	// assigned, and only by one of those assigned stakeholders.

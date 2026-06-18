@@ -29,14 +29,13 @@ func (p *Plugin) Generate(
 	prev := map[string]interface{}{}
 	if input.Previous != nil {
 		prev = map[string]interface{}{
-			"current_state":   input.Previous.CurrentState,
-			"what_happened":   input.Previous.WhatHappened,
-			"current_impact":  input.Previous.CurrentImpact,
-			"actions_taken":   input.Previous.ActionsTaken,
-			"open_questions":  input.Previous.OpenQuestions,
-			"next_steps":      input.Previous.NextSteps,
-			"confidence":      input.Previous.Confidence,
-			"missing_sources": input.Previous.MissingSources,
+			"current_state":  input.Previous.CurrentState,
+			"what_happened":  input.Previous.WhatHappened,
+			"current_impact": input.Previous.CurrentImpact,
+			"actions_taken":  input.Previous.ActionsTaken,
+			"open_questions": input.Previous.OpenQuestions,
+			"next_steps":     input.Previous.NextSteps,
+			"confidence":     input.Previous.Confidence,
 		}
 	}
 

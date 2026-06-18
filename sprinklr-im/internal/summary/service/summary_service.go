@@ -25,7 +25,7 @@ func NewSummaryService(db *gorm.DB, registry plugins.PluginRegistry) *SummarySer
 
 func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) error {
 
-	//1. Get summary plugin
+	// 1. Get summary plugin
 	plugin, err := s.registry.GetSummaryPlugin()
 	if err != nil {
 		return err
@@ -35,17 +35,25 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	var incident models.Incident
 	previous := (*plugins.SummaryOutput)(nil)
 
-	if err := s.db.Where("incident_id = ?", incidentID).Order("version DESC").First(&latest).Error; err == nil {
+	if err := s.db.Where("incident_id = ?", incidentID).
+		Order("version DESC").
+		First(&latest).Error; err == nil {
+
 		previous = summaryOutputFromJSON(latest.SummaryJSON)
+
 	} else if err != gorm.ErrRecordNotFound {
-		log.Println("failed to read previous summary for incremental context:", err)
+		log.Println("failed to read previous summary:", err)
 	}
 
-	if err := s.db.Preload("Tickets").Preload("Bridges").Where("id = ?", incidentID).First(&incident).Error; err != nil {
+	if err := s.db.
+		Preload("Tickets").
+		Preload("Bridges").
+		Where("id = ?", incidentID).
+		First(&incident).Error; err != nil {
 		return err
 	}
 
-	// ✅ ✅ ✅ FIX 1: FETCH ALL EVENTS (for missing sources)
+	// ✅ ✅ ✅ FETCH ALL EVENTS (important)
 	var allEvents []models.ContextEvent
 	if err := s.db.
 		Where("incident_id = ?", incidentID).
@@ -54,10 +62,9 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		return err
 	}
 
-	// ✅ existing logic: filter new events for summary gen
+	// Existing filtering logic for incremental summary
 	events := filterNewEvents(allEvents, latest)
 
-	// SAFETY check
 	if len(events) == 0 {
 		return nil
 	}
@@ -68,18 +75,16 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 		Previous:   previous,
 	}
 
-	//4. Generate summary
+	// 4. Generate summary (LLM)
 	output, err := plugin.Generate(ctx, input)
 	if err != nil {
 		return err
 	}
 
-	// ✅ ✅ ✅ FIX 2: use ALL EVENTS (not filtered ones)
-	if len(output.MissingSources) == 0 {
-		output.MissingSources = inferMissingSources(incident, allEvents)
-	}
+	// ✅ ✅ ✅ CRITICAL FIX → ALWAYS override
+	output.MissingSources = inferMissingSources(incident, allEvents)
 
-	//5. VERSIONING
+	// 5. VERSIONING
 	version := 1
 
 	err = s.db.
@@ -90,11 +95,11 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	if err == nil {
 		version = latest.Version + 1
 	} else if err != gorm.ErrRecordNotFound {
-		log.Println("failed reading latest summary, fallback to v1:", err)
+		log.Println("failed reading latest summary:", err)
 		version = 1
 	}
 
-	//6. SAVE summary
+	// 6. SAVE SUMMARY
 	summary := &models.Summary{
 		ID:          uuid.New(),
 		IncidentID:  incidentID,
@@ -122,7 +127,7 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 
 	cursor := models.SummaryCursor{IncidentID: incidentID}
 	if err := s.db.FirstOrCreate(&cursor, models.SummaryCursor{IncidentID: incidentID}).Error; err != nil {
-		log.Println("failed to ensure summary cursor:", err)
+		log.Println("failed to ensure cursor:", err)
 		return err
 	}
 
@@ -132,17 +137,26 @@ func (s *SummaryService) Generate(ctx context.Context, incidentID uuid.UUID) err
 	cursor.UpdatedAt = time.Now()
 
 	if err := s.db.Save(&cursor).Error; err != nil {
-		log.Println("failed to save summary cursor:", err)
+		log.Println("failed to save cursor:", err)
 		return err
 	}
 
 	return nil
 }
 
+// ✅ ✅ ✅ FIXED LOGIC
 func inferMissingSources(incident models.Incident, events []models.ContextEvent) []string {
-	missing := make([]string, 0, 2)
+	missing := []string{}
 
-	// ✅ JIRA check (less strict)
+	// Build actual source presence map
+	sourcesPresent := map[string]bool{}
+	for _, e := range events {
+		if e.Source != "" && e.Text != "" {
+			sourcesPresent[e.Source] = true
+		}
+	}
+
+	// ✅ JIRA
 	hasJira := false
 	for _, ticket := range incident.Tickets {
 		if ticket.PluginName == "jira" {
@@ -150,11 +164,11 @@ func inferMissingSources(incident models.Incident, events []models.ContextEvent)
 			break
 		}
 	}
-	if hasJira && !hasAnySource(events, "jira") {
+	if hasJira && !sourcesPresent["jira"] {
 		missing = append(missing, "jira_comments")
 	}
 
-	// ✅ TEAMS check (less strict)
+	// ✅ TEAMS
 	hasTeams := false
 	for _, bridge := range incident.Bridges {
 		if bridge.Provider == "teams" {
@@ -162,20 +176,11 @@ func inferMissingSources(incident models.Incident, events []models.ContextEvent)
 			break
 		}
 	}
-	if hasTeams && !hasAnySource(events, "teams") {
+	if hasTeams && !sourcesPresent["teams"] {
 		missing = append(missing, "teams_data")
 	}
 
 	return missing
-}
-
-func hasAnySource(events []models.ContextEvent, source string) bool {
-	for _, e := range events {
-		if e.Source == source && e.Text != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func filterNewEvents(events []models.ContextEvent, latest models.Summary) []models.ContextEvent {

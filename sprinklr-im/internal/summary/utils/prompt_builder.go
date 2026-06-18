@@ -49,8 +49,7 @@ Instructions:
   "actions_taken": "",
   "open_questions": [],
   "next_steps": [],
-  "confidence": "high|medium|low",
-  "missing_sources": []
+  "confidence": "high|medium|low"
 }
 `)
 

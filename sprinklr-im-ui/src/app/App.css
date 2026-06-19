@@ -4039,12 +4039,19 @@ h4 {
 .jira-chip-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
   gap: 5px;
 }
 
 .jira-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.25;
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--tone-blue);
@@ -12052,7 +12059,8 @@ body,
 .multi-select-chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
+  align-content: flex-start;
   gap: 6px;
   flex: 1;
   min-width: 0;
@@ -12067,6 +12075,9 @@ body,
 .multi-select-chip {
   display: inline-flex;
   align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
   gap: 6px;
   padding: 2px 6px 2px 10px;
   background: #E8F0FE;

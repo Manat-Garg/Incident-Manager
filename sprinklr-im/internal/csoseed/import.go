@@ -69,16 +69,16 @@ type RowResult struct {
 	CreatedIncidentID *string  `json:"created_incident_id,omitempty"`
 	DisplayID         string   `json:"display_id,omitempty"`
 
-	TicketsCreated         int `json:"-"`
-	StateTimingsCreated    int `json:"-"`
-	RCAsCreated            int `json:"-"`
-	StakeholdersCreated    int `json:"-"`
-	ImportantURLsCreated   int `json:"-"`
-	BridgesCreated         int `json:"-"`
-	TimelineEntriesCreated int `json:"-"`
-	ActionItemsCreated     int `json:"-"`
-	ActionItemsUpdated     int `json:"-"`
-	ActionItemsSkipped     int `json:"-"`
+	TicketsCreated         int
+	StateTimingsCreated    int
+	RCAsCreated            int
+	StakeholdersCreated    int
+	ImportantURLsCreated   int
+	BridgesCreated         int
+	TimelineEntriesCreated int
+	ActionItemsCreated     int
+	ActionItemsUpdated     int
+	ActionItemsSkipped     int
 }
 
 type classifiedRow struct {
@@ -94,11 +94,14 @@ func Import(db *gorm.DB, csvPath string, opts ImportOptions) (*ImportSummary, er
 	if err != nil {
 		return nil, fmt.Errorf("open csv: %w", err)
 	}
-	defer f.Close()
 
-	rows, err := readCSV(f)
-	if err != nil {
-		return nil, fmt.Errorf("read csv: %w", err)
+	rows, readErr := readCSV(f)
+	closeErr := f.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("read csv: %w", readErr)
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("close csv: %w", closeErr)
 	}
 
 	if opts.BatchID == "" {
@@ -121,7 +124,6 @@ func Import(db *gorm.DB, csvPath string, opts ImportOptions) (*ImportSummary, er
 		CommentsLimit: opts.CommentsLimit,
 	}
 
-	var results []RowResult
 	var parentRows []classifiedRow
 	var subtaskRows []classifiedRow
 
@@ -140,7 +142,6 @@ func Import(db *gorm.DB, csvPath string, opts ImportOptions) (*ImportSummary, er
 	parentIncidentIDs := make(map[string]uuid.UUID)
 	for _, item := range parentRows {
 		res := processRow(db, item.RowNumber, item.Row, opts, mapOpts)
-		results = append(results, res)
 		summary.Processed++
 		applyRowResult(summary, res, opts)
 		if res.Result == "success" && res.CreatedIncidentID != nil {
@@ -155,7 +156,6 @@ func Import(db *gorm.DB, csvPath string, opts ImportOptions) (*ImportSummary, er
 
 	for _, item := range subtaskRows {
 		res := processSubtaskRow(db, item.RowNumber, item.Row, opts, parentIncidentIDs)
-		results = append(results, res)
 		summary.Processed++
 		applyRowResult(summary, res, opts)
 	}

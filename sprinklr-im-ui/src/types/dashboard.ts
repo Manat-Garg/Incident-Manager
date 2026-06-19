@@ -25,8 +25,19 @@ export interface DashboardActiveIncident {
   updated_at: string;
 }
 
+export interface DashboardMonthlyTrendPoint {
+  month: string;
+  count: number;
+}
+
+export interface DashboardTrends {
+  incident_volume: DashboardMonthlyTrendPoint[];
+  customers_impacted: DashboardMonthlyTrendPoint[];
+}
+
 export interface DashboardResponse {
   overview: DashboardOverview;
   workflow_metrics: DashboardWorkflowMetric[];
   active_incidents: DashboardActiveIncident[];
+  trends: DashboardTrends;
 }

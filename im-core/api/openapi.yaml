@@ -869,6 +869,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DashboardActiveIncident"
+        trends:
+          $ref: "#/components/schemas/DashboardTrends"
 
     DashboardOverview:
       type: object
@@ -905,6 +907,27 @@ components:
         samples:
           type: integer
           description: Number of incidents contributing to this metric
+
+    DashboardTrends:
+      type: object
+      properties:
+        incident_volume:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+        customers_impacted:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+
+    DashboardMonthlyTrendPoint:
+      type: object
+      properties:
+        month:
+          type: string
+          description: Month label suitable for chart display (for example, Jan)
+        count:
+          type: integer
 
     DashboardActiveIncident:
       type: object

@@ -4,6 +4,7 @@ import PageLayout from "../../components/layout/PageLayout";
 import { useDashboardData } from "../../features/dashboard/hooks/useDashboardData";
 import OverviewCards from "../../features/dashboard/components/OverviewCards";
 import WorkflowMetrics from "../../features/dashboard/components/WorkflowMetrics";
+import DashboardLineChart from "../../features/dashboard/components/DashboardLineChart";
 import IncidentsTable from "../../features/incidents/components/IncidentsTable";
 import Pagination from "../../features/incidents/components/Pagination";
 import { activeIncidentToDashboardIncident } from "../../features/incidents/mappers/apiToView";
@@ -92,6 +93,23 @@ export default function Dashboard() {
           </div>
         </div>
         <WorkflowMetrics metrics={data?.workflow_metrics ?? []} loading={loading} />
+      </section>
+
+      <section className="dashboard-section">
+        <div className="dashboard-trend-grid">
+          <DashboardLineChart
+            title="Incident Volume"
+            subtitle="Incidents created over the last 6 months"
+            data={data?.trends?.incident_volume}
+            loading={loading}
+          />
+          <DashboardLineChart
+            title="Customers Impacted"
+            subtitle="Distinct customers affected over the last 6 months"
+            data={data?.trends?.customers_impacted}
+            loading={loading}
+          />
+        </div>
       </section>
 
       <section className="dashboard-section">

@@ -4,7 +4,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	wfconfig "github.com/sprinklr/im-core/config"
+	"github.com/sprinklr/im-core/models"
+	"gorm.io/datatypes"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func buildTestWorkflow() *wfconfig.WorkflowConfig {
@@ -345,4 +350,202 @@ func TestComputeWorkflowMetrics_PreservesWorkflowOrder(t *testing.T) {
 			t.Errorf("metric[%d] key = %s, want %s (order mismatch)", i, m.Key, expectedOrder[i])
 		}
 	}
+}
+
+func TestComputeTrends_ReturnsSixMonthsWhenDataMissing(t *testing.T) {
+	db := newDashboardTestDB(t)
+	svc := NewDashboardService(db, buildTestWorkflow())
+
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.IncidentVolume, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+	assertTrend(t, trends.CustomersImpacted, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+}
+
+func TestComputeTrends_GroupsIncidentsIntoCorrectMonth(t *testing.T) {
+	db := newDashboardTestDB(t)
+	insertDashboardIncident(t, db, "INC-001", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), nil, nil)
+	insertDashboardIncident(t, db, "INC-002", time.Date(2026, 3, 31, 23, 59, 0, 0, time.UTC), nil, nil)
+	insertDashboardIncident(t, db, "INC-003", time.Date(2026, 3, 15, 8, 0, 0, 0, time.UTC), nil, nil)
+	insertDashboardIncident(t, db, "INC-004", time.Date(2025, 12, 31, 23, 59, 0, 0, time.UTC), nil, nil)
+
+	svc := NewDashboardService(db, buildTestWorkflow())
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.IncidentVolume, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 1},
+		{Month: "Mar", Count: 2},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+}
+
+func TestComputeTrends_CustomersImpactedUsesMetadataNotCustomerID(t *testing.T) {
+	db := newDashboardTestDB(t)
+	insertDashboardIncident(t, db, "INC-001", time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC), strPtr("column-only"), nil)
+	insertDashboardIncident(t, db, "INC-002", time.Date(2026, 5, 3, 10, 0, 0, 0, time.UTC), strPtr("ignored-column"), metadataWithExtendedDetails(map[string]any{
+		"customers": []string{"Acme"},
+	}))
+
+	svc := NewDashboardService(db, buildTestWorkflow())
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.CustomersImpacted, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 1},
+		{Month: "Jun", Count: 0},
+	})
+}
+
+func TestComputeTrends_CustomersImpactedFlattensArraysAndCountsDistinct(t *testing.T) {
+	db := newDashboardTestDB(t)
+	insertDashboardIncident(t, db, "INC-001", time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customers": []string{"A", "B", " a "},
+	}))
+	insertDashboardIncident(t, db, "INC-002", time.Date(2026, 5, 3, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customers": []string{"A"},
+	}))
+	insertDashboardIncident(t, db, "INC-003", time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customer": "C",
+	}))
+
+	svc := NewDashboardService(db, buildTestWorkflow())
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.CustomersImpacted, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 3},
+		{Month: "Jun", Count: 0},
+	})
+}
+
+func TestComputeTrends_CustomersImpactedIgnoresMissingAndEmptyMetadataCustomers(t *testing.T) {
+	db := newDashboardTestDB(t)
+	insertDashboardIncident(t, db, "INC-001", time.Date(2026, 4, 2, 10, 0, 0, 0, time.UTC), nil, nil)
+	insertDashboardIncident(t, db, "INC-002", time.Date(2026, 4, 3, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customers": []string{"", "   "},
+	}))
+	insertDashboardIncident(t, db, "INC-003", time.Date(2026, 4, 4, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customer": "",
+	}))
+	insertDashboardIncident(t, db, "INC-004", time.Date(2026, 4, 5, 10, 0, 0, 0, time.UTC), nil, metadataWithExtendedDetails(map[string]any{
+		"customers": []string{"cust-a"},
+	}))
+
+	svc := NewDashboardService(db, buildTestWorkflow())
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.CustomersImpacted, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 1},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+}
+
+func newDashboardTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&models.Incident{}); err != nil {
+		t.Fatalf("migrate incidents: %v", err)
+	}
+	return db
+}
+
+func insertDashboardIncident(t *testing.T, db *gorm.DB, displayID string, createdAt time.Time, customerID *string, metadata datatypes.JSONMap) {
+	t.Helper()
+
+	incident := models.Incident{
+		ID:           uuid.New(),
+		DisplayID:    displayID,
+		Title:        displayID,
+		Description:  "test incident",
+		Severity:     "P3",
+		CurrentState: "investigating",
+		WorkflowName: "test",
+		Service:      "api",
+		Team:         "platform",
+		CustomerID:   customerID,
+		Metadata:     metadata,
+		CreatedBy:    uuid.New(),
+		CreatedAt:    createdAt,
+		UpdatedAt:    createdAt,
+	}
+	if err := db.Create(&incident).Error; err != nil {
+		t.Fatalf("insert incident %s: %v", displayID, err)
+	}
+}
+
+func assertTrend(t *testing.T, got, want []MonthlyTrendPoint) {
+	t.Helper()
+
+	if len(got) != len(want) {
+		t.Fatalf("trend length = %d, want %d; got %#v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("trend[%d] = %#v, want %#v; full trend %#v", i, got[i], want[i], got)
+		}
+	}
+}
+
+func strPtr(v string) *string {
+	return &v
+}
+
+func metadataWithExtendedDetails(details map[string]any) datatypes.JSONMap {
+	return datatypes.JSONMap{"extended_details": details}
 }

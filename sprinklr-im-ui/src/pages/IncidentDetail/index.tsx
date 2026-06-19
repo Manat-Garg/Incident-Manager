@@ -47,6 +47,7 @@ export default function IncidentDetail() {
   const { toasts, addToast, removeToast } = useToast();
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [showRcaApprovalModal, setShowRcaApprovalModal] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
   const [isApprovingRca, setIsApprovingRca] = useState(false);
   const { config: workflowConfig } = useIncidentWorkflow();
 
@@ -88,6 +89,31 @@ export default function IncidentDetail() {
   } = useIncidentDetail(incidentID, workflowConfig, (msg) => addToast(msg, "error"));
 
   const summaryData = (summary ?? {}) as Record<string, unknown>;
+
+  const handleCopySummary = async () => {
+    const sections = [
+      ["Current State", summaryData.current_state],
+      ["What Happened", summaryData.what_happened],
+      ["Current Impact", summaryData.current_impact],
+      ["Actions Taken", summaryData.actions_taken],
+      ["Open Questions", Array.isArray(summaryData.open_questions) ? summaryData.open_questions.map(String).join("\n- ") : summaryData.open_questions],
+      ["Next Steps", Array.isArray(summaryData.next_steps) ? summaryData.next_steps.map(String).join("\n- ") : summaryData.next_steps],
+    ] as Array<[string, unknown]>;
+
+    const text = sections
+      .filter(([, value]) => value)
+      .map(([heading, value]) => `## ${heading}\n${Array.isArray(value) ? "- " + (value as string[]).join("\n- ") : String(value)}`)
+      .join("\n\n");
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setIsCopied(true);
+      addToast("Summary copied", "success");
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      addToast("Failed to copy summary", "error");
+    }
+  };
 
   const {
     stakeholders,
@@ -324,7 +350,16 @@ export default function IncidentDetail() {
               <h2 className="document-tab-title">Live Summary</h2>
               <p className="muted-text">Automatically refreshes every 30 minutes and on demand.</p>
             </div>
-            <div className="muted-text">Status: {summaryStatus || "pending"}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+  <div className="muted-text">Status: {summaryStatus || "pending"}</div>
+  <button
+    className="copy-button"
+    onClick={handleCopySummary}
+    style={{ padding: "4px 8px", cursor: "pointer" }}
+  >
+    {isCopied ? "Copied ✅" : "Copy"}
+  </button>
+</div>
           </div>
           {summaryLoading ? (
             <div className="document-tab-empty">
@@ -375,15 +410,17 @@ export default function IncidentDetail() {
                         : <li>No next steps captured yet.</li>}
                     </ul>
                   </section>
-
-                  <section className="summary-field-card summary-field-card-warning">
-                    <strong className="summary-field-label">⚠️ Missing sources</strong>
-                    <ul className="summary-field-list">
-                      {Array.isArray(summaryData.missing_sources) && summaryData.missing_sources.length > 0
-                        ? summaryData.missing_sources.map((item, index) => <li key={`${item}-${index}`}>{String(item)}</li>)
-                        : <li>No missing sources recorded.</li>}
-                    </ul>
-                  </section>
+                  {Array.isArray(summaryData.missing_sources) &&
+  summaryData.missing_sources.length > 0 && (
+    <section className="summary-field-card summary-field-card-warning">
+      <strong className="summary-field-label">⚠️ Missing sources</strong>
+      <ul className="summary-field-list">
+        {summaryData.missing_sources.map((item, index) => (
+          <li key={`${item}-${index}`}>{String(item)}</li>
+        ))}
+      </ul>
+    </section>
+)}
                 </div>
               </article>
             </div>

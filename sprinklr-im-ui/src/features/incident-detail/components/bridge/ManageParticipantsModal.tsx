@@ -86,7 +86,7 @@ export default function ManageParticipantsModal({
           <DirectoryGroupMultiSelect
             selectedIds={selectedGroupIds}
             onChange={setSelectedGroupIds}
-            placeholder="Search Entra groups..."
+            placeholder="Search groups..."
           />
         </div>
 

@@ -53,8 +53,9 @@ type WorkflowMetric struct {
 
 // DashboardTrends contains fixed-window monthly trend series for charts.
 type DashboardTrends struct {
-	IncidentVolume    []MonthlyTrendPoint `json:"incident_volume"`
-	CustomersImpacted []MonthlyTrendPoint `json:"customers_impacted"`
+	IncidentVolume           []MonthlyTrendPoint            `json:"incident_volume"`
+	IncidentVolumeBySeverity map[string][]MonthlyTrendPoint `json:"incident_volume_by_severity"`
+	CustomersImpacted        []MonthlyTrendPoint            `json:"customers_impacted"`
 }
 
 // MonthlyTrendPoint represents a single monthly chart point.
@@ -316,8 +317,9 @@ func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, er
 func (s *DashboardService) computeTrends(window DashboardAggregationWindow) (DashboardTrends, error) {
 	buckets := buildSixMonthBuckets(window.Until)
 	trends := DashboardTrends{
-		IncidentVolume:    emptyTrendPoints(buckets),
-		CustomersImpacted: emptyTrendPoints(buckets),
+		IncidentVolume:           emptyTrendPoints(buckets),
+		IncidentVolumeBySeverity: emptySeverityTrendPoints(buckets),
+		CustomersImpacted:        emptyTrendPoints(buckets),
 	}
 	if s.db == nil {
 		return trends, nil
@@ -336,6 +338,17 @@ func (s *DashboardService) computeTrends(window DashboardAggregationWindow) (Das
 		return trends, err
 	}
 	mergeTrendRows(trends.IncidentVolume, buckets, volumeRows)
+
+	var severityRows []monthlySeverityTrendResult
+	severityExpr := severityBucketSQL()
+	if err := s.db.Table("incidents").
+		Select(monthExpr+" AS month_key, "+severityExpr+" AS severity, COUNT(*) AS count").
+		Where("created_at >= ? AND created_at < ?", start, end).
+		Group("month_key, " + severityExpr).
+		Scan(&severityRows).Error; err != nil {
+		return trends, err
+	}
+	mergeSeverityTrendRows(trends.IncidentVolumeBySeverity, buckets, severityRows)
 
 	var customerRows []monthlyTrendResult
 	if err := s.db.Raw(customersImpactedTrendSQL(s.db), start, end, start, end, start, end, start, end).Scan(&customerRows).Error; err != nil {
@@ -486,6 +499,14 @@ type monthlyTrendResult struct {
 	Count    int64
 }
 
+type monthlySeverityTrendResult struct {
+	MonthKey string
+	Severity string
+	Count    int64
+}
+
+var dashboardTrendSeverities = []string{"SEV0", "SEV1", "SEV2", "SEV3"}
+
 func buildSixMonthBuckets(reference time.Time) []monthBucket {
 	if reference.IsZero() {
 		reference = time.Now().UTC()
@@ -513,12 +534,36 @@ func emptyTrendPoints(buckets []monthBucket) []MonthlyTrendPoint {
 	return points
 }
 
+func emptySeverityTrendPoints(buckets []monthBucket) map[string][]MonthlyTrendPoint {
+	result := make(map[string][]MonthlyTrendPoint, len(dashboardTrendSeverities))
+	for _, severity := range dashboardTrendSeverities {
+		result[severity] = emptyTrendPoints(buckets)
+	}
+	return result
+}
+
 func mergeTrendRows(points []MonthlyTrendPoint, buckets []monthBucket, rows []monthlyTrendResult) {
 	indexByKey := make(map[string]int, len(buckets))
 	for i, bucket := range buckets {
 		indexByKey[bucket.Key] = i
 	}
 	for _, row := range rows {
+		if i, ok := indexByKey[row.MonthKey]; ok {
+			points[i].Count = row.Count
+		}
+	}
+}
+
+func mergeSeverityTrendRows(seriesBySeverity map[string][]MonthlyTrendPoint, buckets []monthBucket, rows []monthlySeverityTrendResult) {
+	indexByKey := make(map[string]int, len(buckets))
+	for i, bucket := range buckets {
+		indexByKey[bucket.Key] = i
+	}
+	for _, row := range rows {
+		points, ok := seriesBySeverity[row.Severity]
+		if !ok {
+			continue
+		}
 		if i, ok := indexByKey[row.MonthKey]; ok {
 			points[i].Count = row.Count
 		}
@@ -534,6 +579,26 @@ func monthKeySQL(db *gorm.DB) string {
 		return "strftime('%Y-%m', created_at)"
 	}
 	return "to_char(date_trunc('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM')"
+}
+
+func severityBucketSQL() string {
+	return `CASE LOWER(severity)
+		WHEN 'sev0' THEN 'SEV0'
+		WHEN 'p0' THEN 'SEV0'
+		WHEN 'critical' THEN 'SEV0'
+		WHEN 'blocker' THEN 'SEV0'
+		WHEN 'highest' THEN 'SEV0'
+		WHEN 'sev1' THEN 'SEV1'
+		WHEN 'p1' THEN 'SEV1'
+		WHEN 'high' THEN 'SEV1'
+		WHEN 'sev2' THEN 'SEV2'
+		WHEN 'p2' THEN 'SEV2'
+		WHEN 'medium' THEN 'SEV2'
+		WHEN 'sev3' THEN 'SEV3'
+		WHEN 'p3' THEN 'SEV3'
+		WHEN 'low' THEN 'SEV3'
+		ELSE NULL
+	END`
 }
 
 func customersImpactedTrendSQL(db *gorm.DB) string {

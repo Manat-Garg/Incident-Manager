@@ -507,13 +507,73 @@ func TestNormalizeExtendedDetailsComponentsString(t *testing.T) {
 
 func TestNormalizeExtendedDetailsCustomersString(t *testing.T) {
 	input := map[string]interface{}{
-		"customers": "Acme Corp",
+		"customers": "Acme, Inc.",
 	}
 	out := normalizeExtendedDetails(input)
 	got := out["customers"].([]string)
-	want := []string{"Acme Corp"}
+	want := []string{"Acme, Inc."}
 	if len(got) != len(want) || got[0] != want[0] {
 		t.Errorf("customers = %v; want %v", got, want)
+	}
+}
+
+func TestBuildExtendedDetailsCustomersParsing(t *testing.T) {
+	customerField := normalizeHeader("Custom field (Customer/s)")
+
+	tests := []struct {
+		name string
+		row  map[string]string
+		want []string
+	}{
+		{
+			name: "single customer with comma in name",
+			row: map[string]string{
+				customerField: "Acme, Inc.",
+			},
+			want: []string{"Acme, Inc."},
+		},
+		{
+			name: "customers across multiple columns",
+			row: map[string]string{
+				customerField:        "Acme, Inc.",
+				customerField + ".1": "Globex",
+			},
+			want: []string{"Acme, Inc.", "Globex"},
+		},
+		{
+			name: "duplicate customers across columns",
+			row: map[string]string{
+				customerField:        "Acme, Inc.",
+				customerField + ".1": " acme, inc. ",
+			},
+			want: []string{"Acme, Inc."},
+		},
+		{
+			name: "empty customer columns ignored",
+			row: map[string]string{
+				customerField:        " ",
+				customerField + ".1": "Globex",
+				customerField + ".2": "",
+			},
+			want: []string{"Globex"},
+		},
+		{
+			name: "safe multi customer delimiters",
+			row: map[string]string{
+				customerField: "Acme, Inc.; Globex\nInitech|Umbrella",
+			},
+			want: []string{"Acme, Inc.", "Globex", "Initech", "Umbrella"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := buildExtendedDetails(tt.row)
+			got := out["customers"].([]string)
+			if !sameStrings(got, tt.want) {
+				t.Fatalf("customers = %v; want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -1604,6 +1664,44 @@ func TestImportUsesNonNilBotUUIDForAuditFields(t *testing.T) {
 	}
 }
 
+func TestImportPersistsCustomerNamesContainingCommas(t *testing.T) {
+	db := newImportTestDB(t)
+	row := map[string]string{
+		"issue key":                   "CSO-803",
+		"summary":                     "Customer comma import test",
+		"created":                     "2026-01-10T10:00:00Z",
+		"custom field (customer/s)":   "Acme, Inc.",
+		"custom field (customer/s).1": "Globex",
+	}
+
+	res := processRow(db, 2, row, ImportOptions{Mode: "import"}, MapOptions{})
+	if res.Result != "success" {
+		t.Fatalf("result = %+v; want success", res)
+	}
+
+	var incident models.Incident
+	if err := db.First(&incident, "display_id = ?", "CSO-803").Error; err != nil {
+		t.Fatalf("incident not found: %v", err)
+	}
+
+	extendedDetails, ok := incident.Metadata["extended_details"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("extended_details = %#v; want object", incident.Metadata["extended_details"])
+	}
+	rawCustomers, ok := extendedDetails["customers"].([]interface{})
+	if !ok {
+		t.Fatalf("customers = %#v; want array", extendedDetails["customers"])
+	}
+	got := make([]string, 0, len(rawCustomers))
+	for _, raw := range rawCustomers {
+		got = append(got, raw.(string))
+	}
+	want := []string{"Acme, Inc.", "Globex"}
+	if !sameStrings(got, want) {
+		t.Fatalf("persisted customers = %v; want %v", got, want)
+	}
+}
+
 func TestReimportDeletesOnlyImportOwnedChildren(t *testing.T) {
 	db := newImportTestDB(t)
 	incidentID := uuid.New()
@@ -1761,4 +1859,16 @@ func createParentIncidentAndTicket(t *testing.T, db *gorm.DB, incidentID uuid.UU
 	if err := db.Create(&ticket).Error; err != nil {
 		t.Fatalf("create parent ticket: %v", err)
 	}
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

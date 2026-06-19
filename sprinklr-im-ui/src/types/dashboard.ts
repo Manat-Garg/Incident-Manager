@@ -32,6 +32,7 @@ export interface DashboardMonthlyTrendPoint {
 
 export interface DashboardTrends {
   incident_volume: DashboardMonthlyTrendPoint[];
+  incident_volume_by_severity: Record<string, DashboardMonthlyTrendPoint[]>;
   customers_impacted: DashboardMonthlyTrendPoint[];
 }
 

@@ -379,6 +379,16 @@ func TestComputeTrends_ReturnsSixMonthsWhenDataMissing(t *testing.T) {
 		{Month: "May", Count: 0},
 		{Month: "Jun", Count: 0},
 	})
+	for _, severity := range dashboardTrendSeverities {
+		assertTrend(t, trends.IncidentVolumeBySeverity[severity], []MonthlyTrendPoint{
+			{Month: "Jan", Count: 0},
+			{Month: "Feb", Count: 0},
+			{Month: "Mar", Count: 0},
+			{Month: "Apr", Count: 0},
+			{Month: "May", Count: 0},
+			{Month: "Jun", Count: 0},
+		})
+	}
 }
 
 func TestComputeTrends_GroupsIncidentsIntoCorrectMonth(t *testing.T) {
@@ -406,6 +416,64 @@ func TestComputeTrends_GroupsIncidentsIntoCorrectMonth(t *testing.T) {
 	})
 }
 
+func TestComputeTrends_IncidentVolumeBySeverity(t *testing.T) {
+	db := newDashboardTestDB(t)
+	insertDashboardIncidentWithSeverity(t, db, "INC-001", time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC), "SEV0", nil, nil)
+	insertDashboardIncidentWithSeverity(t, db, "INC-002", time.Date(2026, 3, 3, 10, 0, 0, 0, time.UTC), "P0", nil, nil)
+	insertDashboardIncidentWithSeverity(t, db, "INC-003", time.Date(2026, 3, 4, 10, 0, 0, 0, time.UTC), "SEV1", nil, nil)
+	insertDashboardIncidentWithSeverity(t, db, "INC-004", time.Date(2026, 4, 5, 10, 0, 0, 0, time.UTC), "SEV2", nil, nil)
+	insertDashboardIncidentWithSeverity(t, db, "INC-005", time.Date(2026, 6, 6, 10, 0, 0, 0, time.UTC), "SEV3", nil, nil)
+
+	svc := NewDashboardService(db, buildTestWorkflow())
+	trends, err := svc.computeTrends(DashboardAggregationWindow{
+		Until: time.Date(2026, 6, 19, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("compute trends: %v", err)
+	}
+
+	assertTrend(t, trends.IncidentVolume, []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 3},
+		{Month: "Apr", Count: 1},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 1},
+	})
+	assertTrend(t, trends.IncidentVolumeBySeverity["SEV0"], []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 2},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+	assertTrend(t, trends.IncidentVolumeBySeverity["SEV1"], []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 1},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+	assertTrend(t, trends.IncidentVolumeBySeverity["SEV2"], []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 1},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 0},
+	})
+	assertTrend(t, trends.IncidentVolumeBySeverity["SEV3"], []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 0},
+		{Month: "Jun", Count: 1},
+	})
+}
+
 func TestComputeTrends_CustomersImpactedUsesMetadataNotCustomerID(t *testing.T) {
 	db := newDashboardTestDB(t)
 	insertDashboardIncident(t, db, "INC-001", time.Date(2026, 5, 2, 10, 0, 0, 0, time.UTC), strPtr("column-only"), nil)
@@ -427,6 +495,14 @@ func TestComputeTrends_CustomersImpactedUsesMetadataNotCustomerID(t *testing.T) 
 		{Month: "Mar", Count: 0},
 		{Month: "Apr", Count: 0},
 		{Month: "May", Count: 1},
+		{Month: "Jun", Count: 0},
+	})
+	assertTrend(t, trends.IncidentVolumeBySeverity["SEV3"], []MonthlyTrendPoint{
+		{Month: "Jan", Count: 0},
+		{Month: "Feb", Count: 0},
+		{Month: "Mar", Count: 0},
+		{Month: "Apr", Count: 0},
+		{Month: "May", Count: 2},
 		{Month: "Jun", Count: 0},
 	})
 }
@@ -507,13 +583,18 @@ func newDashboardTestDB(t *testing.T) *gorm.DB {
 
 func insertDashboardIncident(t *testing.T, db *gorm.DB, displayID string, createdAt time.Time, customerID *string, metadata datatypes.JSONMap) {
 	t.Helper()
+	insertDashboardIncidentWithSeverity(t, db, displayID, createdAt, "P3", customerID, metadata)
+}
+
+func insertDashboardIncidentWithSeverity(t *testing.T, db *gorm.DB, displayID string, createdAt time.Time, severity string, customerID *string, metadata datatypes.JSONMap) {
+	t.Helper()
 
 	incident := models.Incident{
 		ID:           uuid.New(),
 		DisplayID:    displayID,
 		Title:        displayID,
 		Description:  "test incident",
-		Severity:     "P3",
+		Severity:     severity,
 		CurrentState: "investigating",
 		WorkflowName: "test",
 		Service:      "api",

@@ -9373,6 +9373,54 @@ body,
   line-height: 1.25;
 }
 
+.dashboard-trend-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-trend-select {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 4px 28px 4px 10px;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.dashboard-trend-select:focus {
+  border-color: #1976d2;
+  box-shadow: 0 0 0 3px rgba(25, 118, 210, 0.12);
+}
+
+.dashboard-trend-summary {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.dashboard-trend-summary-value {
+  color: var(--text-strong);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-trend-summary-label {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .dashboard-chart-wrap {
   position: relative;
   width: 100%;

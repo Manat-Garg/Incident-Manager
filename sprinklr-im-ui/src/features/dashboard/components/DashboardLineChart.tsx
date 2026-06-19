@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { DashboardMonthlyTrendPoint } from "../../../types/dashboard";
 
 type DashboardLineChartProps = {
@@ -6,16 +6,30 @@ type DashboardLineChartProps = {
   subtitle: string;
   data?: DashboardMonthlyTrendPoint[];
   loading: boolean;
+  headerControl?: ReactNode;
+  summaryLabel?: string;
+  tooltipSingular: string;
+  tooltipPlural: string;
 };
 
 const CHART_WIDTH = 640;
 const CHART_HEIGHT = 220;
 const MARGIN = { top: 18, right: 22, bottom: 38, left: 42 };
 
-export default function DashboardLineChart({ title, subtitle, data, loading }: DashboardLineChartProps) {
+export default function DashboardLineChart({
+  title,
+  subtitle,
+  data,
+  loading,
+  headerControl,
+  summaryLabel,
+  tooltipSingular,
+  tooltipPlural,
+}: DashboardLineChartProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const points = data ?? [];
   const hasData = points.length > 0;
+  const summaryValue = points.reduce((total, point) => total + point.count, 0);
 
   const chart = useMemo(() => {
     const innerWidth = CHART_WIDTH - MARGIN.left - MARGIN.right;
@@ -54,7 +68,15 @@ export default function DashboardLineChart({ title, subtitle, data, loading }: D
           <h3>{title}</h3>
           <div className="muted-text">{subtitle}</div>
         </div>
+        {headerControl}
       </div>
+
+      {!loading && hasData && summaryLabel ? (
+        <div className="dashboard-trend-summary">
+          <div className="dashboard-trend-summary-value">{summaryValue.toLocaleString()}</div>
+          <div className="dashboard-trend-summary-label">{summaryLabel}</div>
+        </div>
+      ) : null}
 
       {loading ? (
         <div className="dashboard-chart-loading" aria-label={`${title} loading`}>
@@ -140,12 +162,41 @@ export default function DashboardLineChart({ title, subtitle, data, loading }: D
                 top: `${tooltipPosition.top}%`,
               }}
             >
-              <strong>{activePoint.month}</strong>
-              <span>{activePoint.count.toLocaleString()} count</span>
+              <strong>{formatTooltipMonth(activePoint.month, activeIndex ?? 0, points.length)}</strong>
+              <span>
+                {activePoint.count.toLocaleString()}{" "}
+                {activePoint.count === 1 ? tooltipSingular : tooltipPlural}
+              </span>
             </div>
           ) : null}
         </div>
       )}
     </div>
   );
+}
+
+const MONTH_LABELS = new Map([
+  ["jan", "January"],
+  ["feb", "February"],
+  ["mar", "March"],
+  ["apr", "April"],
+  ["may", "May"],
+  ["jun", "June"],
+  ["jul", "July"],
+  ["aug", "August"],
+  ["sep", "September"],
+  ["oct", "October"],
+  ["nov", "November"],
+  ["dec", "December"],
+]);
+
+function formatTooltipMonth(month: string, index: number, totalPoints: number) {
+  const fullMonth = MONTH_LABELS.get(month.trim().slice(0, 3).toLowerCase()) ?? month;
+  if (totalPoints <= 0) return fullMonth;
+
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() - (totalPoints - 1), 1);
+  const pointDate = new Date(start.getFullYear(), start.getMonth() + index, 1);
+
+  return `${fullMonth} ${pointDate.getFullYear()}`;
 }

@@ -915,6 +915,12 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+        incident_volume_by_severity:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
         customers_impacted:
           type: array
           items:

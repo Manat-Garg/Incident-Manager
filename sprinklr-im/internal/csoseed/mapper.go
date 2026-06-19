@@ -162,7 +162,7 @@ func buildExtendedDetails(row map[string]string) map[string]interface{} {
 	details["attachments"] = getRepeated(row, "attachments", "Attachment")
 	details["causes"] = getRepeated(row, "causes", "Custom field (Cause)")
 	details["components"] = getRepeated(row, "components", "Components")
-	details["customers"] = getRepeated(row, "customers", "Custom field (Customer/s)")
+	details["customers"] = getRepeatedCustomers(row, "customers", "Custom field (Customer/s)")
 	details["functional_solutions"] = getRepeated(row, "functional_solutions", "Custom field (Functional Solution)")
 	details["impacted_environments"] = getRepeated(row, "impacted_environments", "Custom field (Impacted Environment/s)")
 	details["regions"] = getRepeated(row, "regions", "Custom field (Region)")

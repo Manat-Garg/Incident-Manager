@@ -895,6 +895,13 @@ func (w *IntegrationWorker) handleRCAApproved(
 		return err
 	}
 
+	// Idempotency guard: the job queue is at-least-once, so a retry can occur
+	// after the comment was already posted (e.g. the post succeeded but the
+	// job-status commit failed). Skip if we've already recorded the post.
+	if rca.JiraCommentPostedAt != nil {
+		return nil
+	}
+
 	var incident models.Incident
 	if err := w.db.Preload("Tickets").
 		First(&incident, "id = ?", rca.IncidentID).Error; err != nil {
@@ -906,5 +913,21 @@ func (w *IntegrationWorker) handleRCAApproved(
 		return err
 	}
 
-	return plugin.OnRCAApproved(ctx, &incident, &rca)
+	if err := plugin.OnRCAApproved(ctx, &incident, &rca); err != nil {
+		return err
+	}
+
+	// Record the post in its own committed write — independent of the worker's
+	// later job-status commit — so a subsequent retry sees the marker and skips.
+	now := time.Now()
+	if err := w.db.Model(&models.RCA{}).
+		Where("id = ?", rca.ID).
+		Update("jira_comment_posted_at", now).Error; err != nil {
+		// The comment is already posted; failing to persist the marker only
+		// risks a duplicate on retry. Log and treat the job as done.
+		slog.Error("failed to mark RCA Jira comment as posted",
+			"rca_id", rca.ID, "error", err)
+	}
+
+	return nil
 }

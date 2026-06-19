@@ -104,7 +104,12 @@ func GenerateSummary(prompt string) (map[string]interface{}, error) {
 }
 
 func fallbackSummary(prompt string, err error) (map[string]interface{}, error) {
-	_ = prompt
+	// Surface the real reason the summary failed instead of silently returning
+	// the canned template (previously this error was swallowed).
+	slog.Error("summary LLM call failed — returning fallback",
+		"error", err,
+		"prompt_len", len(prompt),
+	)
 
 	return map[string]interface{}{
 		"status":          "error",

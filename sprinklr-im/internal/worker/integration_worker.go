@@ -298,6 +298,9 @@ func (w *IntegrationWorker) handleJob(
 	case "note.create":
 		err = w.handleNoteCreate(jobCtx, job)
 
+	case "rca.approved":
+		err = w.handleRCAApproved(jobCtx, job)
+
 	default:
 		err = fmt.Errorf(
 			"unknown job type: %s",
@@ -866,4 +869,42 @@ func (w *IntegrationWorker) handleNoteCreate(
 	}
 
 	return plugin.OnNoteCreated(ctx, &incident, &note)
+}
+
+func (w *IntegrationWorker) handleRCAApproved(
+	ctx context.Context,
+	job *models.IntegrationJob,
+) error {
+
+	if job.Metadata == nil {
+		return fmt.Errorf("missing metadata in rca.approved job")
+	}
+
+	rcaIDStr, ok := job.Metadata["rca_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid rca_id in job metadata")
+	}
+
+	rcaID, err := uuid.Parse(rcaIDStr)
+	if err != nil {
+		return fmt.Errorf("invalid rca_id format: %s", rcaIDStr)
+	}
+
+	var rca models.RCA
+	if err := w.db.First(&rca, "id = ?", rcaID).Error; err != nil {
+		return err
+	}
+
+	var incident models.Incident
+	if err := w.db.Preload("Tickets").
+		First(&incident, "id = ?", rca.IncidentID).Error; err != nil {
+		return err
+	}
+
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+
+	return plugin.OnRCAApproved(ctx, &incident, &rca)
 }

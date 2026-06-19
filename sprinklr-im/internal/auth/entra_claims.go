@@ -141,12 +141,20 @@ func ParseEntraClaims(tokenString string) (*EntraClaims, error) {
 	// Entra v2 access tokens commonly omit "email" and put the address in
 	// preferred_username/upn; without this fallback user_email is blank and
 	// email-based stakeholder/owner matching silently fails.
+	//
+	// Only accept a fallback that is email/UPN-shaped (contains "@") so we never
+	// populate Email with a bare username. Note: guest users can yield a UPN
+	// form like "foo_ext#EXT#@tenant.onmicrosoft.com" — not a conventional
+	// email, but a stable identifier that still matches consistently across
+	// our Entra-sourced stakeholder records.
 	email := rc.Email
 	if email == "" {
-		email = rc.PreferredUsername
-	}
-	if email == "" {
-		email = rc.UPN
+		for _, candidate := range []string{rc.PreferredUsername, rc.UPN} {
+			if strings.Contains(candidate, "@") {
+				email = candidate
+				break
+			}
+		}
 	}
 
 	claims := &EntraClaims{

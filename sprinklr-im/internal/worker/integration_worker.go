@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -36,6 +37,16 @@ const (
 // (not a failure). handleJob treats it as a no-op: no attempt increment, no
 // backoff, no completion.
 var errDeferRetry = fmt.Errorf("job deferred")
+
+// errPermanent marks a failure that will never succeed on retry (e.g. malformed
+// job metadata, unknown job type). handleJob dead-letters these immediately
+// instead of burning the full MaxAttempts with exponential backoff.
+var errPermanent = errors.New("permanent job failure")
+
+// permanentf wraps a formatted message as a permanent (non-retryable) error.
+func permanentf(format string, args ...any) error {
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, args...), errPermanent)
+}
 
 type IntegrationWorker struct {
 	db       *gorm.DB
@@ -302,10 +313,7 @@ func (w *IntegrationWorker) handleJob(
 		err = w.handleRCAApproved(jobCtx, job)
 
 	default:
-		err = fmt.Errorf(
-			"unknown job type: %s",
-			job.Type,
-		)
+		err = permanentf("unknown job type: %s", job.Type)
 	}
 
 	// ------------------------------------------------------------
@@ -326,10 +334,13 @@ func (w *IntegrationWorker) handleJob(
 		job.LastError = err.Error()
 
 		// --------------------------------------------------------
-		// Exhausted Retries
+		// Permanent failure or exhausted retries → dead-letter.
+		// Permanent errors (malformed metadata, unknown job type) can never
+		// succeed, so we fail them immediately rather than retrying.
 		// --------------------------------------------------------
 
-		if job.Attempts >= MaxAttempts {
+		permanent := errors.Is(err, errPermanent)
+		if permanent || job.Attempts >= MaxAttempts {
 
 			saveErr := w.db.
 				Model(job).
@@ -349,8 +360,13 @@ func (w *IntegrationWorker) handleJob(
 				)
 			}
 
+			reason := "retries exhausted"
+			if permanent {
+				reason = "permanent failure (not retried)"
+			}
 			log.Printf(
-				"job permanently failed: job_id=%s attempts=%d err=%v",
+				"job dead-lettered (%s): job_id=%s attempts=%d err=%v",
+				reason,
 				job.ID,
 				job.Attempts,
 				err,
@@ -877,17 +893,17 @@ func (w *IntegrationWorker) handleRCAApproved(
 ) error {
 
 	if job.Metadata == nil {
-		return fmt.Errorf("missing metadata in rca.approved job")
+		return permanentf("missing metadata in rca.approved job")
 	}
 
 	rcaIDStr, ok := job.Metadata["rca_id"].(string)
 	if !ok {
-		return fmt.Errorf("invalid rca_id in job metadata")
+		return permanentf("invalid rca_id in job metadata")
 	}
 
 	rcaID, err := uuid.Parse(rcaIDStr)
 	if err != nil {
-		return fmt.Errorf("invalid rca_id format: %s", rcaIDStr)
+		return permanentf("invalid rca_id format: %s", rcaIDStr)
 	}
 
 	var rca models.RCA

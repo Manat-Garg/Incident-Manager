@@ -14,14 +14,12 @@ func buildTestWorkflow() *wfconfig.WorkflowConfig {
 		States: []wfconfig.State{
 			{Name: "investigating", Label: "Investigating"},
 			{Name: "mitigating", Label: "Mitigating"},
-			{Name: "monitoring", Label: "Monitoring"},
 			{Name: "resolved", Label: "Resolved"},
 			{Name: "closed", Label: "Closed", IsTerminal: true},
 		},
 		Transitions: []wfconfig.Transition{
 			{From: "investigating", To: "mitigating", TimingKey: "mitigated_at"},
-			{From: "mitigating", To: "monitoring"},
-			{From: "monitoring", To: "resolved", TimingKey: "resolved_at"},
+			{From: "mitigating", To: "resolved", TimingKey: "resolved_at"},
 			{From: "resolved", To: "closed"},
 		},
 		TimingLabels: map[string]string{

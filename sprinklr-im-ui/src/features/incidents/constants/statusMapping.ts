@@ -4,12 +4,11 @@
  * and the status_counts aggregator so they can never diverge.
  *
  * Raw states (from sprinklr_workflow.yaml):
- *   investigating · mitigating · monitoring · resolved · closed
+ *   investigating · mitigating · resolved · closed
  */
 
 export const DISPLAY_TO_RAW_STATES: Record<string, string[]> = {
   Investigating: ["investigating", "mitigating"],
-  Pending:       ["monitoring"],
   Resolved:      ["resolved", "closed"],
   // "Active" has no raw state in the current workflow — filter returns 0
   Active:        [],
@@ -24,7 +23,7 @@ export function rawStateToDisplayLabel(state: string): string {
   if (s === "open" || s === "active")                              return "Active";
   if (s === "investigating" || s === "mitigating" || s === "inprogress") return "Investigating";
   if (s === "resolved" || s === "closed")                         return "Resolved";
-  return "Pending";
+  return "Investigating";
 }
 
 /**
@@ -86,7 +85,6 @@ export function aggregateStatusCounts(
   const out: Record<string, number> = {
     Active: 0,
     Investigating: 0,
-    Pending: 0,
     Resolved: 0,
   };
   for (const [state, count] of Object.entries(raw)) {

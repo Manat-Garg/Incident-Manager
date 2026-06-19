@@ -42,7 +42,6 @@ function getLifecycleTone(stateKey: string, index: number, total: number): Lifec
   const normalized = stateKey.toLowerCase();
   if (normalized.includes("investigating")) return "red";
   if (normalized.includes("mitigating") || normalized.includes("mitigated")) return "orange";
-  if (normalized.includes("monitoring") || normalized.includes("monitored")) return "yellow";
   if (normalized.includes("resolved")) return "lime";
   if (normalized.includes("closed")) return "green";
 
@@ -86,14 +85,36 @@ export default function IncidentLifecyclePanel({
     return set;
   }, [stages]);
 
+  const totalStages = stages.length;
+  const currentState = incident?.state ?? "";
+  const configuredCurrentIndex = stages.findIndex((stage) => stage.key === currentState);
+  const lastRecordedIndex = stages.reduce(
+    (lastIndex, stage, index) => (stage.timestamp ? index : lastIndex),
+    -1
+  );
+  const currentIndex = configuredCurrentIndex >= 0 ? configuredCurrentIndex : lastRecordedIndex;
+  const activeStageIndex = currentIndex >= 0 ? currentIndex : 0;
+  const activeBoundaryIndex = Math.min(activeStageIndex + 1, totalStages);
+  const nonEditableStates = useMemo(() => {
+    const set = new Set<string>();
+    stages.forEach((stage, index) => {
+      const isFuture = currentIndex >= 0 ? index > currentIndex : !stage.timestamp;
+      const isCurrentMissingTiming = index === currentIndex && pendingStates.has(stage.key);
+      if (isFuture || isCurrentMissingTiming) {
+        set.add(stage.key);
+      }
+    });
+    return set;
+  }, [currentIndex, pendingStates, stages]);
+
   const hasChanges = useMemo(() => {
     if (mttdDraft !== mttd) return true;
     if (!lifecycleTimestamps) return false;
     return Object.entries(draft).some(([key, val]) => {
-      if (pendingStates.has(key)) return false;
+      if (nonEditableStates.has(key)) return false;
       return val !== lifecycleTimestamps[key];
     });
-  }, [draft, lifecycleTimestamps, pendingStates, mttdDraft, mttd]);
+  }, [draft, lifecycleTimestamps, nonEditableStates, mttdDraft, mttd]);
 
   const enterEdit = useCallback(() => {
     const initialDraft: Record<string, string> = {};
@@ -123,7 +144,7 @@ export default function IncidentLifecyclePanel({
       if (lifecycleTimestamps) {
         for (const stage of stages) {
           const key = stage.key;
-          if (pendingStates.has(key)) continue;
+          if (nonEditableStates.has(key)) continue;
           const newVal = draft[key];
           const oldVal = lifecycleTimestamps[key];
           if (newVal !== undefined && newVal !== oldVal) {
@@ -140,22 +161,12 @@ export default function IncidentLifecyclePanel({
     } finally {
       setIsSaving(false);
     }
-  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp, pendingStates, mttdDraft, mttd, onUpdateMetadata]);
+  }, [draft, lifecycleTimestamps, stages, onUpdateTimestamp, nonEditableStates, mttdDraft, mttd, onUpdateMetadata]);
 
   const updateDraft = useCallback((key: string, value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
   }, []);
 
-  const totalStages = stages.length;
-  const currentState = incident?.state ?? "";
-  const configuredCurrentIndex = stages.findIndex((stage) => stage.key === currentState);
-  const lastRecordedIndex = stages.reduce(
-    (lastIndex, stage, index) => (stage.timestamp ? index : lastIndex),
-    -1
-  );
-  const currentIndex = configuredCurrentIndex >= 0 ? configuredCurrentIndex : lastRecordedIndex;
-  const activeStageIndex = currentIndex >= 0 ? currentIndex : 0;
-  const activeBoundaryIndex = Math.min(activeStageIndex + 1, totalStages);
   const lifecycleGridStyle = {
     "--lifecycle-stage-count": Math.max(totalStages, 1),
     "--lifecycle-track-min-width": `${Math.max(totalStages, 1) * 180 + Math.max(totalStages - 1, 0) * 12}px`,
@@ -242,7 +253,7 @@ export default function IncidentLifecyclePanel({
               const key = stage.key;
               const isFuture = currentIndex >= 0 ? index > currentIndex : !stage.timestamp;
               const isCurrent = index === activeStageIndex;
-              const isPending = isFuture || pendingStates.has(key);
+              const isTimingEditable = !nonEditableStates.has(key);
               const editValue = isEditing
                 ? (draft[key] ?? lifecycleTimestamps?.[key] ?? "")
                 : "";
@@ -255,9 +266,9 @@ export default function IncidentLifecyclePanel({
                   durationFromPrev={computeDurationFromPrev(stages, index)}
                   isEditing={isEditing}
                   editValue={editValue ?? ""}
-                  isPending={isPending}
                   isFuture={isFuture}
                   isCurrent={isCurrent}
+                  isTimingEditable={isTimingEditable}
                   onEditChange={(value) => {
                     updateDraft(key, value);
                   }}

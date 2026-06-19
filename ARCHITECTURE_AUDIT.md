@@ -1796,14 +1796,12 @@ initial_state: investigating
 states:
   - investigating
   - mitigating
-  - monitoring
   - resolved
   - closed (is_terminal: true)
 
 transitions:
   investigating → mitigating (timing: mitigated_at)
-  mitigating → monitoring (timing: monitored_at)
-  monitoring → resolved (timing: resolved_at)
+  mitigating → resolved (timing: resolved_at)
   resolved → closed (timing: closed_at)
     rules:
       - rca_approved
@@ -1812,14 +1810,12 @@ transitions:
 
 timing_labels:
   mitigated_at: MTTM
-  monitored_at: MTTS
   resolved_at: MTTR
   closed_at: MTTC
 
 ticket_status_mapping:
   investigating: In Progress
   mitigating: In Progress
-  monitoring: In Review
   resolved: Documentation
   closed: Done
 ```

@@ -94,8 +94,6 @@ states:
     label: Investigating
   - name: mitigating
     label: Mitigating
-  - name: monitoring
-    label: Monitoring
   - name: resolved
     label: Resolved
   - name: closed
@@ -106,7 +104,7 @@ transitions:
   - from: investigating
     to: mitigating
     timing_key: mitigated_at
-  - from: monitoring
+  - from: mitigating
     to: resolved
     timing_key: resolved_at
   - from: resolved

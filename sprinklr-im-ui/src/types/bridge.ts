@@ -13,6 +13,8 @@ export interface Bridge {
   url: string;
   metadata: Record<string, unknown>;
   createdAt: string;
+  startedAt: string;
+  endedAt?: string;
   title: string;
   active: boolean;
   participants: BridgeParticipant[];

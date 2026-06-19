@@ -55,7 +55,7 @@ export {
 } from "../api/endpoints/rca";
 
 export {
-  createActionItems,
+  createActionItem,
   listActionItems,
   updateActionItem,
 } from "../api/endpoints/actionItems";

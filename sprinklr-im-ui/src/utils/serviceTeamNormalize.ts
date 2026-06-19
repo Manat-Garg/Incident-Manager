@@ -1,4 +1,4 @@
-import { SelectOption } from "../../features/incident-form/hooks/useFormOptions";
+import { SelectOption } from "../features/incident-form/hooks/useFormOptions";
 
 const serviceKeyToLabel = new Map<string, string>();
 const serviceLabelToKey = new Map<string, string>();

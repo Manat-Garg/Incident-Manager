@@ -706,9 +706,16 @@ func buildRCACommentADF(incident *models.Incident, rca *models.RCA) map[string]i
 	}
 	content = appendADFCommentParagraph(content, header)
 
-	// Approved by
-	if rca.ApprovedBy != "" {
-		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved by: %s", rca.ApprovedBy))
+	// Approved by — attribute to the approver's display name, including their
+	// email in parentheses when both are available (mirrors the note format).
+	approver := rca.ApprovedByName
+	if approver == "" {
+		approver = rca.ApprovedBy
+	} else if rca.ApprovedBy != "" {
+		approver = fmt.Sprintf("%s (%s)", rca.ApprovedByName, rca.ApprovedBy)
+	}
+	if approver != "" {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved by: %s", approver))
 	}
 	if rca.ApprovedAt != nil {
 		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved at: %s", rca.ApprovedAt.Format("2006-01-02 15:04:05 MST")))

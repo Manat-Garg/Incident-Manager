@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -36,6 +37,16 @@ const (
 // (not a failure). handleJob treats it as a no-op: no attempt increment, no
 // backoff, no completion.
 var errDeferRetry = fmt.Errorf("job deferred")
+
+// errPermanent marks a failure that will never succeed on retry (e.g. malformed
+// job metadata, unknown job type). handleJob dead-letters these immediately
+// instead of burning the full MaxAttempts with exponential backoff.
+var errPermanent = errors.New("permanent job failure")
+
+// permanentf wraps a formatted message as a permanent (non-retryable) error.
+func permanentf(format string, args ...any) error {
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, args...), errPermanent)
+}
 
 type IntegrationWorker struct {
 	db       *gorm.DB
@@ -298,11 +309,11 @@ func (w *IntegrationWorker) handleJob(
 	case "note.create":
 		err = w.handleNoteCreate(jobCtx, job)
 
+	case "rca.approved":
+		err = w.handleRCAApproved(jobCtx, job)
+
 	default:
-		err = fmt.Errorf(
-			"unknown job type: %s",
-			job.Type,
-		)
+		err = permanentf("unknown job type: %s", job.Type)
 	}
 
 	// ------------------------------------------------------------
@@ -323,10 +334,13 @@ func (w *IntegrationWorker) handleJob(
 		job.LastError = err.Error()
 
 		// --------------------------------------------------------
-		// Exhausted Retries
+		// Permanent failure or exhausted retries → dead-letter.
+		// Permanent errors (malformed metadata, unknown job type) can never
+		// succeed, so we fail them immediately rather than retrying.
 		// --------------------------------------------------------
 
-		if job.Attempts >= MaxAttempts {
+		permanent := errors.Is(err, errPermanent)
+		if permanent || job.Attempts >= MaxAttempts {
 
 			saveErr := w.db.
 				Model(job).
@@ -346,8 +360,13 @@ func (w *IntegrationWorker) handleJob(
 				)
 			}
 
+			reason := "retries exhausted"
+			if permanent {
+				reason = "permanent failure (not retried)"
+			}
 			log.Printf(
-				"job permanently failed: job_id=%s attempts=%d err=%v",
+				"job dead-lettered (%s): job_id=%s attempts=%d err=%v",
+				reason,
 				job.ID,
 				job.Attempts,
 				err,
@@ -866,4 +885,65 @@ func (w *IntegrationWorker) handleNoteCreate(
 	}
 
 	return plugin.OnNoteCreated(ctx, &incident, &note)
+}
+
+func (w *IntegrationWorker) handleRCAApproved(
+	ctx context.Context,
+	job *models.IntegrationJob,
+) error {
+
+	if job.Metadata == nil {
+		return permanentf("missing metadata in rca.approved job")
+	}
+
+	rcaIDStr, ok := job.Metadata["rca_id"].(string)
+	if !ok {
+		return permanentf("invalid rca_id in job metadata")
+	}
+
+	rcaID, err := uuid.Parse(rcaIDStr)
+	if err != nil {
+		return permanentf("invalid rca_id format: %s", rcaIDStr)
+	}
+
+	var rca models.RCA
+	if err := w.db.First(&rca, "id = ?", rcaID).Error; err != nil {
+		return err
+	}
+
+	// Idempotency guard: the job queue is at-least-once, so a retry can occur
+	// after the comment was already posted (e.g. the post succeeded but the
+	// job-status commit failed). Skip if we've already recorded the post.
+	if rca.JiraCommentPostedAt != nil {
+		return nil
+	}
+
+	var incident models.Incident
+	if err := w.db.Preload("Tickets").
+		First(&incident, "id = ?", rca.IncidentID).Error; err != nil {
+		return err
+	}
+
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+
+	if err := plugin.OnRCAApproved(ctx, &incident, &rca); err != nil {
+		return err
+	}
+
+	// Record the post in its own committed write — independent of the worker's
+	// later job-status commit — so a subsequent retry sees the marker and skips.
+	now := time.Now()
+	if err := w.db.Model(&models.RCA{}).
+		Where("id = ?", rca.ID).
+		Update("jira_comment_posted_at", now).Error; err != nil {
+		// The comment is already posted; failing to persist the marker only
+		// risks a duplicate on retry. Log and treat the job as done.
+		slog.Error("failed to mark RCA Jira comment as posted",
+			"rca_id", rca.ID, "error", err)
+	}
+
+	return nil
 }

@@ -21,9 +21,14 @@ type EntraClaims struct {
 type rawClaims struct {
 	OID    string   `json:"oid"`
 	Email  string   `json:"email"`
-	Name   string   `json:"name"`
-	Groups []string `json:"groups"`
-	Scope  string   `json:"scp"`
+	UPN    string   `json:"upn"`
+	// Entra v2 access tokens usually omit the "email" claim and carry the
+	// address in preferred_username (or upn). We fall back to these so the
+	// user always has a stable email identity for stakeholder/owner matching.
+	PreferredUsername string   `json:"preferred_username"`
+	Name              string   `json:"name"`
+	Groups            []string `json:"groups"`
+	Scope             string   `json:"scp"`
 }
 
 var (
@@ -132,9 +137,29 @@ func ParseEntraClaims(tokenString string) (*EntraClaims, error) {
 	}
 
 	// - STEP 3: Build safe claims object
+	// Resolve email with a fallback chain: email → preferred_username → upn.
+	// Entra v2 access tokens commonly omit "email" and put the address in
+	// preferred_username/upn; without this fallback user_email is blank and
+	// email-based stakeholder/owner matching silently fails.
+	//
+	// Only accept a fallback that is email/UPN-shaped (contains "@") so we never
+	// populate Email with a bare username. Note: guest users can yield a UPN
+	// form like "foo_ext#EXT#@tenant.onmicrosoft.com" — not a conventional
+	// email, but a stable identifier that still matches consistently across
+	// our Entra-sourced stakeholder records.
+	email := rc.Email
+	if email == "" {
+		for _, candidate := range []string{rc.PreferredUsername, rc.UPN} {
+			if strings.Contains(candidate, "@") {
+				email = candidate
+				break
+			}
+		}
+	}
+
 	claims := &EntraClaims{
 		OID:    rc.OID,
-		Email:  rc.Email,
+		Email:  email,
 		Name:   rc.Name,
 		Groups: rc.Groups,
 	}

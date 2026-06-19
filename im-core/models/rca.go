@@ -38,6 +38,12 @@ type RCA struct {
 	// ApprovedAt is the timestamp when the RCA was approved.
 	ApprovedAt *time.Time `json:"approved_at,omitempty"`
 
+	// JiraCommentPostedAt records when the approved-RCA comment was posted to
+	// Jira. The integration job queue is at-least-once, so this marker lets the
+	// handler skip re-posting if a retry occurs after the comment already went
+	// out (e.g. the job-status commit failed post-publish).
+	JiraCommentPostedAt *time.Time `json:"jira_comment_posted_at,omitempty"`
+
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

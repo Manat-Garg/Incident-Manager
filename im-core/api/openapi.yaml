@@ -90,7 +90,20 @@ paths:
           required: true
           schema:
             type: string
-            enum: [services, teams, severities, customers, environments, regions, sources, causes, solutions, components, stakeholders]
+            enum:
+              [
+                services,
+                teams,
+                severities,
+                customers,
+                environments,
+                regions,
+                sources,
+                causes,
+                solutions,
+                components,
+                stakeholders,
+              ]
       responses:
         "200":
           description: Form options for the requested category
@@ -129,7 +142,6 @@ paths:
         - in: query
           name: days
           schema: { type: integer, minimum: 1 }
-          description: Aggregation window in days (default: 30)
       responses:
         "200":
           description: Dashboard data

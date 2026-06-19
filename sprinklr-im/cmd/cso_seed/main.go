@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/sprinklr/im-core/models"
 	"github.com/sprinklr/sprinklr-im/db"
@@ -21,6 +22,7 @@ func main() {
 	demoMode := flag.Bool("demo-mode", false, "boolean, synthesize missing demo-friendly data")
 	limit := flag.Int("limit", 0, "optional max rows to process")
 	batchID := flag.String("batch-id", "", "optional import batch ID; generate UUID if missing")
+	importBotUUID := flag.String("import-bot-uuid", "", "optional UUID to stamp imported incidents and child records; defaults to CSO_SEED_IMPORT_BOT_UUID or a deterministic cso_seed bot UUID")
 	commentsLimit := flag.Int("comments-limit", 5, "default 5, max comments imported per incident")
 	flag.Parse()
 
@@ -37,6 +39,11 @@ func main() {
 	_ = godotenv.Load(".env.local")
 	if err := godotenv.Load(".env"); err != nil {
 		log.Fatal(err)
+	}
+
+	botUUID, err := resolveImportBotUUID(*importBotUUID, os.Getenv("CSO_SEED_IMPORT_BOT_UUID"))
+	if err != nil {
+		log.Fatalf("invalid import bot UUID: %v", err)
 	}
 
 	var dbConn *gorm.DB
@@ -65,6 +72,7 @@ func main() {
 		DemoMode:      *demoMode,
 		Limit:         *limit,
 		JiraBaseURL:   os.Getenv("JIRA_BASE_URL"),
+		ImportBotUUID: botUUID,
 		BatchID:       *batchID,
 		CommentsLimit: *commentsLimit,
 	}
@@ -77,4 +85,14 @@ func main() {
 	if summary.Failed > 0 {
 		os.Exit(1)
 	}
+}
+
+func resolveImportBotUUID(flagValue, envValue string) (uuid.UUID, error) {
+	if flagValue != "" {
+		return uuid.Parse(flagValue)
+	}
+	if envValue != "" {
+		return uuid.Parse(envValue)
+	}
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte("sprinklr-im/cso_seed/import-bot")), nil
 }

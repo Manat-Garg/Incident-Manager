@@ -4457,7 +4457,7 @@ h4 {
 .lifecycle-card-edit {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
 }
@@ -4480,6 +4480,8 @@ h4 {
   font-size: 11px;
   color: var(--text-soft);
   font-style: italic;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 /* Metrics */
@@ -6000,11 +6002,21 @@ h4 {
   gap: 10px;
 }
 
+.incident-detail .lifecycle-panel .lifecycle-card.editing.lifecycle-card-locked {
+  gap: 6px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
 .incident-detail .lifecycle-panel .lifecycle-card-header {
   gap: 10px;
   min-height: 58px;
   align-items: flex-start;
   align-content: flex-start;
+}
+
+.incident-detail .lifecycle-panel .lifecycle-card.editing.lifecycle-card-locked .lifecycle-card-header {
+  min-height: 34px;
 }
 
 .incident-detail .lifecycle-panel .lifecycle-card-badge,

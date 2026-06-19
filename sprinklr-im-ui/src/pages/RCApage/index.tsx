@@ -114,7 +114,11 @@ export default function RCAPage() {
   const hasTimeline = stateTimings.length > 0;
 
   // Real action items from incident metadata extended details
-  const causes: string[] = (incident as Record<string, unknown>)?.metadata?.extended_details?.causes ?? [];
+  const incidentWithMetadata = incident as (typeof incident & {
+    metadata?: { extended_details?: { causes?: string[] } };
+  });
+  const incidentMetadata = incidentWithMetadata?.metadata;
+  const causes: string[] = incidentMetadata?.extended_details?.causes ?? [];
   const hasCauses = Array.isArray(causes) && causes.length > 0;
 
   return (

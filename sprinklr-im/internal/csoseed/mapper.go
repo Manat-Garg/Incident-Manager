@@ -31,29 +31,7 @@ type MappedRow struct {
 	State             string
 	Service           string
 	Team              string
-	Environment       string
-	DetectedAt        *time.Time
-	MitigatedAt       *time.Time
-	ResolvedAt        *time.Time
-	IncidentStartAt   *time.Time
-	IncidentEndAt     *time.Time
 	ClosedAt          *time.Time
-	Assignee          string
-	Reporter          string
-	Cause             string
-	RootCause         string
-	Mitigation        string
-	Prevention        string
-	ImpactSummary     string
-	AffectedRegions   []string
-	AffectedServices  []string
-	Components        []string
-	MTTD              string
-	MTTR              string
-	MTTM              string
-	CustomerImpact    bool
-	SLABreach         bool
-	Source            string
 	ExternalTicketURL string
 	CreatedAt         *time.Time
 	UpdatedAt         *time.Time
@@ -146,68 +124,32 @@ func mapRow(row map[string]string, opts MapOptions) (*MappedRow, []string, []str
 
 	// Team: exact column only, no fallback, empty if missing
 	m.Team = strings.TrimSpace(getFirst(row, "Team", "Custom field (Team)"))
-	m.Environment = normalizeEnvironment(getFirst(row, "Environment", "Env", "Custom field (Environment)", "Custom field (Environment - Ops)"))
-	m.Cause = normalizeCause(getFirst(row, "Cause", "Root Cause Category", "Failure Cause", "Custom field (Cause)", "Custom field (Root Cause Category)"))
-	m.RootCause = strings.TrimSpace(getFirst(row, "Root Cause", "RootCause", "Custom field (Root Cause)", "Custom field (Root Cause Analysis)"))
-	m.Mitigation = strings.TrimSpace(getFirst(row, "Mitigation", "Mitigation Steps", "Custom field (Mitigation Plan)"))
-	m.Prevention = strings.TrimSpace(getFirst(row, "Prevention", "Prevention Steps", "Preventive Action", "Custom field (What are we doing to prevent it in future ?)"))
-	m.ImpactSummary = strings.TrimSpace(getFirst(row, "Impact Summary", "Impact", "Business Impact", "Custom field (Impact Summary)", "Custom field (Customer Impact Details)"))
-	m.Assignee = extractEmail(strings.TrimSpace(getFirst(row, "Assignee")))
-	m.Reporter = extractEmail(strings.TrimSpace(getFirst(row, "Reporter")))
 
 	// Timestamps
-	m.DetectedAt, _ = parseTimestamp(getFirst(row, "Detected At", "DetectedAt", "Detected", "Custom field (Date / Time Reported)"))
-	m.MitigatedAt, _ = parseTimestamp(getFirst(row, "Mitigated At", "MitigatedAt", "Custom field (Date / Time Contained)", "Custom field (Date / Time Remediated)"))
-	m.ResolvedAt, _ = parseTimestamp(getFirst(row, "Resolved At", "ResolvedAt", "Resolved"))
-	m.IncidentStartAt, _ = parseTimestamp(getFirst(row, "Incident Start", "IncidentStart", "Start Time"))
-	m.IncidentEndAt, _ = parseTimestamp(getFirst(row, "Incident End", "IncidentEnd", "End Time"))
 	m.CreatedAt, _ = parseTimestamp(getFirst(row, "Custom field (Date / Time Reported)", "Date / Time Reported", "Created", "Issue Created", "Created Date"))
 	m.UpdatedAt, _ = parseTimestamp(getFirst(row, "Updated", "Issue Updated", "Updated Date"))
 	m.ClosedAt = closedAt
-
-	// MTD/MTTR/MTTM
-	m.MTTD = computeMTTD(row, m.DetectedAt)
-	if mttrStr := getFirst(row, "MTTR", "Mean Time To Resolve"); mttrStr != "" {
-		if d, err := parseDuration(mttrStr); err == nil {
-			m.MTTR = d
-		}
-	}
-	if mttmStr := getFirst(row, "MTTM", "Mean Time To Mitigate"); mttmStr != "" {
-		if d, err := parseDuration(mttmStr); err == nil {
-			m.MTTM = d
-		}
-	}
-
-	// Flags
-	m.CustomerImpact = parseBoolLike(getFirst(row, "Customer Impact", "CustomerImpact", "Custom field (Customer Impact)"))
-	m.SLABreach = parseBoolLike(getFirst(row, "SLA Breach", "SLABreach", "SLA Breached"))
-	m.Source = normalizeSource(getFirst(row, "Source", "Origin", "Incident Source", "Custom field (Source of Request)"))
-
-	// Lists
-	m.AffectedRegions = splitList(getFirst(row, "Affected Regions", "AffectedRegions", "Regions", "Custom field (Region)", "Custom field (Customer Region)"))
-	m.AffectedServices = splitList(getFirst(row, "Affected Services", "AffectedServices", "Custom field (Affected Service)", "Custom field (Affected services)"))
-	m.Components = splitList(getFirst(row, "Components", "Affected Components", "Component", "Custom field (Component)", "Custom field (Affected Component)"))
 
 	// External ticket URL
 	m.ExternalTicketURL = buildJiraURL(opts.JiraBaseURL, issueKey)
 
 	// Extended details - direct mapping from CSV columns with schema enforcement
-	m.ExtendedDetails = buildExtendedDetails(row, opts)
+	m.ExtendedDetails = buildExtendedDetails(row)
 
 	// Child records (no notes)
-	m.URLs = buildURLs(row, opts)
-	m.Bridges = buildBridges(row, opts, issueKey)
-	m.Stakeholders = buildStakeholders(row, opts)
+	m.URLs = buildURLs(row)
+	m.Bridges = buildBridges(row, issueKey)
+	m.Stakeholders = buildStakeholders(row)
 	m.RCA = buildRCA(row, opts)
-	m.StateTimings = buildStateTimings(row, opts)
-	m.TimelineEntries = buildTimelineEntries(row, opts)
+	m.StateTimings = buildStateTimings(row)
+	m.TimelineEntries = buildTimelineEntries(row)
 
 	return m, warnings, errors
 }
 
 // buildExtendedDetails maps ONLY the exact specified CSV columns into
 // metadata.extended_details. No dumping of all raw CSV fields.
-func buildExtendedDetails(row map[string]string, opts MapOptions) map[string]interface{} {
+func buildExtendedDetails(row map[string]string) map[string]interface{} {
 	details := make(map[string]interface{})
 
 	// String fields - direct schema key or the exact Jira export column.
@@ -230,7 +172,7 @@ func buildExtendedDetails(row map[string]string, opts MapOptions) map[string]int
 	return normalizeExtendedDetails(details)
 }
 
-func buildURLs(row map[string]string, opts MapOptions) []URLData {
+func buildURLs(row map[string]string) []URLData {
 	var urls []URLData
 
 	// Field -> title mapping for known URL fields (includes Jira custom field variants)
@@ -367,7 +309,7 @@ func dedupeURLData(urls []URLData) []URLData {
 	return result
 }
 
-func buildBridges(row map[string]string, opts MapOptions, issueKey string) []BridgeData {
+func buildBridges(row map[string]string, issueKey string) []BridgeData {
 	var bridges []BridgeData
 	seen := make(map[string]struct{})
 
@@ -458,7 +400,7 @@ func isZoomURL(url string) bool {
 	return strings.Contains(l, "zoom.us") || strings.Contains(l, "zoom.com")
 }
 
-func buildStakeholders(row map[string]string, opts MapOptions) []StakeholderData {
+func buildStakeholders(row map[string]string) []StakeholderData {
 	var stakeholders []StakeholderData
 	seen := make(map[string]struct{})
 
@@ -536,7 +478,7 @@ func buildRCA(row map[string]string, opts MapOptions) *RCAData {
 	return rca
 }
 
-func buildStateTimings(row map[string]string, opts MapOptions) []StateTimingData {
+func buildStateTimings(row map[string]string) []StateTimingData {
 	var timings []StateTimingData
 
 	if reported, _ := parseTimestamp(getFirst(row, "Custom field (Date / Time Reported)", "Date / Time Reported", "Created", "Issue Created", "Created Date")); reported != nil {
@@ -548,7 +490,7 @@ func buildStateTimings(row map[string]string, opts MapOptions) []StateTimingData
 
 	if mitigated, _ := parseTimestamp(getFirst(row, "Mitigated At", "MitigatedAt", "Custom field (Date / Time Contained)", "Custom field (Date / Time Remediated)")); mitigated != nil {
 		timings = append(timings, StateTimingData{
-			State:     "mitigated",
+			State:     "mitigating",
 			EnteredAt: *mitigated,
 		})
 	}
@@ -574,7 +516,7 @@ func buildStateTimings(row map[string]string, opts MapOptions) []StateTimingData
 	return timings
 }
 
-func buildTimelineEntries(row map[string]string, opts MapOptions) []TimelineEntryData {
+func buildTimelineEntries(row map[string]string) []TimelineEntryData {
 	var entries []TimelineEntryData
 
 	eventTypes := []struct {

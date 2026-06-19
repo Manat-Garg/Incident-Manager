@@ -26,6 +26,13 @@ type ImportOptions struct {
 	CommentsLimit int
 }
 
+func withImportBotUUID(opts ImportOptions) ImportOptions {
+	if opts.ImportBotUUID == uuid.Nil {
+		opts.ImportBotUUID = uuid.NewSHA1(uuid.NameSpaceURL, []byte("sprinklr-im/cso_seed/import-bot"))
+	}
+	return opts
+}
+
 // ImportSummary holds the aggregate result of an import run.
 type ImportSummary struct {
 	BatchID             string `json:"batch_id"`
@@ -62,16 +69,16 @@ type RowResult struct {
 	CreatedIncidentID *string  `json:"created_incident_id,omitempty"`
 	DisplayID         string   `json:"display_id,omitempty"`
 
-	TicketsCreated         int `json:"_"`
-	StateTimingsCreated    int `json:"_"`
-	RCAsCreated            int `json:"_"`
-	StakeholdersCreated    int `json:"_"`
-	ImportantURLsCreated   int `json:"_"`
-	BridgesCreated         int `json:"_"`
-	TimelineEntriesCreated int `json:"_"`
-	ActionItemsCreated     int `json:"_"`
-	ActionItemsUpdated     int `json:"_"`
-	ActionItemsSkipped     int `json:"_"`
+	TicketsCreated         int `json:"-"`
+	StateTimingsCreated    int `json:"-"`
+	RCAsCreated            int `json:"-"`
+	StakeholdersCreated    int `json:"-"`
+	ImportantURLsCreated   int `json:"-"`
+	BridgesCreated         int `json:"-"`
+	TimelineEntriesCreated int `json:"-"`
+	ActionItemsCreated     int `json:"-"`
+	ActionItemsUpdated     int `json:"-"`
+	ActionItemsSkipped     int `json:"-"`
 }
 
 type classifiedRow struct {
@@ -81,6 +88,8 @@ type classifiedRow struct {
 
 // Import reads the CSV and processes each row as a parent incident.
 func Import(db *gorm.DB, csvPath string, opts ImportOptions) (*ImportSummary, error) {
+	opts = withImportBotUUID(opts)
+
 	f, err := os.Open(csvPath)
 	if err != nil {
 		return nil, fmt.Errorf("open csv: %w", err)
@@ -192,6 +201,8 @@ func applyRowResult(summary *ImportSummary, res RowResult, opts ImportOptions) {
 }
 
 func processRow(db *gorm.DB, rowNum int, row map[string]string, opts ImportOptions, mapOpts MapOptions) RowResult {
+	opts = withImportBotUUID(opts)
+	mapOpts.ImportBotUUID = opts.ImportBotUUID
 	res := RowResult{RowNumber: rowNum}
 
 	issueKey := getFirst(row, "Issue key", "issue_key", "issuekey", "key")
@@ -283,45 +294,66 @@ func processRow(db *gorm.DB, rowNum int, row map[string]string, opts ImportOptio
 		}
 	}
 
-	if err := createStateTimings(tx, incident.ID, mapped, opts); err != nil {
+	ownedIDs := newImportOwnedChildIDs(opts.BatchID)
+
+	stateTimingIDs, err := createStateTimings(tx, incident.ID, mapped)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create state timings: %v", err))
 		return res
 	}
+	ownedIDs.StateTimingIDs = stateTimingIDs
 
-	if err := createTimelineEntries(tx, incident.ID, mapped, opts); err != nil {
+	timelineEntryIDs, err := createTimelineEntries(tx, incident.ID, mapped, opts)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create timeline entries: %v", err))
 		return res
 	}
+	ownedIDs.TimelineEntryIDs = timelineEntryIDs
 
-	if err := createRCA(tx, incident.ID, mapped, opts); err != nil {
+	rcaIDs, err := createRCA(tx, incident.ID, mapped)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create rca: %v", err))
 		return res
 	}
+	ownedIDs.RCAIDs = rcaIDs
 
-	if err := createStakeholders(tx, incident.ID, mapped, opts); err != nil {
+	stakeholderIDs, err := createStakeholders(tx, incident.ID, mapped, opts)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create stakeholders: %v", err))
 		return res
 	}
+	ownedIDs.StakeholderIDs = stakeholderIDs
 
-	if err := createImportantURLs(tx, incident.ID, mapped, opts); err != nil {
+	importantURLIDs, err := createImportantURLs(tx, incident.ID, mapped)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create important urls: %v", err))
 		return res
 	}
+	ownedIDs.ImportantURLIDs = importantURLIDs
 
-	if err := createBridges(tx, incident.ID, mapped, opts); err != nil {
+	bridgeIDs, err := createBridges(tx, incident.ID, mapped, opts)
+	if err != nil {
 		tx.Rollback()
 		res.Result = "failed"
 		res.Errors = append(res.Errors, fmt.Sprintf("create bridges: %v", err))
+		return res
+	}
+	ownedIDs.BridgeIDs = bridgeIDs
+
+	if err := saveImportOwnedChildIDs(tx, incident.ID, ownedIDs); err != nil {
+		tx.Rollback()
+		res.Result = "failed"
+		res.Errors = append(res.Errors, fmt.Sprintf("save import ownership: %v", err))
 		return res
 	}
 
@@ -355,6 +387,7 @@ func isSubtaskRow(row map[string]string) bool {
 }
 
 func processSubtaskRow(db *gorm.DB, rowNum int, row map[string]string, opts ImportOptions, parentIncidentIDs map[string]uuid.UUID) RowResult {
+	opts = withImportBotUUID(opts)
 	res := RowResult{
 		RowNumber: rowNum,
 		IssueKey:  getFirst(row, "Issue key", "issue_key", "issuekey", "key"),
@@ -443,6 +476,7 @@ func findIncidentByJiraTicket(db *gorm.DB, issueKey string) (*models.Incident, e
 }
 
 func upsertActionItem(db *gorm.DB, incidentID uuid.UUID, row map[string]string, opts ImportOptions) (bool, bool, bool, error) {
+	opts = withImportBotUUID(opts)
 	issueKey := getFirst(row, "Issue key", "issue_key", "issuekey", "key")
 	externalTicketURL := buildJiraURL(opts.JiraBaseURL, issueKey)
 	actionItem := models.ActionItem{
@@ -548,6 +582,9 @@ func upsertIncident(db *gorm.DB, m *MappedRow, existing *models.Incident, opts I
 		"imported_at":       now.Format(time.RFC3339),
 		"extended_details":  m.ExtendedDetails,
 	}
+	if existing != nil {
+		preserveImportOwnedChildIDs(meta, existing.Metadata)
+	}
 
 	stateTimingsJSON := make(map[string]interface{})
 	for _, st := range m.StateTimings {
@@ -633,28 +670,106 @@ func upsertTicket(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOp
 }
 
 func deleteImportOwnedChildren(db *gorm.DB, incidentID uuid.UUID) error {
-	if err := db.Where("incident_id = ?", incidentID).Delete(&models.StateTiming{}).Error; err != nil {
+	ownedIDs, err := loadImportOwnedChildIDs(db, incidentID)
+	if err != nil {
 		return err
 	}
-	if err := db.Where("incident_id = ? AND metadata->>'import_owned' = 'true'", incidentID).Delete(&models.TimelineEntry{}).Error; err != nil {
+	if err := deleteByIDs(db, incidentID, &models.StateTiming{}, ownedIDs.StateTimingIDs); err != nil {
 		return err
 	}
-	if err := db.Where("incident_id = ?", incidentID).Delete(&models.RCA{}).Error; err != nil {
+	if err := deleteByIDs(db, incidentID, &models.TimelineEntry{}, ownedIDs.TimelineEntryIDs); err != nil {
 		return err
 	}
-	if err := db.Where("incident_id = ?", incidentID).Delete(&models.IncidentStakeholder{}).Error; err != nil {
+	if err := deleteByIDs(db, incidentID, &models.RCA{}, ownedIDs.RCAIDs); err != nil {
 		return err
 	}
-	if err := db.Where("incident_id = ?", incidentID).Delete(&models.ImportantURL{}).Error; err != nil {
+	if err := deleteByIDs(db, incidentID, &models.IncidentStakeholder{}, ownedIDs.StakeholderIDs); err != nil {
 		return err
 	}
-	if err := db.Where("incident_id = ?", incidentID).Delete(&models.Bridge{}).Error; err != nil {
+	if err := deleteByIDs(db, incidentID, &models.ImportantURL{}, ownedIDs.ImportantURLIDs); err != nil {
+		return err
+	}
+	if err := deleteByIDs(db, incidentID, &models.Bridge{}, ownedIDs.BridgeIDs); err != nil {
 		return err
 	}
 	return nil
 }
 
-func createStateTimings(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func importOwnedMetadata(opts ImportOptions, issueKey string) datatypes.JSONMap {
+	return datatypes.JSONMap{
+		"import_owned":     true,
+		"import_batch_id":  opts.BatchID,
+		"source_issue_key": issueKey,
+	}
+}
+
+const importOwnedChildrenMetadataKey = "cso_seed_import_owned_children"
+
+type importOwnedChildIDs struct {
+	BatchID          string   `json:"import_batch_id"`
+	StateTimingIDs   []string `json:"state_timing_ids"`
+	TimelineEntryIDs []string `json:"timeline_entry_ids"`
+	RCAIDs           []string `json:"rca_ids"`
+	StakeholderIDs   []string `json:"stakeholder_ids"`
+	ImportantURLIDs  []string `json:"important_url_ids"`
+	BridgeIDs        []string `json:"bridge_ids"`
+}
+
+func newImportOwnedChildIDs(batchID string) importOwnedChildIDs {
+	return importOwnedChildIDs{BatchID: batchID}
+}
+
+func preserveImportOwnedChildIDs(next, previous datatypes.JSONMap) {
+	if previous == nil {
+		return
+	}
+	if owned, ok := previous[importOwnedChildrenMetadataKey]; ok {
+		next[importOwnedChildrenMetadataKey] = owned
+	}
+}
+
+func loadImportOwnedChildIDs(db *gorm.DB, incidentID uuid.UUID) (importOwnedChildIDs, error) {
+	var incident models.Incident
+	if err := db.Select("metadata").First(&incident, "id = ?", incidentID).Error; err != nil {
+		return importOwnedChildIDs{}, err
+	}
+	return parseImportOwnedChildIDs(incident.Metadata[importOwnedChildrenMetadataKey]), nil
+}
+
+func parseImportOwnedChildIDs(raw interface{}) importOwnedChildIDs {
+	var owned importOwnedChildIDs
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return owned
+	}
+	if err := json.Unmarshal(b, &owned); err != nil {
+		return importOwnedChildIDs{}
+	}
+	return owned
+}
+
+func saveImportOwnedChildIDs(db *gorm.DB, incidentID uuid.UUID, owned importOwnedChildIDs) error {
+	var incident models.Incident
+	if err := db.Select("metadata").First(&incident, "id = ?", incidentID).Error; err != nil {
+		return err
+	}
+	meta := incident.Metadata
+	if meta == nil {
+		meta = datatypes.JSONMap{}
+	}
+	meta[importOwnedChildrenMetadataKey] = owned
+	return db.Model(&models.Incident{}).Where("id = ?", incidentID).Update("metadata", meta).Error
+}
+
+func deleteByIDs(db *gorm.DB, incidentID uuid.UUID, model interface{}, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return db.Where("incident_id = ? AND id IN ?", incidentID, ids).Delete(model).Error
+}
+
+func createStateTimings(db *gorm.DB, incidentID uuid.UUID, m *MappedRow) ([]string, error) {
+	var ids []string
 	for i, st := range m.StateTimings {
 		var exitedAt *time.Time
 		var durationSecs *float64
@@ -675,13 +790,15 @@ func createStateTimings(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts Im
 			UpdatedAt:       time.Now().UTC(),
 		}
 		if err := db.Create(&record).Error; err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, record.ID.String())
 	}
-	return nil
+	return ids, nil
 }
 
-func createTimelineEntries(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func createTimelineEntries(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) ([]string, error) {
+	var ids []string
 	for _, te := range m.TimelineEntries {
 		record := models.TimelineEntry{
 			ID:         uuid.New(),
@@ -690,18 +807,25 @@ func createTimelineEntries(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts
 			Message:    te.Message,
 			CreatedAt:  te.CreatedAt,
 			UpdatedAt:  te.CreatedAt,
-			Metadata:   datatypes.JSONMap{"import_owned": true},
+			Metadata:   importOwnedMetadata(opts, m.IssueKey),
 		}
 		if err := db.Create(&record).Error; err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, record.ID.String())
 	}
-	return nil
+	return ids, nil
 }
 
-func createRCA(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func createRCA(db *gorm.DB, incidentID uuid.UUID, m *MappedRow) ([]string, error) {
 	if m.RCA == nil {
-		return nil
+		return nil, nil
+	}
+	var existing models.RCA
+	if err := db.First(&existing, "incident_id = ?", incidentID).Error; err == nil {
+		return nil, nil
+	} else if err != gorm.ErrRecordNotFound {
+		return nil, err
 	}
 	content := map[string]interface{}{
 		"summary":             m.RCA.Summary,
@@ -718,11 +842,23 @@ func createRCA(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptio
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	return db.Create(&record).Error
+	if err := db.Create(&record).Error; err != nil {
+		return nil, err
+	}
+	return []string{record.ID.String()}, nil
 }
 
-func createStakeholders(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func createStakeholders(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) ([]string, error) {
+	var ids []string
 	for _, s := range m.Stakeholders {
+		var existing models.IncidentStakeholder
+		err := db.First(&existing, "incident_id = ? AND user_id = ?", incidentID, s.UserID).Error
+		if err == nil {
+			continue
+		}
+		if err != gorm.ErrRecordNotFound {
+			return nil, err
+		}
 		record := models.IncidentStakeholder{
 			ID:          uuid.New(),
 			IncidentID:  incidentID,
@@ -733,13 +869,15 @@ func createStakeholders(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts Im
 			AddedAt:     time.Now().UTC(),
 		}
 		if err := db.Create(&record).Error; err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, record.ID.String())
 	}
-	return nil
+	return ids, nil
 }
 
-func createImportantURLs(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func createImportantURLs(db *gorm.DB, incidentID uuid.UUID, m *MappedRow) ([]string, error) {
+	var ids []string
 	for _, u := range m.URLs {
 		record := models.ImportantURL{
 			ID:         uuid.New(),
@@ -750,13 +888,15 @@ func createImportantURLs(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts I
 			UpdatedAt:  time.Now().UTC(),
 		}
 		if err := db.Create(&record).Error; err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, record.ID.String())
 	}
-	return nil
+	return ids, nil
 }
 
-func createBridges(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) error {
+func createBridges(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportOptions) ([]string, error) {
+	var ids []string
 	for _, b := range m.Bridges {
 		record := models.Bridge{
 			ID:         uuid.New(),
@@ -764,14 +904,15 @@ func createBridges(db *gorm.DB, incidentID uuid.UUID, m *MappedRow, opts ImportO
 			Provider:   b.Provider,
 			ExternalID: b.ExternalID,
 			URL:        b.URL,
-			Metadata:   datatypes.JSONMap{},
+			Metadata:   importOwnedMetadata(opts, m.IssueKey),
 			CreatedAt:  time.Now().UTC(),
 		}
 		if err := db.Create(&record).Error; err != nil {
-			return err
+			return nil, err
 		}
+		ids = append(ids, record.ID.String())
 	}
-	return nil
+	return ids, nil
 }
 
 func printSummary(s *ImportSummary) {

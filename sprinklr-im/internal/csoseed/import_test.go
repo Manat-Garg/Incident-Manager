@@ -1,12 +1,14 @@
 package csoseed
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/sprinklr/im-core/models"
+	"gorm.io/datatypes"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -130,28 +132,6 @@ func TestNormalizeSeverity(t *testing.T) {
 		got := normalizeSeverity(c.in)
 		if got != c.want {
 			t.Errorf("normalizeSeverity(%q) = %q; want %q", c.in, got, c.want)
-		}
-	}
-}
-
-func TestNormalizeState(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"Open", "open"},
-		{"In Progress", "open"},
-		{"Mitigating", "open"},
-		{"Resolved", "resolved"},
-		{"Closed", "resolved"},
-		{"Done", "resolved"},
-		{"Cancelled", "cancelled"},
-		{"Mitigated", "mitigated"},
-		{"Root Caused", "root_caused"},
-	}
-	for _, c := range cases {
-		got := normalizeState(c.in)
-		if got != c.want {
-			t.Errorf("normalizeState(%q) = %q; want %q", c.in, got, c.want)
 		}
 	}
 }
@@ -1251,6 +1231,7 @@ func TestStateTimingsUseJiraAliasesAndSort(t *testing.T) {
 		"summary":                           "Timing alias test",
 		"status":                            "Done",
 		"created":                           "2026-01-10T10:00:00Z",
+		"mitigated at":                      "2026-01-10T11:00:00Z",
 		"resolved":                          "2026-01-10T12:00:00Z",
 		"custom field (date / time closed)": "2026-01-10T14:00:00Z",
 	}
@@ -1264,7 +1245,7 @@ func TestStateTimingsUseJiraAliasesAndSort(t *testing.T) {
 	for _, timing := range m.StateTimings {
 		got = append(got, timing.State)
 	}
-	want := []string{"investigating", "resolved", "closed"}
+	want := []string{"investigating", "mitigating", "resolved", "closed"}
 	if len(got) != len(want) {
 		t.Fatalf("states = %v; want %v", got, want)
 	}
@@ -1553,16 +1534,202 @@ func TestImplicitFieldsDoNotCreateActionItems(t *testing.T) {
 	}
 }
 
+func TestRowResultMarshalOmitsInternalCounters(t *testing.T) {
+	payload, err := json.Marshal(RowResult{
+		RowNumber:              2,
+		IssueKey:               "CSO-800",
+		Result:                 "success",
+		TicketsCreated:         1,
+		StateTimingsCreated:    2,
+		RCAsCreated:            1,
+		StakeholdersCreated:    1,
+		ImportantURLsCreated:   1,
+		BridgesCreated:         1,
+		TimelineEntriesCreated: 1,
+		ActionItemsCreated:     1,
+	})
+	if err != nil {
+		t.Fatalf("marshal row result: %v", err)
+	}
+	if strings.Contains(string(payload), "tickets_created") || strings.Contains(string(payload), "state_timings_created") {
+		t.Fatalf("internal counters leaked into JSON: %s", payload)
+	}
+}
+
+func TestImportUsesNonNilBotUUIDForAuditFields(t *testing.T) {
+	db := newImportTestDB(t)
+	row := map[string]string{
+		"issue key":    "CSO-801",
+		"summary":      "Audit owner test",
+		"created":      "2026-01-10T10:00:00Z",
+		"stakeholders": "owner@example.com",
+	}
+
+	res := processRow(db, 2, row, ImportOptions{Mode: "import"}, MapOptions{})
+	if res.Result != "success" {
+		t.Fatalf("result = %+v; want success", res)
+	}
+
+	var incident models.Incident
+	if err := db.First(&incident, "display_id = ?", "CSO-801").Error; err != nil {
+		t.Fatalf("incident not found: %v", err)
+	}
+	if incident.CreatedBy == uuid.Nil {
+		t.Fatal("incident CreatedBy must not be uuid.Nil")
+	}
+
+	var stakeholder models.IncidentStakeholder
+	if err := db.First(&stakeholder, "incident_id = ?", incident.ID).Error; err != nil {
+		t.Fatalf("stakeholder not found: %v", err)
+	}
+	if stakeholder.AddedBy == "" || stakeholder.AddedBy == uuid.Nil.String() {
+		t.Fatalf("stakeholder AddedBy = %q; want non-nil UUID", stakeholder.AddedBy)
+	}
+
+	actionRes := processSubtaskRow(db, 3, map[string]string{
+		"issue key":  "CSO-802",
+		"issue type": "Sub-task",
+		"parent key": "CSO-801",
+		"summary":    "Follow up",
+	}, ImportOptions{Mode: "import"}, map[string]uuid.UUID{"CSO-801": incident.ID})
+	if actionRes.Result != "success" {
+		t.Fatalf("action result = %+v; want success", actionRes)
+	}
+	var item models.ActionItem
+	if err := db.First(&item, "incident_id = ? AND external_ticket_id = ?", incident.ID, "CSO-802").Error; err != nil {
+		t.Fatalf("action item not found: %v", err)
+	}
+	if item.CreatedBy == uuid.Nil || item.UpdatedBy == uuid.Nil {
+		t.Fatalf("action item audit fields must not be uuid.Nil: created=%s updated=%s", item.CreatedBy, item.UpdatedBy)
+	}
+}
+
+func TestReimportDeletesOnlyImportOwnedChildren(t *testing.T) {
+	db := newImportTestDB(t)
+	incidentID := uuid.New()
+	createParentIncidentAndTicket(t, db, incidentID, "CSO-810")
+	now := time.Now().UTC()
+	manualMetadata := datatypes.JSONMap{"import_owned": false}
+
+	if err := db.Create(&models.StateTiming{ID: uuid.New(), IncidentID: incidentID, State: "manual", EnteredAt: now}).Error; err != nil {
+		t.Fatalf("seed manual state timing: %v", err)
+	}
+	importedTiming := models.StateTiming{ID: uuid.New(), IncidentID: incidentID, State: "old-import", EnteredAt: now.Add(time.Minute)}
+	if err := db.Create(&importedTiming).Error; err != nil {
+		t.Fatalf("seed imported state timing: %v", err)
+	}
+	if err := db.Create(&models.TimelineEntry{ID: uuid.New(), IncidentID: incidentID, Type: "manual", Message: "manual timeline", CreatedAt: now, UpdatedAt: now, Metadata: manualMetadata}).Error; err != nil {
+		t.Fatalf("seed manual timeline: %v", err)
+	}
+	importedTimeline := models.TimelineEntry{ID: uuid.New(), IncidentID: incidentID, Type: "import", Message: "old import timeline", CreatedAt: now, UpdatedAt: now, Metadata: datatypes.JSONMap{"import_owned": true}}
+	if err := db.Create(&importedTimeline).Error; err != nil {
+		t.Fatalf("seed imported timeline: %v", err)
+	}
+	if err := db.Create(&models.RCA{ID: uuid.New(), IncidentID: incidentID, Content: datatypes.JSONMap{"summary": "manual rca"}, Status: "draft"}).Error; err != nil {
+		t.Fatalf("seed manual rca: %v", err)
+	}
+	if err := db.Create(&models.IncidentStakeholder{ID: uuid.New(), IncidentID: incidentID, UserID: "manual@example.com", DisplayName: "Manual", Email: "manual@example.com", AddedBy: "human", AddedAt: now}).Error; err != nil {
+		t.Fatalf("seed manual stakeholder: %v", err)
+	}
+	importedStakeholder := models.IncidentStakeholder{ID: uuid.New(), IncidentID: incidentID, UserID: "old@example.com", DisplayName: "Old", Email: "old@example.com", AddedBy: "bot", AddedAt: now}
+	if err := db.Create(&importedStakeholder).Error; err != nil {
+		t.Fatalf("seed imported stakeholder: %v", err)
+	}
+	if err := db.Create(&models.ImportantURL{ID: uuid.New(), IncidentID: incidentID, Title: "Manual", URL: "https://example.com/manual"}).Error; err != nil {
+		t.Fatalf("seed manual url: %v", err)
+	}
+	importedURL := models.ImportantURL{ID: uuid.New(), IncidentID: incidentID, Title: "Old", URL: "https://example.com/old"}
+	if err := db.Create(&importedURL).Error; err != nil {
+		t.Fatalf("seed imported url: %v", err)
+	}
+	if err := db.Create(&models.Bridge{ID: uuid.New(), IncidentID: incidentID, Provider: "manual", ExternalID: "manual", URL: "https://zoom.us/j/manual", Metadata: manualMetadata}).Error; err != nil {
+		t.Fatalf("seed manual bridge: %v", err)
+	}
+	importedBridge := models.Bridge{ID: uuid.New(), IncidentID: incidentID, Provider: "teams", ExternalID: "old", URL: "https://teams.microsoft.com/l/meetup-join/old", Metadata: datatypes.JSONMap{"import_owned": true}}
+	if err := db.Create(&importedBridge).Error; err != nil {
+		t.Fatalf("seed imported bridge: %v", err)
+	}
+	oldOwned := importOwnedChildIDs{
+		BatchID:          "old-batch",
+		StateTimingIDs:   []string{importedTiming.ID.String()},
+		TimelineEntryIDs: []string{importedTimeline.ID.String()},
+		StakeholderIDs:   []string{importedStakeholder.ID.String()},
+		ImportantURLIDs:  []string{importedURL.ID.String()},
+		BridgeIDs:        []string{importedBridge.ID.String()},
+	}
+	if err := saveImportOwnedChildIDs(db, incidentID, oldOwned); err != nil {
+		t.Fatalf("seed ownership registry: %v", err)
+	}
+
+	res := processRow(db, 2, map[string]string{
+		"issue key":    "CSO-810",
+		"summary":      "Reimported incident",
+		"created":      "2026-01-10T10:00:00Z",
+		"mitigated at": "2026-01-10T10:30:00Z",
+		"root cause":   "Manual RCA must remain",
+		"stakeholders": "new@example.com",
+		"runbook":      "https://example.com/new",
+		"teams link":   "https://teams.microsoft.com/l/meetup-join/new",
+	}, ImportOptions{Mode: "reimport", BatchID: "new-batch"}, MapOptions{})
+	if res.Result != "success" {
+		t.Fatalf("result = %+v; want success", res)
+	}
+
+	assertCount(t, db, &models.StateTiming{}, "incident_id = ? AND state = ?", []interface{}{incidentID, "manual"}, 1)
+	assertCount(t, db, &models.StateTiming{}, "incident_id = ? AND state = ?", []interface{}{incidentID, "old-import"}, 0)
+	assertCount(t, db, &models.StateTiming{}, "incident_id = ? AND state = ?", []interface{}{incidentID, "mitigating"}, 1)
+	assertCount(t, db, &models.TimelineEntry{}, "incident_id = ? AND message = ?", []interface{}{incidentID, "manual timeline"}, 1)
+	assertCount(t, db, &models.TimelineEntry{}, "incident_id = ? AND message = ?", []interface{}{incidentID, "old import timeline"}, 0)
+	assertCount(t, db, &models.IncidentStakeholder{}, "incident_id = ? AND user_id = ?", []interface{}{incidentID, "manual@example.com"}, 1)
+	assertCount(t, db, &models.IncidentStakeholder{}, "incident_id = ? AND user_id = ?", []interface{}{incidentID, "old@example.com"}, 0)
+	assertCount(t, db, &models.IncidentStakeholder{}, "incident_id = ? AND user_id = ?", []interface{}{incidentID, "new@example.com"}, 1)
+	assertCount(t, db, &models.ImportantURL{}, "incident_id = ? AND url = ?", []interface{}{incidentID, "https://example.com/manual"}, 1)
+	assertCount(t, db, &models.ImportantURL{}, "incident_id = ? AND url = ?", []interface{}{incidentID, "https://example.com/old"}, 0)
+	assertCount(t, db, &models.ImportantURL{}, "incident_id = ? AND url = ?", []interface{}{incidentID, "https://example.com/new"}, 1)
+	assertCount(t, db, &models.Bridge{}, "incident_id = ? AND external_id = ?", []interface{}{incidentID, "manual"}, 1)
+	assertCount(t, db, &models.Bridge{}, "incident_id = ? AND external_id = ?", []interface{}{incidentID, "old"}, 0)
+	assertCount(t, db, &models.Bridge{}, "incident_id = ? AND external_id = ?", []interface{}{incidentID, "CSO-810"}, 1)
+
+	var rca models.RCA
+	if err := db.First(&rca, "incident_id = ?", incidentID).Error; err != nil {
+		t.Fatalf("rca not found: %v", err)
+	}
+	if rca.Content["summary"] != "manual rca" {
+		t.Fatalf("manual RCA was overwritten: %+v", rca.Content)
+	}
+}
+
 func newImportTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&models.Incident{}, &models.Ticket{}, &models.ActionItem{}); err != nil {
+	if err := db.AutoMigrate(
+		&models.Incident{},
+		&models.Ticket{},
+		&models.ActionItem{},
+		&models.StateTiming{},
+		&models.TimelineEntry{},
+		&models.RCA{},
+		&models.IncidentStakeholder{},
+		&models.ImportantURL{},
+		&models.Bridge{},
+	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db
+}
+
+func assertCount(t *testing.T, db *gorm.DB, model interface{}, query string, args []interface{}, want int64) {
+	t.Helper()
+	var got int64
+	if err := db.Model(model).Where(query, args...).Count(&got).Error; err != nil {
+		t.Fatalf("count %T: %v", model, err)
+	}
+	if got != want {
+		t.Fatalf("count %T where %q = %d; want %d", model, query, got, want)
+	}
 }
 
 func createParentIncidentAndTicket(t *testing.T, db *gorm.DB, incidentID uuid.UUID, issueKey string) {

@@ -3,7 +3,6 @@ package csoseed
 import (
 	"fmt"
 	"strings"
-	"time"
 )
 
 func normalizeSeverity(s string) string {
@@ -19,119 +18,6 @@ func normalizeSeverity(s string) string {
 		return "SEV3"
 	default:
 		return "SEV3"
-	}
-}
-
-func normalizeState(s string) string {
-	s = strings.TrimSpace(strings.ToLower(s))
-	switch s {
-	case "open", "new", "created", "confirmed", "investigating", "triaging", "in progress", "in_progress":
-		return "open"
-	case "mitigated", "resolved (mitigated)", "resolved(mitigated)", "closed (mitigated)", "resolved (automated)", "closed (automated)":
-		return "mitigated"
-	case "root caused", "rootcaused", "root_caused", "resolved (root caused)":
-		return "root_caused"
-	case "resolved", "closed", "done", "complete", "completed":
-		return "resolved"
-	case "reopened":
-		return "open"
-	case "cancelled", "canceled", "aborted":
-		return "cancelled"
-	default:
-		return "open"
-	}
-}
-
-func normalizeEnvironment(s string) string {
-	s = strings.TrimSpace(strings.ToLower(s))
-	switch s {
-	case "prod", "production":
-		return "production"
-	case "staging", "stage", "stg":
-		return "staging"
-	case "dev", "development":
-		return "development"
-	case "qa", "test":
-		return "qa"
-	default:
-		return "production"
-	}
-}
-
-func normalizeCause(s string) string {
-	s = strings.TrimSpace(strings.ToLower(s))
-	switch s {
-	case "deployment", "deploy", "release", "code_change", "code change":
-		return "deployment"
-	case "infrastructure", "infra", "hardware", "network", "cloud":
-		return "infrastructure"
-	case "configuration", "config", "misconfiguration":
-		return "configuration"
-	case "third_party", "third-party", "external", "dependency", "vendor":
-		return "third_party"
-	case "data_issue", "data", "corruption":
-		return "data_issue"
-	case "security", "vulnerability", "breach":
-		return "security"
-	case "human_error", "human error", "operator_error", "mistake":
-		return "human_error"
-	case "unknown":
-		return "unknown"
-	default:
-		return s
-	}
-}
-
-func normalizeSource(s string) string {
-	s = strings.TrimSpace(strings.ToLower(s))
-	switch s {
-	case "jira", "atlassian":
-		return "jira"
-	case "pagerduty", "pager_duty":
-		return "pagerduty"
-	case "datadog", "data_dog":
-		return "datadog"
-	case "newrelic", "new_relic":
-		return "newrelic"
-	case "splunk":
-		return "splunk"
-	case "grafana":
-		return "grafana"
-	case "manual", "user":
-		return "manual"
-	case "opsgenie", "ops_genie":
-		return "opsgenie"
-	default:
-		return "jira"
-	}
-}
-
-func computeMTTD(row map[string]string, detectedAt *time.Time) string {
-	if detectedAt == nil {
-		return ""
-	}
-	mttdStr := getFirst(row, "MTTD", "Mean Time To Detect", "Time to Detect")
-	if mttdStr != "" {
-		if d, err := parseDuration(mttdStr); err == nil {
-			return d
-		}
-	}
-	createdStr := getFirst(row, "Created", "Issue Created", "Created Date")
-	if createdStr != "" {
-		if createdAt, err := parseTimestamp(createdStr); err == nil {
-			return formatDuration(detectedAt.Sub(*createdAt))
-		}
-	}
-	return ""
-}
-
-func parseBoolLike(s string) bool {
-	s = strings.TrimSpace(strings.ToLower(s))
-	switch s {
-	case "true", "yes", "1", "y", "t":
-		return true
-	default:
-		return false
 	}
 }
 

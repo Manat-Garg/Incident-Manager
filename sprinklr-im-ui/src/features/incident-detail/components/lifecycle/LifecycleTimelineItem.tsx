@@ -6,9 +6,9 @@ type LifecycleTimelineItemProps = {
   durationFromPrev: string | null;
   isEditing: boolean;
   editValue: string;
-  isPending: boolean;
   isFuture: boolean;
   isCurrent: boolean;
+  isTimingEditable: boolean;
   onEditChange: (value: string) => void;
 };
 
@@ -34,17 +34,24 @@ export default function LifecycleTimelineItem({
   durationFromPrev,
   isEditing,
   editValue,
-  isPending,
   isFuture,
   isCurrent,
+  isTimingEditable,
   onEditChange,
 }: LifecycleTimelineItemProps) {
   const isSet = Boolean(stage.timestamp);
+  const lockedTitle = isTimingEditable ? "" : "Timings cannot be updated while the state is pending";
+  const cardClasses = [
+    "lifecycle-card",
+    isEditing ? "editing" : "",
+    isEditing && !isTimingEditable ? "lifecycle-card-locked" : "",
+    isCurrent ? `lifecycle-card-current lifecycle-badge-${tone}` : "",
+  ].filter(Boolean).join(" ");
 
   return (
     <div className={`lifecycle-timeline-item ${isFuture ? "pending" : "completed"} ${isCurrent ? "current-state" : ""}`}>
       <div className="lifecycle-timeline-card-wrapper">
-        <div className={`lifecycle-card ${isEditing ? "editing" : ""} ${isCurrent ? `lifecycle-card-current lifecycle-badge-${tone}` : ""}`}>
+        <div className={cardClasses}>
           <div className="lifecycle-card-header">
             <span className={`lifecycle-card-badge lifecycle-badge-${tone}`}>
               {stage.label}
@@ -56,20 +63,20 @@ export default function LifecycleTimelineItem({
 
           {isEditing ? (
             <div className="lifecycle-card-edit">
+              {!isTimingEditable && (
+                <span className="lifecycle-pending-helper">
+                  Timings cannot be updated while the state is pending
+                </span>
+              )}
               <input
                 type="datetime-local"
                 step={1}
                 className="search-input lifecycle-datetime-input"
                 value={editValue}
                 onChange={(e) => onEditChange(e.target.value)}
-                disabled={isPending}
-                title={isPending ? "Timings cannot be updated while the state is pending" : ""}
+                disabled={!isTimingEditable}
+                title={lockedTitle}
               />
-              {isPending && (
-                <span className="lifecycle-pending-helper">
-                  Timings cannot be updated while the state is pending
-                </span>
-              )}
             </div>
           ) : (
             <div className="lifecycle-card-body">

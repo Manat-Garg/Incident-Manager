@@ -776,16 +776,15 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
       provider: b.provider,
       externalId: "",
       url: b.url,
-      purpose: b.purpose,
       active: b.active,
       startedAt: b.started_at,
       endedAt: b.ended_at,
       metadata: {},
       createdAt: b.started_at ?? "",
       participants: b.participants?.map((p) => ({
-        participant_id: p.participant_id,
-        name: p.name,
-        joined_at: p.joined_at,
+        email: p.participant_id,
+        displayName: p.name,
+        source: "legacy",
       })) ?? [],
     }));
   }
@@ -802,7 +801,6 @@ function extractBridges(api: IncidentDetailApi): Bridge[] {
         provider: "teams",
         externalId: metaBridge?.bridge_id ?? "",
         url,
-        purpose: "Incident coordination",
         active: true,
         startedAt: api.created_at,
         endedAt: undefined,

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -36,6 +37,16 @@ const (
 // (not a failure). handleJob treats it as a no-op: no attempt increment, no
 // backoff, no completion.
 var errDeferRetry = fmt.Errorf("job deferred")
+
+// errPermanent marks a failure that will never succeed on retry (e.g. malformed
+// job metadata, unknown job type). handleJob dead-letters these immediately
+// instead of burning the full MaxAttempts with exponential backoff.
+var errPermanent = errors.New("permanent job failure")
+
+// permanentf wraps a formatted message as a permanent (non-retryable) error.
+func permanentf(format string, args ...any) error {
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, args...), errPermanent)
+}
 
 type IntegrationWorker struct {
 	db       *gorm.DB
@@ -308,10 +319,7 @@ func (w *IntegrationWorker) handleJob(
 		err = w.handleRCAFinalApproved(jobCtx, job)
 
 	default:
-		err = fmt.Errorf(
-			"unknown job type: %s",
-			job.Type,
-		)
+		err = permanentf("unknown job type: %s", job.Type)
 	}
 
 	// ------------------------------------------------------------
@@ -332,10 +340,13 @@ func (w *IntegrationWorker) handleJob(
 		job.LastError = err.Error()
 
 		// --------------------------------------------------------
-		// Exhausted Retries
+		// Permanent failure or exhausted retries → dead-letter.
+		// Permanent errors (malformed metadata, unknown job type) can never
+		// succeed, so we fail them immediately rather than retrying.
 		// --------------------------------------------------------
 
-		if job.Attempts >= MaxAttempts {
+		permanent := errors.Is(err, errPermanent)
+		if permanent || job.Attempts >= MaxAttempts {
 
 			saveErr := w.db.
 				Model(job).
@@ -355,8 +366,13 @@ func (w *IntegrationWorker) handleJob(
 				)
 			}
 
+			reason := "retries exhausted"
+			if permanent {
+				reason = "permanent failure (not retried)"
+			}
 			log.Printf(
-				"job permanently failed: job_id=%s attempts=%d err=%v",
+				"job dead-lettered (%s): job_id=%s attempts=%d err=%v",
+				reason,
 				job.ID,
 				job.Attempts,
 				err,

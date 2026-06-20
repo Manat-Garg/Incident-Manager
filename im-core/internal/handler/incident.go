@@ -1461,10 +1461,30 @@ func (h *IncidentHandler) validateRules(
 		return fmt.Errorf("workflow config not initialized")
 	}
 
+	// Severity-based policy: SEV2/SEV3 incidents often have no formal RCA, so
+	// they may close WITHOUT RCA approval or owners — UNLESS an approval chain
+	// has been configured (owners/levels added), in which case the gates apply.
+	// SEV0/SEV1 always require the gates.
+	sev := strings.ToUpper(strings.TrimSpace(incident.Severity))
+	lowSev := sev == "SEV2" || sev == "SEV3" || sev == "P2" || sev == "P3"
+	chainConfigured := len(incident.Stakeholders) > 0
+	if h.db != nil && !chainConfigured {
+		var levelCount int64
+		h.db.Model(&models.ApprovalLevel{}).Where("incident_id = ?", incident.ID).Count(&levelCount)
+		chainConfigured = levelCount > 0
+	}
+	gatesApply := chainConfigured || !lowSev
+
 	for _, t := range h.wf.Transitions {
 		if t.From == from && t.To == to {
 
 			for _, rule := range t.Rules {
+
+				// Skip close-gates for low-severity incidents with no approval
+				// chain configured.
+				if !gatesApply {
+					continue
+				}
 
 				switch rule.Type {
 

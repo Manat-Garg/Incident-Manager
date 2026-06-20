@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -347,9 +348,20 @@ func (h *RCAHandler) approveRCA(c *gin.Context, incidentID uuid.UUID) (*models.R
 		return nil, err
 	}
 	if !hasStakeholders {
-		return nil, ErrNoStakeholders
-	}
-	if !isStakeholder {
+		// SEV2/SEV3 incidents may finalize the RCA without owners assigned (RCA is
+		// often informal at these severities). Higher severities still require
+		// owners. Once owners ARE added, the gate above/below applies to everyone.
+		var inc models.Incident
+		if err := h.db.Select("severity").First(&inc, "id = ?", incidentID).Error; err != nil {
+			return nil, err
+		}
+		sev := strings.ToUpper(strings.TrimSpace(inc.Severity))
+		lowSev := sev == "SEV2" || sev == "SEV3" || sev == "P2" || sev == "P3"
+		if !lowSev {
+			return nil, ErrNoStakeholders
+		}
+		// low severity, no owners → allowed to finalize without the gate.
+	} else if !isStakeholder {
 		return nil, ErrNotStakeholder
 	}
 

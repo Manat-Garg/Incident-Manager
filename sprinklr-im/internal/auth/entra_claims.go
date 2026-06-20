@@ -19,11 +19,16 @@ type EntraClaims struct {
 }
 
 type rawClaims struct {
-	OID    string   `json:"oid"`
-	Email  string   `json:"email"`
-	Name   string   `json:"name"`
-	Groups []string `json:"groups"`
-	Scope  string   `json:"scp"`
+	OID   string `json:"oid"`
+	Email string `json:"email"`
+	// Entra v2 access tokens usually omit "email" and carry the address in
+	// preferred_username (or upn). We fall back to these so the user always has a
+	// stable email identity for owner/stakeholder matching across tenants.
+	PreferredUsername string   `json:"preferred_username"`
+	UPN               string   `json:"upn"`
+	Name              string   `json:"name"`
+	Groups            []string `json:"groups"`
+	Scope             string   `json:"scp"`
 }
 
 var (
@@ -131,10 +136,23 @@ func ParseEntraClaims(tokenString string) (*EntraClaims, error) {
 		return nil, fmt.Errorf("invalid scope: required 'access' not found in %s", rc.Scope)
 	}
 
-	// - STEP 3: Build safe claims object
+	// - STEP 3: Build safe claims object.
+	// Resolve email with a fallback chain: email → preferred_username → upn,
+	// accepting only email/UPN-shaped values (containing "@"). Without this,
+	// user_email is blank and email-based owner matching silently fails.
+	email := rc.Email
+	if email == "" {
+		for _, cand := range []string{rc.PreferredUsername, rc.UPN} {
+			if strings.Contains(cand, "@") {
+				email = cand
+				break
+			}
+		}
+	}
+
 	claims := &EntraClaims{
 		OID:    rc.OID,
-		Email:  rc.Email,
+		Email:  email,
 		Name:   rc.Name,
 		Groups: rc.Groups,
 	}

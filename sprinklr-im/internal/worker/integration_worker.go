@@ -298,6 +298,15 @@ func (w *IntegrationWorker) handleJob(
 	case "note.create":
 		err = w.handleNoteCreate(jobCtx, job)
 
+	case "rca.approved":
+		err = w.handleRCAApproved(jobCtx, job)
+
+	case "rca.level_approved":
+		err = w.handleRCALevelApproved(jobCtx, job)
+
+	case "rca.final_approved":
+		err = w.handleRCAFinalApproved(jobCtx, job)
+
 	default:
 		err = fmt.Errorf(
 			"unknown job type: %s",
@@ -866,4 +875,95 @@ func (w *IntegrationWorker) handleNoteCreate(
 	}
 
 	return plugin.OnNoteCreated(ctx, &incident, &note)
+}
+
+// handleRCAApproved posts the single-level (legacy) approved-RCA Jira comment.
+func (w *IntegrationWorker) handleRCAApproved(ctx context.Context, job *models.IntegrationJob) error {
+	if job.Metadata == nil {
+		return fmt.Errorf("missing metadata in rca.approved job")
+	}
+	rcaIDStr, ok := job.Metadata["rca_id"].(string)
+	if !ok {
+		return fmt.Errorf("invalid rca_id in job metadata")
+	}
+	rcaID, err := uuid.Parse(rcaIDStr)
+	if err != nil {
+		return fmt.Errorf("invalid rca_id format: %s", rcaIDStr)
+	}
+	var rca models.RCA
+	if err := w.db.First(&rca, "id = ?", rcaID).Error; err != nil {
+		return err
+	}
+	incident, err := w.loadIncidentWithTickets(rca.IncidentID)
+	if err != nil {
+		return err
+	}
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+	return plugin.OnRCAApproved(ctx, incident, &rca)
+}
+
+// jiraLevelCommenter is the subset of the Jira plugin used for hierarchical RCA
+// comments. Type-asserted at call time so the shared TicketingPlugin interface
+// (and other implementers) need not change.
+type jiraLevelCommenter interface {
+	OnRCALevelApproved(ctx context.Context, incident *models.Incident, rca *models.RCA, approverName, approverEmail string, wasEdited, hasNextLevel bool) error
+	OnRCAFinalApproved(ctx context.Context, incident *models.Incident, rca *models.RCA) error
+}
+
+func (w *IntegrationWorker) handleRCALevelApproved(ctx context.Context, job *models.IntegrationJob) error {
+	if job.Metadata == nil {
+		return fmt.Errorf("missing metadata in rca.level_approved job")
+	}
+	var rca models.RCA
+	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
+		return err
+	}
+	incident, err := w.loadIncidentWithTickets(job.IncidentID)
+	if err != nil {
+		return err
+	}
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+	commenter, ok := plugin.(jiraLevelCommenter)
+	if !ok {
+		return fmt.Errorf("ticketing plugin does not support level comments")
+	}
+	approverName, _ := job.Metadata["approver_name"].(string)
+	approverEmail, _ := job.Metadata["approved_by"].(string)
+	wasEdited, _ := job.Metadata["was_edited"].(bool)
+	hasNextLevel, _ := job.Metadata["has_next_level"].(bool)
+	return commenter.OnRCALevelApproved(ctx, incident, &rca, approverName, approverEmail, wasEdited, hasNextLevel)
+}
+
+func (w *IntegrationWorker) handleRCAFinalApproved(ctx context.Context, job *models.IntegrationJob) error {
+	var rca models.RCA
+	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
+		return err
+	}
+	incident, err := w.loadIncidentWithTickets(job.IncidentID)
+	if err != nil {
+		return err
+	}
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+	commenter, ok := plugin.(jiraLevelCommenter)
+	if !ok {
+		return fmt.Errorf("ticketing plugin does not support final RCA comments")
+	}
+	return commenter.OnRCAFinalApproved(ctx, incident, &rca)
+}
+
+func (w *IntegrationWorker) loadIncidentWithTickets(incidentID uuid.UUID) (*models.Incident, error) {
+	var incident models.Incident
+	if err := w.db.Preload("Tickets").First(&incident, "id = ?", incidentID).Error; err != nil {
+		return nil, err
+	}
+	return &incident, nil
 }

@@ -708,7 +708,7 @@ func buildRCACommentADF(incident *models.Incident, rca *models.RCA) map[string]i
 
 	// Approved by
 	if rca.ApprovedBy != "" {
-		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved by: %s", rca.ApprovedBy))
+		content = appendADFCommentParagraph(content, fmt.Sprintf("RCA approved by: %s", rca.ApprovedBy))
 	}
 	if rca.ApprovedAt != nil {
 		content = appendADFCommentParagraph(content, fmt.Sprintf("Approved at: %s", rca.ApprovedAt.Format("2006-01-02 15:04:05 MST")))
@@ -780,6 +780,109 @@ func appendADFCommentParagraph(content []interface{}, text string) []interface{}
 			},
 		},
 	})
+}
+
+// findJiraTicket returns the incident's Jira ticket, or nil.
+func (j *JiraPlugin) findJiraTicket(incident *models.Incident) *models.Ticket {
+	for i := range incident.Tickets {
+		if incident.Tickets[i].PluginName == j.Name() {
+			return &incident.Tickets[i]
+		}
+	}
+	return nil
+}
+
+// OnRCALevelApproved posts a Jira comment for an INTERMEDIATE (non-highest)
+// level approval. The level number is never shown.
+//   - Normal approval → a short note naming who approved.
+//   - First approval after an RCA edit (wasEdited) → the full edited RCA, headed
+//     "Edited RCA — Approval Pending" (if a higher level still follows) or
+//     "Edited RCA" (if it is currently the last level).
+func (j *JiraPlugin) OnRCALevelApproved(
+	ctx context.Context,
+	incident *models.Incident,
+	rca *models.RCA,
+	approverName, approverEmail string,
+	wasEdited, hasNextLevel bool,
+) error {
+	ticket := j.findJiraTicket(incident)
+	if ticket == nil {
+		return fmt.Errorf("jira RCA level: no parent ticket found for incident %s", incident.ID)
+	}
+
+	approver := approverName
+	if approver == "" {
+		approver = approverEmail
+	} else if approverEmail != "" {
+		approver = fmt.Sprintf("%s (%s)", approverName, approverEmail)
+	}
+
+	var adf map[string]interface{}
+	if wasEdited {
+		heading := "Edited RCA"
+		if hasNextLevel {
+			heading = "Edited RCA — Approval Pending"
+		}
+		adf = buildRCABodyADF(heading, incident, rca, approver)
+	} else {
+		// Plain approver note (no level number, no RCA body).
+		var content []interface{}
+		content = appendADFCommentParagraph(content, fmt.Sprintf("RCA approved by: %s", approver))
+		adf = map[string]interface{}{"type": "doc", "version": 1, "content": content}
+	}
+
+	return j.client.createComment(ctx, ticket.ExternalID, adf)
+}
+
+// OnRCAFinalApproved posts the "Final RCA" comment (full RCA + highest-level
+// approver), called when the incident is closed.
+func (j *JiraPlugin) OnRCAFinalApproved(
+	ctx context.Context,
+	incident *models.Incident,
+	rca *models.RCA,
+) error {
+	ticket := j.findJiraTicket(incident)
+	if ticket == nil {
+		return fmt.Errorf("jira RCA final: no parent ticket found for incident %s", incident.ID)
+	}
+	approver := rca.ApprovedByName
+	if approver == "" {
+		approver = rca.ApprovedBy
+	} else if rca.ApprovedBy != "" {
+		approver = fmt.Sprintf("%s (%s)", rca.ApprovedByName, rca.ApprovedBy)
+	}
+	adf := buildRCABodyADF("Final RCA", incident, rca, approver)
+	return j.client.createComment(ctx, ticket.ExternalID, adf)
+}
+
+// buildRCABodyADF builds an ADF comment with a heading, the approver line, and
+// the full RCA summary/description.
+func buildRCABodyADF(heading string, incident *models.Incident, rca *models.RCA, approver string) map[string]interface{} {
+	var content []interface{}
+
+	title := fmt.Sprintf("%s — %s", heading, incident.DisplayID)
+	if incident.Title != "" {
+		title = fmt.Sprintf("%s — %s: %s", heading, incident.DisplayID, incident.Title)
+	}
+	content = appendADFCommentParagraph(content, title)
+
+	if approver != "" {
+		content = appendADFCommentParagraph(content, fmt.Sprintf("RCA approved by: %s", approver))
+	}
+
+	content = append(content, map[string]interface{}{
+		"type":    "paragraph",
+		"content": []interface{}{map[string]interface{}{"type": "text", "text": "---"}},
+	})
+
+	if summary := rca.ContentSummary(); summary != "" {
+		content = appendADFCommentParagraph(content, summary)
+	}
+	if description := rca.ContentDescription(); description != "" {
+		content = appendADFCommentParagraph(content, description)
+	}
+
+	return map[string]interface{}{"type": "doc", "version": 1, "content": content}
 }
 
 func splitNoteLines(text string) []string {

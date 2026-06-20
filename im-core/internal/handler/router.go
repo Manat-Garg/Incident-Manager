@@ -79,6 +79,34 @@ func SetupRouter(
 
 	slog.Info("Stakeholder routes registered")
 
+	// Hierarchical RCA approval chain (levels + level-scoped owners + per-level approval).
+	approvalLevelHandler := NewApprovalLevelHandler(db, registry)
+	api.GET("/incidents/:id/approval-chain",
+		middleware.RequirePermission("incident.read"),
+		approvalLevelHandler.GetChain,
+	)
+	api.POST("/incidents/:id/approval-levels",
+		middleware.RequirePermission("incident.update"),
+		approvalLevelHandler.AddLevel,
+	)
+	api.DELETE("/incidents/:id/approval-levels/:level",
+		middleware.RequirePermission("incident.update"),
+		approvalLevelHandler.RemoveLevel,
+	)
+	api.POST("/incidents/:id/approval-levels/:level/owners",
+		middleware.RequirePermission("incident.update"),
+		approvalLevelHandler.AddOwners,
+	)
+	api.DELETE("/incidents/:id/approval-owners/:userId",
+		middleware.RequirePermission("incident.update"),
+		approvalLevelHandler.RemoveOwner,
+	)
+	api.POST("/incidents/:id/approval-levels/:level/approve",
+		middleware.RequirePermission("incident.update"),
+		approvalLevelHandler.ApproveLevel,
+	)
+	slog.Info("Approval-chain routes registered")
+
 	// Directory plugin routes (Entra ID user/group discovery)
 	directoryPlugin, directoryErr := registry.GetDirectoryPlugin()
 	if directoryErr == nil && directoryPlugin != nil {

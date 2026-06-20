@@ -12,8 +12,11 @@ type IncidentStakeholder struct {
 	UserID      string    `gorm:"not null;uniqueIndex:idx_incident_user" json:"user_id"`
 	DisplayName string    `gorm:"not null" json:"display_name"`
 	Email       string    `gorm:"default:''" json:"email"`
-	AddedBy     string    `gorm:"not null" json:"added_by"`
-	AddedAt     time.Time `gorm:"not null" json:"added_at"`
+	// Level is the approval level this owner belongs to (1-based). Owners are
+	// unique to a single level. Existing rows default to level 1.
+	Level   int       `gorm:"not null;default:1" json:"level"`
+	AddedBy string    `gorm:"not null" json:"added_by"`
+	AddedAt time.Time `gorm:"not null" json:"added_at"`
 }
 
 func (IncidentStakeholder) TableName() string {

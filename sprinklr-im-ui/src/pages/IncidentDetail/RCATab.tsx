@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getRCA, updateRCA, approveRCA } from "../../api/endpoints/rca";
 import { useAuth } from "../../rbac/hooks";
 import { useToast } from "../../hooks/useToast";
+import { useApprovalChain } from "../../features/incident-detail/hooks/useApprovalChain";
 import RCAConfirmationModal from "../../features/incident-detail/components/modals/RCAConfirmationModal";
 
 function timeAgo(iso: string): string {
@@ -18,6 +19,8 @@ type Props = {
   displayId?: string;
   incidentTitle?: string;
   severity?: string | number;
+  incidentState?: string;
+  onCloseIncident?: () => Promise<void>;
 };
 
 function StatusChip({ status }: { status: string }) {
@@ -29,10 +32,30 @@ function StatusChip({ status }: { status: string }) {
   return <span className={`rca-tab-status ${s.cls}`}>{s.label}</span>;
 }
 
-export default function RCATab({ incidentId, displayId, incidentTitle, severity }: Props) {
+export default function RCATab({ incidentId, displayId, incidentTitle, severity, incidentState, onCloseIncident }: Props) {
   const { user } = useAuth();
   const { addToast } = useToast();
   const approverName = user?.email ?? "You";
+
+  const { chain, approveLevel: approveChainLevel } = useApprovalChain(
+    incidentId,
+    (msg) => addToast(msg, "error"),
+  );
+
+  // Level-aware approval state derived from the chain.
+  const hasLevels = chain.levels.length > 0;
+  const pendingLevel = chain.pendingLevel;
+  const isHighestPending = hasLevels && pendingLevel === chain.highestLevel;
+  const isPendingLevelOwner = useMemo(() => {
+    if (!hasLevels || pendingLevel === 0) return false;
+    const lvl = chain.levels.find((l) => l.level === pendingLevel);
+    if (!lvl) return false;
+    const email = (user?.email ?? "").toLowerCase();
+    const id = user?.id ?? "";
+    return (lvl.owners ?? []).some(
+      (o) => (email && o.email.toLowerCase() === email) || (id && o.userId === id),
+    );
+  }, [hasLevels, pendingLevel, chain.levels, user]);
 
   const [summary, setSummary] = useState("");
   const [savedSummary, setSavedSummary] = useState("");
@@ -118,30 +141,64 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
     setShowApprovalModal(true);
   }, [summary, addToast]);
 
-  // Finalise RCA
+  // Finalise / approve. With a hierarchical chain this approves the current
+  // pending level; the legacy flat approve is used only when no levels exist.
   const handleFinalise = useCallback(async () => {
     setApproving(true);
     setSaveErr(null);
     try {
-      // Save content first
+      // Save content first (also flags edited_pending mid-chain on the backend).
       await updateRCA(incidentId, { content: { summary, description: "" } });
-      // Then approve
-      const updated = await approveRCA(incidentId);
-      setSavedSummary(summary);
-      setStatus("approved");
-      setIsEditing(false);
-      if (updated.approved_by || updated.approved_by_name) {
+
+      if (hasLevels) {
+        // Highest level = final authority. Approving it must also close the
+        // incident (Option A): require the incident to be Resolved first.
+        if (isHighestPending) {
+          const state = (incidentState ?? "").toLowerCase();
+          if (state !== "resolved") {
+            const msg = "Move the incident to Resolved before final approval.";
+            setSaveErr(msg);
+            addToast(msg, "error");
+            setShowApprovalModal(false);
+            return;
+          }
+        }
+
+        const fresh = await approveChainLevel(pendingLevel);
+        setSavedSummary(summary);
+        setIsEditing(false);
+        setShowApprovalModal(false);
+        // Status becomes "approved" only when the highest level is approved.
+        if (fresh?.highestApproved) {
+          setStatus("approved");
+          const top = fresh.levels.find((l) => l.level === fresh.highestLevel);
+          setApproval({
+            name: top?.approvedByName || top?.approvedBy || approverName,
+            approvedAt: top?.approvedAt ?? new Date().toISOString(),
+          });
+          // Final approval closes the incident, which posts the Final RCA comment.
+          if (onCloseIncident) {
+            await onCloseIncident();
+            addToast("RCA finalised — incident closed. Final RCA posted to Jira.", "success");
+          } else {
+            addToast("Final level approved — RCA is finalised.", "success");
+          }
+        } else {
+          addToast(`Level ${pendingLevel} approved.`, "success");
+        }
+      } else {
+        const updated = await approveRCA(incidentId);
+        setSavedSummary(summary);
+        setStatus("approved");
+        setIsEditing(false);
+        setShowApprovalModal(false);
         setApproval({
-          name: updated.approved_by_name || updated.approved_by || "",
+          name: updated.approved_by_name || updated.approved_by || approverName,
           approvedAt: updated.approved_at ?? new Date().toISOString(),
         });
-      } else {
-        setApproval({ name: approverName, approvedAt: new Date().toISOString() });
+        addToast("RCA finalised and approved.", "success");
       }
-      addToast("RCA finalised and approved.", "success");
-      setShowApprovalModal(false);
     } catch (err) {
-      // Surface the backend's actual message (e.g. the stakeholder gate).
       const message = err instanceof Error && err.message ? err.message : "Could not finalise the RCA on the server. Please try again.";
       setSaveErr(message);
       addToast(message, "error");
@@ -149,7 +206,7 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
     } finally {
       setApproving(false);
     }
-  }, [incidentId, summary, approverName, addToast]);
+  }, [incidentId, summary, approverName, addToast, hasLevels, pendingLevel, isHighestPending, incidentState, onCloseIncident, approveChainLevel]);
 
   // Handle editing after approval — reset to draft
   const handleEditAfterApproval = useCallback(() => {
@@ -300,16 +357,52 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
           <div className="rca-sidebar-card">
             <h3 className="rca-sidebar-title">Approve &amp; Finalise</h3>
 
-            <button
-              className="topbar-button primary rca-finalise-btn"
-              type="button"
-              disabled={approving || isLocked}
-              onClick={requestFinalise}
-            >
-              {approving ? "Finalising…" : "Finalise RCA"}
-            </button>
+            {(() => {
+              // No levels → legacy single finalise.
+              if (!hasLevels) {
+                return (
+                  <button
+                    className="topbar-button primary rca-finalise-btn"
+                    type="button"
+                    disabled={approving || isLocked}
+                    onClick={requestFinalise}
+                  >
+                    {approving ? "Finalising…" : "Finalise RCA"}
+                  </button>
+                );
+              }
+              // Fully approved.
+              if (chain.highestApproved) {
+                return <p className="muted-text">All levels approved — RCA finalised.</p>;
+              }
+              // It's this owner's turn at the pending level.
+              if (isPendingLevelOwner) {
+                return (
+                  <button
+                    className="topbar-button primary rca-finalise-btn"
+                    type="button"
+                    disabled={approving}
+                    onClick={requestFinalise}
+                  >
+                    {approving
+                      ? "Approving…"
+                      : isHighestPending
+                        ? "Approve & Close Incident"
+                        : `Approve Level ${pendingLevel}`}
+                  </button>
+                );
+              }
+              // Not this user's turn.
+              return (
+                <p className="muted-text">
+                  {pendingLevel > 0
+                    ? `Awaiting approval from Level ${pendingLevel} owner(s).`
+                    : "No approval level is pending."}
+                </p>
+              );
+            })()}
 
-            {isLocked && approval && (
+            {isLocked && approval && !hasLevels && (
               <div className="rca-approved-line">
                 <span className="rca-approved-check">✓</span>
                 <span>
@@ -319,6 +412,41 @@ export default function RCATab({ incidentId, displayId, incidentTitle, severity 
               </div>
             )}
           </div>
+
+          {/* ── Approval progress — who approved each level ────────────── */}
+          {hasLevels && (
+            <div className="rca-sidebar-card">
+              <h3 className="rca-sidebar-title">Approval Progress</h3>
+              <ul className="rca-approval-progress">
+                {chain.levels.map((lvl) => {
+                  const isFinal = lvl.level === chain.highestLevel;
+                  return (
+                    <li
+                      key={lvl.level}
+                      className={`rca-approval-step ${lvl.approved ? "approved" : lvl.level === pendingLevel ? "pending" : "locked"}`}
+                    >
+                      <span className="rca-approval-step-level">
+                        Level {lvl.level}
+                        {isFinal && <span className="rca-approval-final"> · Final</span>}
+                      </span>
+                      {lvl.approved ? (
+                        <span className="rca-approval-step-by">
+                          ✓ {lvl.approvedByName || lvl.approvedBy}
+                          {lvl.approvedAt && (
+                            <span className="rca-approved-time"> · {timeAgo(lvl.approvedAt)}</span>
+                          )}
+                        </span>
+                      ) : lvl.level === pendingLevel ? (
+                        <span className="rca-approval-step-state pending">Awaiting approval</span>
+                      ) : (
+                        <span className="rca-approval-step-state locked">Pending lower levels</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
 

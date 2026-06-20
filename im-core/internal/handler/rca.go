@@ -24,6 +24,11 @@ var ErrNotStakeholder = errors.New("Only assigned owners can finalize this RCA."
 // incident details page) before the RCA can be finalized.
 var ErrNoStakeholders = errors.New("No owners have been assigned. Add owners in the incident details to finalize the RCA.")
 
+// ErrUseLevelApproval is returned by the legacy flat approve path when the
+// incident uses hierarchical (multi-level) approval. Approval must go through
+// each level in the Owners section instead.
+var ErrUseLevelApproval = errors.New("This RCA uses level-based approval. Approve each level under Owners on the incident page.")
+
 // ----------------------------------------------------------------
 // RCA Handler
 // ----------------------------------------------------------------
@@ -147,7 +152,7 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 	if req.Approved != nil && *req.Approved && req.Content == nil {
 		rca, err := h.approveRCA(c, incidentID)
 		if err != nil {
-			if errors.Is(err, ErrNotStakeholder) || errors.Is(err, ErrNoStakeholders) {
+			if errors.Is(err, ErrNotStakeholder) || errors.Is(err, ErrNoStakeholders) || errors.Is(err, ErrUseLevelApproval) {
 				c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 				return
 			}
@@ -181,6 +186,20 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 		return
 	}
 
+	// If the RCA is edited mid-chain (at least one level already approved), flag
+	// it so the next intermediate level approval posts the full "Edited RCA"
+	// Jira comment. Already-approved lower levels are intentionally NOT reset.
+	if !created {
+		var approvedLevels int64
+		if h.db.Model(&models.RCALevelApproval{}).
+			Where("incident_id = ?", incidentID).
+			Count(&approvedLevels); approvedLevels > 0 {
+			h.db.Model(&models.RCA{}).
+				Where("incident_id = ?", incidentID).
+				Update("edited_pending", true)
+		}
+	}
+
 	// Create timeline entry
 	entryType := "rca_updated"
 	message := "RCA updated"
@@ -204,7 +223,7 @@ func (h *RCAHandler) UpdateRCA(c *gin.Context) {
 		if approvedErr != nil {
 			// Stakeholder gate failures are surfaced as a 403 so the UI can show
 			// the actionable message ("add stakeholders" / "only stakeholders").
-			if errors.Is(approvedErr, ErrNotStakeholder) || errors.Is(approvedErr, ErrNoStakeholders) {
+			if errors.Is(approvedErr, ErrNotStakeholder) || errors.Is(approvedErr, ErrNoStakeholders) || errors.Is(approvedErr, ErrUseLevelApproval) {
 				c.JSON(http.StatusForbidden, gin.H{
 					"rca":   normalizeRCA(rca),
 					"error": approvedErr.Error(),
@@ -251,7 +270,7 @@ func (h *RCAHandler) ApproveRCA(c *gin.Context) {
 
 	rca, err := h.approveRCA(c, incidentID)
 	if err != nil {
-		if errors.Is(err, ErrNotStakeholder) || errors.Is(err, ErrNoStakeholders) {
+		if errors.Is(err, ErrNotStakeholder) || errors.Is(err, ErrNoStakeholders) || errors.Is(err, ErrUseLevelApproval) {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}
@@ -303,6 +322,19 @@ func (h *RCAHandler) ApproveRCA(c *gin.Context) {
 // transaction; both user_oid and user_email are populated by the auth
 // middleware upstream of this handler.
 func (h *RCAHandler) approveRCA(c *gin.Context, incidentID uuid.UUID) (*models.RCA, error) {
+	// If a hierarchical approval chain exists, this flat single-finalize path is
+	// disabled — approval must go through each level (in the Owners section) so
+	// the sequential, per-level authority is enforced and not bypassed.
+	var levelCount int64
+	if err := h.db.Model(&models.ApprovalLevel{}).
+		Where("incident_id = ?", incidentID).
+		Count(&levelCount).Error; err != nil {
+		return nil, err
+	}
+	if levelCount > 0 {
+		return nil, ErrUseLevelApproval
+	}
+
 	// Stakeholder gate: an RCA can only be finalized once stakeholders have been
 	// assigned, and only by one of those assigned stakeholders.
 	isStakeholder, hasStakeholders, err := h.stakeholder.IsAssignedStakeholder(

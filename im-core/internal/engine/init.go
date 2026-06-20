@@ -26,6 +26,8 @@ func Init(db *gorm.DB) error {
 		&models.SummaryCursor{},
 		&models.IncidentStakeholder{},
 		&models.RCA{},
+		&models.ApprovalLevel{},
+		&models.RCALevelApproval{},
 	)
 	return database.Migrate(db)
 }

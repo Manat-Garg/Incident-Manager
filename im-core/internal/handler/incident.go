@@ -1712,6 +1712,39 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create notification job"})
 			return
 		}
+
+		// On close, post the "Final RCA" Jira comment in the highest-level
+		// approver's name. Close is governance-gated on an approved RCA (only the
+		// highest level sets status=approved), so reaching here implies the chain
+		// is complete. Enqueue only when an approved RCA and a Jira ticket exist.
+		var approvedRCACount int64
+		tx.Model(&models.RCA{}).
+			Where("incident_id = ? AND status = ?", incident.ID, string(models.RCAStatusApproved)).
+			Count(&approvedRCACount)
+		var ticketCount int64
+		tx.Model(&models.Ticket{}).Where("incident_id = ?", incident.ID).Count(&ticketCount)
+		if approvedRCACount > 0 && ticketCount > 0 {
+			finalJob := models.IntegrationJob{
+				ID:         uuid.New(),
+				IncidentID: incident.ID,
+				Type:       "rca.final_approved",
+				Provider:   "jira",
+				Status:     models.JobPending,
+				Metadata:   datatypes.JSONMap{},
+				CreatedAt:  time.Now(),
+				UpdatedAt:  time.Now(),
+			}
+			if err := tx.Create(&finalJob).Error; err != nil {
+				tx.Rollback()
+				slog.ErrorContext(c.Request.Context(),
+					"Final RCA job creation failed",
+					"incident_id", incident.ID,
+					"error", err,
+				)
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create final RCA job"})
+				return
+			}
+		}
 	}
 
 	// Audit log (participates in same transaction)

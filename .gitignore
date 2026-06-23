@@ -46,3 +46,7 @@ AGENTS.md
 
 /worker
 /server 
+
+
+data/
+*.csv

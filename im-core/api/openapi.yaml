@@ -138,9 +138,13 @@ paths:
         workflow metrics (MTTx), and active incident summaries.
         All workflow metrics are driven by workflow configuration
         and are always returned regardless of data availability.
+        The days query parameter scopes overview and workflow metrics;
+        trend series always return the fixed six UTC calendar months
+        ending at the aggregation until time.
       parameters:
         - in: query
           name: days
+          description: Number of days used for overview and workflow metrics; trends ignore this and use a fixed six-month window.
           schema: { type: integer, minimum: 1 }
       responses:
         "200":

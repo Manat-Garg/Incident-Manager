@@ -203,19 +203,19 @@ func buildStructuredADF(incident *models.Incident) map[string]any {
 }
 
 type extendedDetails struct {
-	Assignee              string
-	AssigneeEmail         string
-	FunctionalSolutions   []string
-	Causes                []string
-	Customers             []string
-	ImpactedEnvironments  []string
-	Regions               []string
-	SourceOfRequests      []string
-	Components            []string
-	AdditionalNotes       string
-	ResolutionSummary     string
-	RCADetails            string
-	ResolutionSteps       string
+	Assignee             string
+	AssigneeEmail        string
+	FunctionalSolutions  []string
+	Causes               []string
+	Customers            []string
+	ImpactedEnvironments []string
+	Regions              []string
+	SourceOfRequests     []string
+	Components           []string
+	AdditionalNotes      string
+	ResolutionSummary    string
+	RCADetails           string
+	ResolutionSteps      string
 }
 
 func extractExtendedDetails(metadata map[string]interface{}) extendedDetails {

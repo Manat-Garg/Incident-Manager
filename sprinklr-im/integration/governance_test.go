@@ -250,12 +250,12 @@ func TestGovernanceRule_PartialMetadata(t *testing.T) {
 		{
 			name: "all except action_items_open",
 			metadata: map[string]any{
-				"rca_doc_url":       "https://docs.example.com/rca",
-				"oncall_notify":     map[string]any{"resolve_status": "sent"},
-				"ticket_status":     "done",
-				"bridge_closed":     true,
+				"rca_doc_url":   "https://docs.example.com/rca",
+				"oncall_notify": map[string]any{"resolve_status": "sent"},
+				"ticket_status": "done",
+				"bridge_closed": true,
 				// action_items_open intentionally omitted
-				"stakeholder":       "team",
+				"stakeholder": "team",
 			},
 			wantMissing: "action_items_open",
 		},

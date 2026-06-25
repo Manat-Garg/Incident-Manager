@@ -604,4 +604,3 @@ func (s *ApprovalLevelService) CreateLevelCommentJob(ctx context.Context, incide
 	}
 	return s.db.WithContext(ctx).Create(&job).Error
 }
-

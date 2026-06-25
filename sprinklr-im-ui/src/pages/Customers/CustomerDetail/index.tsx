@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import PageLayout from "../../../components/layout/PageLayout";
 import { useCustomerDetail, TrendMetric, CustomerDetailIncident } from "./useCustomerDetail";
 import { severityBadgeColor } from "../../../features/incidents/utils/formatters";
+import { useFormOptions } from "../../../features/incident-form/hooks/useFormOptions";
 import "./CustomerDetail.css";
 
 // ── Interactive sparkline ─────────────────────────────────────────────────────
@@ -275,7 +276,9 @@ export default function CustomerDetail() {
     customer, isLoading, error, summary, trends,
     activeIncidents, filteredIncidents, incidents,
     lastIncidentLabel,
+    severityFilter, setSeverityFilter,
   } = useCustomerDetail(partnerId);
+  const { severityOptions } = useFormOptions();
 
   // "active" | "all" tab inside the Incidents section
   const [incTab, setIncTab] = useState<"active" | "all">("active");
@@ -294,6 +297,20 @@ export default function CustomerDetail() {
     { label: "Resolved", value: summary.resolved, cls: "v-resolved" },
   ];
 
+  const customerSeverityOptions = useMemo(() => {
+    const options = new Map(severityOptions.map((opt) => [opt.key, opt.label]));
+    incidents.forEach((inc) => {
+      if (inc.severity && !options.has(inc.severity)) {
+        options.set(inc.severity, inc.severity);
+      }
+    });
+    return Array.from(options, ([key, label]) => ({ key, label }));
+  }, [incidents, severityOptions]);
+
+  const displayedActiveIncidents = useMemo(
+    () => activeIncidents.filter((inc) => severityFilter === "All" || inc.severity === severityFilter),
+    [activeIncidents, severityFilter]
+  );
 
   return (
     <PageLayout
@@ -353,7 +370,7 @@ export default function CustomerDetail() {
           <section className="cd-card" aria-label="Incidents">
             <div className="cd-sec-hdr">
               <h2 className="cd-sec-title">Incidents</h2>
-              {incTab === "active" && activeIncidents.length > 0 && (
+              {incTab === "active" && displayedActiveIncidents.length > 0 && (
                 <span className="cd-live-chip"><span className="cd-live-dot" />LIVE</span>
               )}
             </div>
@@ -368,7 +385,7 @@ export default function CustomerDetail() {
                 <span className="incident-tab-label">
                   Active Incidents
                   <span className={`cd-tab-badge${incTab === "active" ? " active" : ""}`}>
-                    {activeIncidents.length}
+                    {displayedActiveIncidents.length}
                   </span>
                 </span>
               </button>
@@ -380,21 +397,39 @@ export default function CustomerDetail() {
                 <span className="incident-tab-label">
                   All Incidents
                   <span className={`cd-tab-badge${incTab === "all" ? " active" : ""}`}>
-                    {incidents.length}
+                    {filteredIncidents.length}
                   </span>
                 </span>
               </button>
             </nav>
 
+            <div className="cd-ctrl-row" aria-label="Incident filters">
+              <select
+                className="cd-filter-select"
+                value={severityFilter}
+                onChange={(event) => setSeverityFilter(event.target.value)}
+                aria-label="Filter incidents by severity"
+              >
+                <option value="All">All Severity</option>
+                {customerSeverityOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+
             {/* Active tab panel */}
             {incTab === "active" && (
-              activeIncidents.length === 0 ? (
-                <div className="cd-ok-banner">
-                  <span className="cd-ok-icon">✓</span> All systems operational for this partner
-                </div>
+              displayedActiveIncidents.length === 0 ? (
+                severityFilter === "All" ? (
+                  <div className="cd-ok-banner">
+                    <span className="cd-ok-icon">✓</span> All systems operational for this partner
+                  </div>
+                ) : (
+                  <div className="cd-ok-banner">No active incidents match this severity.</div>
+                )
               ) : (
                 <div className="cd-inc-card-list">
-                  {activeIncidents.map((inc) => (
+                  {displayedActiveIncidents.map((inc) => (
                     <IncidentCard key={inc.id} inc={inc} onNav={onNav} />
                   ))}
                 </div>

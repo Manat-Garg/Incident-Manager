@@ -90,7 +90,20 @@ paths:
           required: true
           schema:
             type: string
-            enum: [services, teams, severities, customers, environments, regions, sources, causes, solutions, components, stakeholders]
+            enum:
+              [
+                services,
+                teams,
+                severities,
+                customers,
+                environments,
+                regions,
+                sources,
+                causes,
+                solutions,
+                components,
+                stakeholders,
+              ]
       responses:
         "200":
           description: Form options for the requested category
@@ -125,11 +138,14 @@ paths:
         workflow metrics (MTTx), and active incident summaries.
         All workflow metrics are driven by workflow configuration
         and are always returned regardless of data availability.
+        The days query parameter scopes overview and workflow metrics;
+        trend series always return the fixed six UTC calendar months
+        ending at the aggregation until time.
       parameters:
         - in: query
           name: days
+          description: Number of days used for overview and workflow metrics; trends ignore this and use a fixed six-month window.
           schema: { type: integer, minimum: 1 }
-          description: Aggregation window in days (default: 30)
       responses:
         "200":
           description: Dashboard data
@@ -869,6 +885,8 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DashboardActiveIncident"
+        trends:
+          $ref: "#/components/schemas/DashboardTrends"
 
     DashboardOverview:
       type: object
@@ -905,6 +923,33 @@ components:
         samples:
           type: integer
           description: Number of incidents contributing to this metric
+
+    DashboardTrends:
+      type: object
+      properties:
+        incident_volume:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+        incident_volume_by_severity:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+        customers_impacted:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardMonthlyTrendPoint"
+
+    DashboardMonthlyTrendPoint:
+      type: object
+      properties:
+        month:
+          type: string
+          description: Month label suitable for chart display (for example, Jan)
+        count:
+          type: integer
 
     DashboardActiveIncident:
       type: object

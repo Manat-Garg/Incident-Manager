@@ -83,6 +83,26 @@ func getRepeated(row map[string]string, baseNames ...string) []string {
 	return out
 }
 
+// getRepeatedCustomers collects customer values from repeated Jira export
+// columns. Customer names can legally contain commas, so only safer delimiters
+// are treated as multi-value separators.
+func getRepeatedCustomers(row map[string]string, baseNames ...string) []string {
+	var out []string
+	for _, base := range baseNames {
+		baseNorm := normalizeHeader(base)
+		if v, ok := row[baseNorm]; ok {
+			out = append(out, splitCustomerList(v)...)
+		}
+		for i := 1; i <= 50; i++ {
+			key := baseNorm + "." + strconv.Itoa(i)
+			if v, ok := row[key]; ok {
+				out = append(out, splitCustomerList(v)...)
+			}
+		}
+	}
+	return dedupeTrimmed(out)
+}
+
 // parseTimestamp parses common Jira export timestamp formats.
 func parseTimestamp(value string) (*time.Time, error) {
 	value = strings.TrimSpace(value)
@@ -169,6 +189,23 @@ func splitList(value string) []string {
 		return nil
 	}
 	parts := regexp.MustCompile(`[,;|\n\r]+`).Split(value, -1)
+	var out []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// splitCustomerList splits only on delimiters that are safe for customer names.
+// Commas are preserved because names such as "Acme, Inc." are valid entities.
+func splitCustomerList(value string) []string {
+	if value == "" {
+		return nil
+	}
+	parts := regexp.MustCompile(`[;|\n\r]+`).Split(value, -1)
 	var out []string
 	for _, p := range parts {
 		p = strings.TrimSpace(p)

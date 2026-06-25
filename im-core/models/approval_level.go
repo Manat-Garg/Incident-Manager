@@ -38,7 +38,8 @@ type RCALevelApproval struct {
 	ApprovedAt     time.Time `gorm:"not null" json:"approved_at"`
 	// WasEdited marks that this approval was of an edited RCA (drives the
 	// "Edited RCA" Jira comment heading instead of the plain approver note).
-	WasEdited bool `gorm:"default:false" json:"was_edited"`
+	WasEdited       bool       `gorm:"default:false" json:"was_edited"`
+	CommentPostedAt *time.Time `json:"comment_posted_at,omitempty"`
 }
 
 func (RCALevelApproval) TableName() string {

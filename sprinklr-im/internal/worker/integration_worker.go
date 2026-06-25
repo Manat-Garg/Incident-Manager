@@ -910,6 +910,9 @@ func (w *IntegrationWorker) handleRCAApproved(ctx context.Context, job *models.I
 	if err := w.db.First(&rca, "id = ?", rcaID).Error; err != nil {
 		return err
 	}
+	if w.finalCommentPosted(rca.IncidentID) {
+		return nil
+	}
 	incident, err := w.loadIncidentWithTickets(rca.IncidentID)
 	if err != nil {
 		return err
@@ -918,7 +921,10 @@ func (w *IntegrationWorker) handleRCAApproved(ctx context.Context, job *models.I
 	if err != nil {
 		return err
 	}
-	return plugin.OnRCAApproved(ctx, incident, &rca)
+	if err := plugin.OnRCAApproved(ctx, incident, &rca); err != nil {
+		return err
+	}
+	return w.updateFinalCommentMetadata(incident)
 }
 
 // jiraLevelCommenter is the subset of the Jira plugin used for hierarchical RCA
@@ -937,6 +943,30 @@ func (w *IntegrationWorker) handleRCALevelApproved(ctx context.Context, job *mod
 	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
 		return err
 	}
+
+	var level int
+	if lvlVal, ok := job.Metadata["level"]; ok {
+		switch v := lvlVal.(type) {
+		case float64:
+			level = int(v)
+		case int:
+			level = v
+		case int64:
+			level = int(v)
+		}
+	}
+	if level <= 0 {
+		return fmt.Errorf("missing or invalid level in rca.level_approved job metadata")
+	}
+
+	var approval models.RCALevelApproval
+	if err := w.db.Where("incident_id = ? AND level = ?", job.IncidentID, level).First(&approval).Error; err != nil {
+		return err
+	}
+	if approval.CommentPostedAt != nil {
+		return nil
+	}
+
 	incident, err := w.loadIncidentWithTickets(job.IncidentID)
 	if err != nil {
 		return err
@@ -953,13 +983,21 @@ func (w *IntegrationWorker) handleRCALevelApproved(ctx context.Context, job *mod
 	approverEmail, _ := job.Metadata["approved_by"].(string)
 	wasEdited, _ := job.Metadata["was_edited"].(bool)
 	hasNextLevel, _ := job.Metadata["has_next_level"].(bool)
-	return commenter.OnRCALevelApproved(ctx, incident, &rca, approverName, approverEmail, wasEdited, hasNextLevel)
+	if err := commenter.OnRCALevelApproved(ctx, incident, &rca, approverName, approverEmail, wasEdited, hasNextLevel); err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	return w.db.Model(&approval).Update("comment_posted_at", &now).Error
 }
 
 func (w *IntegrationWorker) handleRCAFinalApproved(ctx context.Context, job *models.IntegrationJob) error {
 	var rca models.RCA
 	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
 		return err
+	}
+	if w.finalCommentPosted(job.IncidentID) {
+		return nil
 	}
 	incident, err := w.loadIncidentWithTickets(job.IncidentID)
 	if err != nil {
@@ -973,7 +1011,43 @@ func (w *IntegrationWorker) handleRCAFinalApproved(ctx context.Context, job *mod
 	if !ok {
 		return fmt.Errorf("ticketing plugin does not support final RCA comments")
 	}
-	return commenter.OnRCAFinalApproved(ctx, incident, &rca)
+	if err := commenter.OnRCAFinalApproved(ctx, incident, &rca); err != nil {
+		return err
+	}
+	return w.updateFinalCommentMetadata(incident)
+}
+
+func (w *IntegrationWorker) finalCommentPosted(incidentID uuid.UUID) bool {
+	var sent bool
+	if err := w.db.Raw(
+		`SELECT COALESCE(metadata->'rca_final_comment'->>'status', '') = 'sent' FROM incidents WHERE id = ?`,
+		incidentID,
+	).Scan(&sent).Error; err != nil {
+		return false
+	}
+	return sent
+}
+
+func (w *IntegrationWorker) updateFinalCommentMetadata(incident *models.Incident) error {
+	metadata := incident.Metadata
+	if metadata == nil {
+		metadata = datatypes.JSONMap{}
+	}
+	rcaFinal, _ := metadata["rca_final_comment"].(map[string]any)
+	if rcaFinal == nil {
+		if mapVal, ok := metadata["rca_final_comment"].(map[string]interface{}); ok {
+			rcaFinal = mapVal
+		} else {
+			rcaFinal = make(map[string]any)
+		}
+	}
+	rcaFinal["status"] = "sent"
+	rcaFinal["posted_at"] = time.Now().UTC().Format(time.RFC3339)
+	metadata["rca_final_comment"] = rcaFinal
+
+	return w.db.Model(incident).Updates(map[string]any{
+		"metadata": metadata,
+	}).Error
 }
 
 func (w *IntegrationWorker) loadIncidentWithTickets(incidentID uuid.UUID) (*models.Incident, error) {

@@ -605,17 +605,3 @@ func (s *ApprovalLevelService) CreateLevelCommentJob(ctx context.Context, incide
 	return s.db.WithContext(ctx).Create(&job).Error
 }
 
-// CreateFinalRCAJob enqueues the "Final RCA" Jira comment, posted on incident close.
-func (s *ApprovalLevelService) CreateFinalRCAJob(ctx context.Context, db *gorm.DB, incidentID uuid.UUID) error {
-	job := models.IntegrationJob{
-		ID:         uuid.New(),
-		IncidentID: incidentID,
-		Type:       "rca.final_approved",
-		Provider:   "jira",
-		Status:     models.JobPending,
-		Metadata:   datatypes.JSONMap{},
-		CreatedAt:  time.Now(),
-		UpdatedAt:  time.Now(),
-	}
-	return db.WithContext(ctx).Create(&job).Error
-}

@@ -37,7 +37,8 @@ func statusForChainErr(err error) int {
 		errors.Is(err, service.ErrLevelNotLast),
 		errors.Is(err, service.ErrPrevLevelEmpty),
 		errors.Is(err, service.ErrOwnerExists),
-		errors.Is(err, service.ErrRCAEmpty):
+		errors.Is(err, service.ErrRCAEmpty),
+		errors.Is(err, service.ErrLevelHasNoOwners):
 		return http.StatusConflict
 	case errors.Is(err, service.ErrNotLevelOwner):
 		return http.StatusForbidden

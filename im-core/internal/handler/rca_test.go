@@ -23,9 +23,12 @@ func setupRCAHandlerTest(t *testing.T) (*gorm.DB, *RCAHandler) {
 		t.Fatalf("failed to open sqlite: %v", err)
 	}
 	if err := db.AutoMigrate(
+		&models.Incident{},
 		&models.IncidentStakeholder{},
 		&models.RCA{},
 		&models.TimelineEntry{},
+		&models.ApprovalLevel{},
+		&models.RCALevelApproval{},
 	); err != nil {
 		t.Fatalf("failed to migrate: %v", err)
 	}
@@ -43,6 +46,17 @@ func setupRCAHandlerTest(t *testing.T) (*gorm.DB, *RCAHandler) {
 
 func seedApprovableRCA(t *testing.T, db *gorm.DB, incidentID uuid.UUID) {
 	t.Helper()
+	inc := models.Incident{
+		ID:        incidentID,
+		Title:     "Test Incident",
+		Severity:  "SEV1",
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := db.Create(&inc).Error; err != nil {
+		t.Fatalf("failed to seed Incident: %v", err)
+	}
+
 	rca := models.RCA{
 		ID:         uuid.New(),
 		IncidentID: incidentID,

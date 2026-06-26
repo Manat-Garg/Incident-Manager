@@ -35,14 +35,14 @@ type RCA struct {
 	// shown in the UI. ApprovedBy keeps the email for downstream use (Jira, etc.).
 	ApprovedByName string `json:"approved_by_name"`
 
-	// ApprovedAt is the timestamp when the RCA was approved.
+	// ApprovedAt is the timestamp when the RCA was approved (final/highest level).
 	ApprovedAt *time.Time `json:"approved_at,omitempty"`
 
-	// JiraCommentPostedAt records when the approved-RCA comment was posted to
-	// Jira. The integration job queue is at-least-once, so this marker lets the
-	// handler skip re-posting if a retry occurs after the comment already went
-	// out (e.g. the job-status commit failed post-publish).
-	JiraCommentPostedAt *time.Time `json:"jira_comment_posted_at,omitempty"`
+	// EditedPending is set when the RCA content is edited while a hierarchical
+	// approval chain is in progress. The next intermediate level approval then
+	// posts the full "Edited RCA" Jira comment (instead of the plain approver
+	// note) and clears the flag.
+	EditedPending bool `gorm:"default:false" json:"edited_pending"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

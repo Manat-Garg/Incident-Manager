@@ -19,9 +19,9 @@ type EntraClaims struct {
 }
 
 type rawClaims struct {
-	OID    string   `json:"oid"`
-	Email  string   `json:"email"`
-	UPN    string   `json:"upn"`
+	OID   string `json:"oid"`
+	Email string `json:"email"`
+	UPN   string `json:"upn"`
 	// Entra v2 access tokens usually omit the "email" claim and carry the
 	// address in preferred_username (or upn). We fall back to these so the
 	// user always has a stable email identity for stakeholder/owner matching.

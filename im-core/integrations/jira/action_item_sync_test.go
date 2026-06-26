@@ -12,9 +12,9 @@ func TestOnActionItemUpdated_NoExternalTicket(t *testing.T) {
 	plugin := &JiraPlugin{}
 
 	item := &models.ActionItem{
-		ID:         uuid.New(),
-		IncidentID: uuid.New(),
-		Title:      "Test Item",
+		ID:               uuid.New(),
+		IncidentID:       uuid.New(),
+		Title:            "Test Item",
 		ExternalTicketID: nil,
 	}
 
@@ -29,9 +29,9 @@ func TestOnActionItemUpdated_EmptyExternalTicket(t *testing.T) {
 
 	empty := ""
 	item := &models.ActionItem{
-		ID:         uuid.New(),
-		IncidentID: uuid.New(),
-		Title:      "Test Item",
+		ID:               uuid.New(),
+		IncidentID:       uuid.New(),
+		Title:            "Test Item",
 		ExternalTicketID: &empty,
 	}
 

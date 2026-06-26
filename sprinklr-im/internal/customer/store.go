@@ -154,4 +154,3 @@ func (s *Store) BulkUpsert(customers []Customer) error {
 		DoUpdates: clause.AssignmentColumns([]string{"dns", "elb", "lb_name", "env", "partner", "partner_id", "type", "space_hostname", "login_hostname", "neo_hostname", "cdn_name", "cdn_origin", "netsuite_id"}),
 	}).CreateInBatches(&customers, 500).Error
 }
-

@@ -12,6 +12,7 @@ import (
 	"github.com/sprinklr/im-core/internal/engine"
 	"github.com/sprinklr/im-core/models"
 
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -535,6 +536,10 @@ func (w *IntegrationWorker) handleRCAApproved(
 		return err
 	}
 
+	if w.finalCommentPosted(rca.IncidentID) {
+		return nil
+	}
+
 	var incident models.Incident
 	if err := w.db.Preload("Tickets").
 		First(&incident, "id = ?", rca.IncidentID).Error; err != nil {
@@ -546,5 +551,42 @@ func (w *IntegrationWorker) handleRCAApproved(
 		return err
 	}
 
-	return plugin.OnRCAApproved(ctx, &incident, &rca)
+	if err := plugin.OnRCAApproved(ctx, &incident, &rca); err != nil {
+		return err
+	}
+
+	return w.updateFinalCommentMetadata(&incident)
+}
+
+func (w *IntegrationWorker) finalCommentPosted(incidentID uuid.UUID) bool {
+	var sent bool
+	if err := w.db.Raw(
+		`SELECT COALESCE(metadata->'rca_final_comment'->>'status', '') = 'sent' FROM incidents WHERE id = ?`,
+		incidentID,
+	).Scan(&sent).Error; err != nil {
+		return false
+	}
+	return sent
+}
+
+func (w *IntegrationWorker) updateFinalCommentMetadata(incident *models.Incident) error {
+	metadata := incident.Metadata
+	if metadata == nil {
+		metadata = datatypes.JSONMap{}
+	}
+	rcaFinal, _ := metadata["rca_final_comment"].(map[string]any)
+	if rcaFinal == nil {
+		if mapVal, ok := metadata["rca_final_comment"].(map[string]interface{}); ok {
+			rcaFinal = mapVal
+		} else {
+			rcaFinal = make(map[string]any)
+		}
+	}
+	rcaFinal["status"] = "sent"
+	rcaFinal["posted_at"] = time.Now().UTC().Format(time.RFC3339)
+	metadata["rca_final_comment"] = rcaFinal
+
+	return w.db.Model(incident).Updates(map[string]any{
+		"metadata": metadata,
+	}).Error
 }

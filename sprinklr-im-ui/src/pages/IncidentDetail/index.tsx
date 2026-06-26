@@ -1,11 +1,8 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import RCATab from "./RCATab";
 import { useParams, useSearchParams } from "react-router-dom";
-import {
-  useIncidentDetail,
-  OperationalMetadata,
-} from "../../features/incident-detail/hooks/useIncidentDetail";
-import { useIncidentStakeholders } from "../../features/incident-detail/hooks/useIncidentStakeholders";
+import { useIncidentDetail, OperationalMetadata } from "../../features/incident-detail/hooks/useIncidentDetail";
+import { useApprovalChain } from "../../features/incident-detail/hooks/useApprovalChain";
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 import { useToast } from "../../hooks/useToast";
 import { Incident } from "../../types/incident";
@@ -16,7 +13,7 @@ import TimelineSection from "../../features/incident-detail/components/sections/
 import JiraExtendedDetailsSection from "../../features/incident-detail/components/integrations/JiraExtendedDetailsSection";
 import RCASection from "../../features/incident-detail/components/integrations/RCASection";
 import BridgesPanel from "../../features/incident-detail/components/bridge/BridgesPanel";
-import StakeholdersSection from "../../features/incident-detail/components/sections/StakeholdersSection";
+import ApprovalChainSection from "../../features/incident-detail/components/sections/ApprovalChainSection";
 import ImportantUrlsSection from "../../features/incident-detail/components/sections/ImportantUrlsSection";
 import AttachmentsSection from "../../features/incident-detail/components/sections/AttachmentsSection";
 import NotesSection from "../../features/incident-detail/components/sections/NotesSection";
@@ -126,11 +123,19 @@ export default function IncidentDetail() {
   };
 
   const {
-    stakeholders,
-    stakeholdersLoading,
-    addStakeholders: handleAddStakeholders,
-    removeStakeholder: handleRemoveStakeholder,
-  } = useIncidentStakeholders(incidentID, (msg) => addToast(msg, "error"));
+    chain: approvalChain,
+    chainLoading,
+    addLevel: handleAddLevel,
+    removeLevel: handleRemoveLevel,
+    addOwners: handleAddLevelOwners,
+    removeOwner: handleRemoveLevelOwner,
+  } = useApprovalChain(incidentID, (msg) => addToast(msg, "error"));
+
+  // The per-level Approve button does not approve inline — it routes to the RCA
+  // tab, where the level's owner reviews and approves the RCA.
+  const goToRcaToApprove = useCallback(() => {
+    setSearchParams({ tab: "rca" }, { replace: false });
+  }, [setSearchParams]);
 
   // NOTE: Bridge feature is NOT IMPLEMENTED — all bridge wiring below is placeholder
   const bridgeJob = incident?.integrationJobs?.find(
@@ -342,11 +347,14 @@ export default function IncidentDetail() {
             </div>
 
             <div className="card-grid">
-              <StakeholdersSection
-                stakeholders={stakeholders}
-                loading={stakeholdersLoading}
-                onAdd={handleAddStakeholders}
-                onRemove={handleRemoveStakeholder}
+              <ApprovalChainSection
+                chain={approvalChain}
+                loading={chainLoading}
+                onAddLevel={handleAddLevel}
+                onRemoveLevel={handleRemoveLevel}
+                onAddOwners={handleAddLevelOwners}
+                onRemoveOwner={handleRemoveLevelOwner}
+                onApproveLevel={goToRcaToApprove}
               />
               <ImportantUrlsSection
                 urls={incident?.importantUrls ?? []}
@@ -513,6 +521,8 @@ export default function IncidentDetail() {
           displayId={incident?.displayId ?? incidentID}
           incidentTitle={incident?.title}
           severity={incident?.severity}
+          incidentState={incident?.state}
+          onCloseIncident={() => handleStatusTransition("closed")}
         />
       )}
 

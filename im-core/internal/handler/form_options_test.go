@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	wfconfig "github.com/sprinklr/im-core/config"
 	"github.com/gin-gonic/gin"
+	wfconfig "github.com/sprinklr/im-core/config"
 )
 
 func setupFormOptionsTestRouter() *gin.Engine {

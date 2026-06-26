@@ -312,6 +312,12 @@ func (w *IntegrationWorker) handleJob(
 	case "rca.approved":
 		err = w.handleRCAApproved(jobCtx, job)
 
+	case "rca.level_approved":
+		err = w.handleRCALevelApproved(jobCtx, job)
+
+	case "rca.final_approved":
+		err = w.handleRCAFinalApproved(jobCtx, job)
+
 	default:
 		err = permanentf("unknown job type: %s", job.Type)
 	}
@@ -887,63 +893,167 @@ func (w *IntegrationWorker) handleNoteCreate(
 	return plugin.OnNoteCreated(ctx, &incident, &note)
 }
 
-func (w *IntegrationWorker) handleRCAApproved(
-	ctx context.Context,
-	job *models.IntegrationJob,
-) error {
-
+// handleRCAApproved posts the single-level (legacy) approved-RCA Jira comment.
+func (w *IntegrationWorker) handleRCAApproved(ctx context.Context, job *models.IntegrationJob) error {
 	if job.Metadata == nil {
-		return permanentf("missing metadata in rca.approved job")
+		return fmt.Errorf("missing metadata in rca.approved job")
 	}
-
 	rcaIDStr, ok := job.Metadata["rca_id"].(string)
 	if !ok {
-		return permanentf("invalid rca_id in job metadata")
+		return fmt.Errorf("invalid rca_id in job metadata")
 	}
-
 	rcaID, err := uuid.Parse(rcaIDStr)
 	if err != nil {
-		return permanentf("invalid rca_id format: %s", rcaIDStr)
+		return fmt.Errorf("invalid rca_id format: %s", rcaIDStr)
 	}
-
 	var rca models.RCA
 	if err := w.db.First(&rca, "id = ?", rcaID).Error; err != nil {
 		return err
 	}
-
-	// Idempotency guard: the job queue is at-least-once, so a retry can occur
-	// after the comment was already posted (e.g. the post succeeded but the
-	// job-status commit failed). Skip if we've already recorded the post.
-	if rca.JiraCommentPostedAt != nil {
+	if w.finalCommentPosted(rca.IncidentID) {
 		return nil
 	}
-
-	var incident models.Incident
-	if err := w.db.Preload("Tickets").
-		First(&incident, "id = ?", rca.IncidentID).Error; err != nil {
+	incident, err := w.loadIncidentWithTickets(rca.IncidentID)
+	if err != nil {
 		return err
 	}
-
 	plugin, err := w.registry.GetTicketingPlugin()
 	if err != nil {
 		return err
 	}
+	if err := plugin.OnRCAApproved(ctx, incident, &rca); err != nil {
+		return err
+	}
+	return w.updateFinalCommentMetadata(incident)
+}
 
-	if err := plugin.OnRCAApproved(ctx, &incident, &rca); err != nil {
+// jiraLevelCommenter is the subset of the Jira plugin used for hierarchical RCA
+// comments. Type-asserted at call time so the shared TicketingPlugin interface
+// (and other implementers) need not change.
+type jiraLevelCommenter interface {
+	OnRCALevelApproved(ctx context.Context, incident *models.Incident, rca *models.RCA, approverName, approverEmail string, wasEdited, hasNextLevel bool) error
+	OnRCAFinalApproved(ctx context.Context, incident *models.Incident, rca *models.RCA) error
+}
+
+func (w *IntegrationWorker) handleRCALevelApproved(ctx context.Context, job *models.IntegrationJob) error {
+	if job.Metadata == nil {
+		return fmt.Errorf("missing metadata in rca.level_approved job")
+	}
+	var rca models.RCA
+	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
 		return err
 	}
 
-	// Record the post in its own committed write — independent of the worker's
-	// later job-status commit — so a subsequent retry sees the marker and skips.
-	now := time.Now()
-	if err := w.db.Model(&models.RCA{}).
-		Where("id = ?", rca.ID).
-		Update("jira_comment_posted_at", now).Error; err != nil {
-		// The comment is already posted; failing to persist the marker only
-		// risks a duplicate on retry. Log and treat the job as done.
-		slog.Error("failed to mark RCA Jira comment as posted",
-			"rca_id", rca.ID, "error", err)
+	var level int
+	if lvlVal, ok := job.Metadata["level"]; ok {
+		switch v := lvlVal.(type) {
+		case float64:
+			level = int(v)
+		case int:
+			level = v
+		case int64:
+			level = int(v)
+		}
+	}
+	if level <= 0 {
+		return fmt.Errorf("missing or invalid level in rca.level_approved job metadata")
 	}
 
-	return nil
+	var approval models.RCALevelApproval
+	if err := w.db.Where("incident_id = ? AND level = ?", job.IncidentID, level).First(&approval).Error; err != nil {
+		return err
+	}
+	if approval.CommentPostedAt != nil {
+		return nil
+	}
+
+	incident, err := w.loadIncidentWithTickets(job.IncidentID)
+	if err != nil {
+		return err
+	}
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+	commenter, ok := plugin.(jiraLevelCommenter)
+	if !ok {
+		return fmt.Errorf("ticketing plugin does not support level comments")
+	}
+	approverName, _ := job.Metadata["approver_name"].(string)
+	approverEmail, _ := job.Metadata["approved_by"].(string)
+	wasEdited, _ := job.Metadata["was_edited"].(bool)
+	hasNextLevel, _ := job.Metadata["has_next_level"].(bool)
+	if err := commenter.OnRCALevelApproved(ctx, incident, &rca, approverName, approverEmail, wasEdited, hasNextLevel); err != nil {
+		return err
+	}
+
+	now := time.Now().UTC()
+	return w.db.Model(&approval).Update("comment_posted_at", &now).Error
+}
+
+func (w *IntegrationWorker) handleRCAFinalApproved(ctx context.Context, job *models.IntegrationJob) error {
+	var rca models.RCA
+	if err := w.db.Where("incident_id = ?", job.IncidentID).First(&rca).Error; err != nil {
+		return err
+	}
+	if w.finalCommentPosted(job.IncidentID) {
+		return nil
+	}
+	incident, err := w.loadIncidentWithTickets(job.IncidentID)
+	if err != nil {
+		return err
+	}
+	plugin, err := w.registry.GetTicketingPlugin()
+	if err != nil {
+		return err
+	}
+	commenter, ok := plugin.(jiraLevelCommenter)
+	if !ok {
+		return fmt.Errorf("ticketing plugin does not support final RCA comments")
+	}
+	if err := commenter.OnRCAFinalApproved(ctx, incident, &rca); err != nil {
+		return err
+	}
+	return w.updateFinalCommentMetadata(incident)
+}
+
+func (w *IntegrationWorker) finalCommentPosted(incidentID uuid.UUID) bool {
+	var sent bool
+	if err := w.db.Raw(
+		`SELECT COALESCE(metadata->'rca_final_comment'->>'status', '') = 'sent' FROM incidents WHERE id = ?`,
+		incidentID,
+	).Scan(&sent).Error; err != nil {
+		return false
+	}
+	return sent
+}
+
+func (w *IntegrationWorker) updateFinalCommentMetadata(incident *models.Incident) error {
+	metadata := incident.Metadata
+	if metadata == nil {
+		metadata = datatypes.JSONMap{}
+	}
+	rcaFinal, _ := metadata["rca_final_comment"].(map[string]any)
+	if rcaFinal == nil {
+		if mapVal, ok := metadata["rca_final_comment"].(map[string]interface{}); ok {
+			rcaFinal = mapVal
+		} else {
+			rcaFinal = make(map[string]any)
+		}
+	}
+	rcaFinal["status"] = "sent"
+	rcaFinal["posted_at"] = time.Now().UTC().Format(time.RFC3339)
+	metadata["rca_final_comment"] = rcaFinal
+
+	return w.db.Model(incident).Updates(map[string]any{
+		"metadata": metadata,
+	}).Error
+}
+
+func (w *IntegrationWorker) loadIncidentWithTickets(incidentID uuid.UUID) (*models.Incident, error) {
+	var incident models.Incident
+	if err := w.db.Preload("Tickets").First(&incident, "id = ?", incidentID).Error; err != nil {
+		return nil, err
+	}
+	return &incident, nil
 }

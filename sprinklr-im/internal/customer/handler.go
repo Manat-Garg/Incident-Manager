@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	core "github.com/sprinklr/im-core/api"
 	"github.com/gin-gonic/gin"
+	core "github.com/sprinklr/im-core/api"
 )
 
 type Handler struct {

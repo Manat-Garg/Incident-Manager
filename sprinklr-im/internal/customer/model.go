@@ -13,12 +13,12 @@ type Customer struct {
 	PartnerID string  `gorm:"not null;index"      json:"partnerId"`
 	Type      string  `gorm:"not null"            json:"type"`
 
-	SpaceHostname  *string `json:"spaceHostname"`
-	LoginHostname  *string `json:"loginHostname"`
-	NeoHostname    *string `json:"neoHostname"`
-	CdnName        *string `json:"cdnName"`
-	CdnOrigin      *string `json:"cdnOrigin"`
-	NetsuiteID     *string `json:"netsuiteId"`
+	SpaceHostname *string `json:"spaceHostname"`
+	LoginHostname *string `json:"loginHostname"`
+	NeoHostname   *string `json:"neoHostname"`
+	CdnName       *string `json:"cdnName"`
+	CdnOrigin     *string `json:"cdnOrigin"`
+	NetsuiteID    *string `json:"netsuiteId"`
 }
 
 func (Customer) TableName() string { return "sprinklr_customers" }

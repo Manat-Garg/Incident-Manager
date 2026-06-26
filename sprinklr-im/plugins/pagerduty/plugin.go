@@ -23,9 +23,9 @@ type Plugin struct {
 	cfg    *Config
 	client *Client
 
-	servicesMu        sync.Mutex
-	servicesCache     []string
-	servicesCachedAt  time.Time
+	servicesMu       sync.Mutex
+	servicesCache    []string
+	servicesCachedAt time.Time
 }
 
 // NewPlugin creates a new PagerDuty notifier plugin.

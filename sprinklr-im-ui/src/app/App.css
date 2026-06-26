@@ -4693,9 +4693,9 @@ h4 {
 
 .toast-container {
   position: fixed;
-  top: 20px;
+  top: 88px;
   right: 20px;
-  z-index: 30;
+  z-index: 2000;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -12716,3 +12716,109 @@ body,
   color: #9ca3af;
   opacity: 0.8;
 }
+
+/* ── Hierarchical RCA approval levels ───────────────────────────────────── */
+.approval-edited-banner {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 8px;
+}
+.approval-levels {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.approval-level {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: #fbfcfe;
+}
+.approval-level-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.approval-level-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.approval-level-title {
+  font-weight: 600;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.approval-final-badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.approval-level-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.approval-status {
+  font-size: 12px;
+  font-weight: 500;
+}
+.approval-status.approved { color: #15803d; }
+.approval-status.pending { color: #b45309; }
+.approval-status.locked { color: #94a3b8; }
+.approval-level-empty {
+  font-size: 12px;
+  margin: 4px 0 0;
+}
+
+/* ── Approval level approved/pending card states ────────────────────────── */
+.approval-level.approved {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+.approval-level.pending {
+  border-color: #fed7aa;
+  background: #fffbeb;
+}
+
+/* ── RCA-page approval progress list ────────────────────────────────────── */
+.rca-approval-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rca-approval-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.rca-approval-step.approved {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+.rca-approval-step.pending {
+  border-color: #fed7aa;
+  background: #fffbeb;
+}
+.rca-approval-step-level { font-weight: 600; }
+.rca-approval-final { color: #7c3aed; font-weight: 600; font-size: 11px; }
+.rca-approval-step-by { color: #15803d; font-weight: 500; }
+.rca-approval-step-state.pending { color: #b45309; }
+.rca-approval-step-state.locked { color: #94a3b8; }

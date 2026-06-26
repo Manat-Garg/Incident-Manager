@@ -84,9 +84,9 @@ func TestCustomDetailsForIncident_BridgeURL(t *testing.T) {
 	bridgeID := uuid.New()
 
 	cases := []struct {
-		name            string
-		bridges         []models.Bridge
-		wantBridgeURL   string
+		name               string
+		bridges            []models.Bridge
+		wantBridgeURL      string
 		wantBridgeProvider string
 	}{
 		{

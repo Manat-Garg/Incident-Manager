@@ -9,10 +9,10 @@ func TestParseDurationToSeconds(t *testing.T) {
 	const eps = 1e-9
 
 	cases := []struct {
-		name    string
-		raw     string
-		want    float64
-		wantOK  bool
+		name   string
+		raw    string
+		want   float64
+		wantOK bool
 	}{
 		// Bare number means minutes.
 		{name: "bare number is minutes", raw: "10", want: 600, wantOK: true},

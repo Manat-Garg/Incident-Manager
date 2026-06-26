@@ -1461,10 +1461,30 @@ func (h *IncidentHandler) validateRules(
 		return fmt.Errorf("workflow config not initialized")
 	}
 
+	// Severity-based policy: SEV2/SEV3 incidents often have no formal RCA, so
+	// they may close WITHOUT RCA approval or owners — UNLESS an approval chain
+	// has been configured (owners/levels added), in which case the gates apply.
+	// SEV0/SEV1 always require the gates.
+	sev := strings.ToUpper(strings.TrimSpace(incident.Severity))
+	lowSev := sev == "SEV2" || sev == "SEV3" || sev == "P2" || sev == "P3"
+	chainConfigured := len(incident.Stakeholders) > 0
+	if h.db != nil && !chainConfigured {
+		var levelCount int64
+		h.db.Model(&models.ApprovalLevel{}).Where("incident_id = ?", incident.ID).Count(&levelCount)
+		chainConfigured = levelCount > 0
+	}
+	gatesApply := chainConfigured || !lowSev
+
 	for _, t := range h.wf.Transitions {
 		if t.From == from && t.To == to {
 
 			for _, rule := range t.Rules {
+
+				// Skip close-gates for low-severity incidents with no approval
+				// chain configured.
+				if !gatesApply {
+					continue
+				}
 
 				switch rule.Type {
 
@@ -1711,6 +1731,44 @@ func (h *IncidentHandler) Transition(c *gin.Context) {
 			)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create notification job"})
 			return
+		}
+
+		// On close, post the "Final RCA" Jira comment in the highest-level
+		// approver's name. Close is governance-gated on an approved RCA (only the
+		// highest level sets status=approved), so reaching here implies the chain
+		// is complete. Enqueue only when an approved RCA, a Jira ticket, and an
+		// approval chain exist (legacy non-chain RCAs post comment at approval time).
+		var levelCount int64
+		tx.Model(&models.ApprovalLevel{}).Where("incident_id = ?", incident.ID).Count(&levelCount)
+		if levelCount > 0 {
+			var approvedRCACount int64
+			tx.Model(&models.RCA{}).
+				Where("incident_id = ? AND status = ?", incident.ID, string(models.RCAStatusApproved)).
+				Count(&approvedRCACount)
+			var ticketCount int64
+			tx.Model(&models.Ticket{}).Where("incident_id = ?", incident.ID).Count(&ticketCount)
+			if approvedRCACount > 0 && ticketCount > 0 {
+				finalJob := models.IntegrationJob{
+					ID:         uuid.New(),
+					IncidentID: incident.ID,
+					Type:       "rca.final_approved",
+					Provider:   "jira",
+					Status:     models.JobPending,
+					Metadata:   datatypes.JSONMap{},
+					CreatedAt:  time.Now(),
+					UpdatedAt:  time.Now(),
+				}
+				if err := tx.Create(&finalJob).Error; err != nil {
+					tx.Rollback()
+					slog.ErrorContext(c.Request.Context(),
+						"Final RCA job creation failed",
+						"incident_id", incident.ID,
+						"error", err,
+					)
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create final RCA job"})
+					return
+				}
+			}
 		}
 	}
 

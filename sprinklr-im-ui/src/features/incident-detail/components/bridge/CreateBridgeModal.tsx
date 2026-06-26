@@ -78,7 +78,7 @@ export default function CreateBridgeModal({
           <DirectoryGroupMultiSelect
             selectedIds={selectedGroupIds}
             onChange={setSelectedGroupIds}
-            placeholder="Search Entra groups..."
+            placeholder="Search groups..."
           />
         </div>
 

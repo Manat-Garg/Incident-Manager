@@ -10,7 +10,7 @@ type DirectoryGroupMultiSelectProps = {
 export default function DirectoryGroupMultiSelect({
   selectedIds,
   onChange,
-  placeholder = "Search Entra groups...",
+  placeholder = "Search groups...",
 }: DirectoryGroupMultiSelectProps) {
   const [groups, setGroups] = useState<DirectoryGroup[]>([]);
   const [loading, setLoading] = useState(false);
@@ -81,7 +81,7 @@ export default function DirectoryGroupMultiSelect({
           <span className="group-multi-select-placeholder">{placeholder}</span>
         ) : (
           <span className="group-multi-select-value">
-            {selectedIds.length} Entra group{selectedIds.length !== 1 ? "s" : ""} selected
+            {selectedIds.length} group{selectedIds.length !== 1 ? "s" : ""} selected
           </span>
         )}
         <span className="group-multi-select-caret">▾</span>
@@ -92,7 +92,7 @@ export default function DirectoryGroupMultiSelect({
           <input
             type="text"
             className="group-multi-select-search"
-            placeholder="Search Entra groups..."
+            placeholder="Search groups..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             autoFocus
@@ -117,7 +117,7 @@ export default function DirectoryGroupMultiSelect({
                     {isSelected ? "✓" : ""}
                   </span>
                   <span className="group-multi-select-option-name">{group.displayName}</span>
-                  <span className="group-multi-select-option-count">Entra</span>
+                  <span className="group-multi-select-option-count">Groups</span>
                 </button>
               );
             })

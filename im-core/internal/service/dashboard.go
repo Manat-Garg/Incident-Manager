@@ -31,6 +31,7 @@ type DashboardResponse struct {
 	Overview        OverviewMetrics         `json:"overview"`
 	WorkflowMetrics []WorkflowMetric        `json:"workflow_metrics"`
 	ActiveIncidents []ActiveIncidentSummary `json:"active_incidents"`
+	Trends          DashboardTrends         `json:"trends"`
 }
 
 // OverviewMetrics contains the four key incident counters.
@@ -48,6 +49,19 @@ type WorkflowMetric struct {
 	Value   *float64 `json:"value"`
 	Unit    string   `json:"unit"`
 	Samples int64    `json:"samples"`
+}
+
+// DashboardTrends contains fixed-window monthly trend series for charts.
+type DashboardTrends struct {
+	IncidentVolume           []MonthlyTrendPoint            `json:"incident_volume"`
+	IncidentVolumeBySeverity map[string][]MonthlyTrendPoint `json:"incident_volume_by_severity"`
+	CustomersImpacted        []MonthlyTrendPoint            `json:"customers_impacted"`
+}
+
+// MonthlyTrendPoint represents a single monthly chart point.
+type MonthlyTrendPoint struct {
+	Month string `json:"month"`
+	Count int64  `json:"count"`
 }
 
 // ActiveIncidentSummary is a lightweight incident summary for the active list.
@@ -106,10 +120,16 @@ func (s *DashboardService) GetDashboard(window DashboardAggregationWindow) (*Das
 		return nil, err
 	}
 
+	trends, err := s.computeTrends(window)
+	if err != nil {
+		return nil, err
+	}
+
 	return &DashboardResponse{
 		Overview:        overview,
 		WorkflowMetrics: workflowMetrics,
 		ActiveIncidents: activeIncidents,
+		Trends:          trends,
 	}, nil
 }
 
@@ -292,6 +312,53 @@ func (s *DashboardService) computeActiveIncidents() ([]ActiveIncidentSummary, er
 	return summaries, nil
 }
 
+// computeTrends returns monthly incident and impacted customer counts for the
+// last six UTC calendar months, including the current month.
+func (s *DashboardService) computeTrends(window DashboardAggregationWindow) (DashboardTrends, error) {
+	buckets := buildSixMonthBuckets(window.Until)
+	trends := DashboardTrends{
+		IncidentVolume:           emptyTrendPoints(buckets),
+		IncidentVolumeBySeverity: emptySeverityTrendPoints(buckets),
+		CustomersImpacted:        emptyTrendPoints(buckets),
+	}
+	if s.db == nil {
+		return trends, nil
+	}
+
+	start := buckets[0].Start
+	end := buckets[len(buckets)-1].Start.AddDate(0, 1, 0)
+	monthExpr := monthKeySQL(s.db)
+
+	var volumeRows []monthlyTrendResult
+	if err := s.db.Table("incidents").
+		Select(monthExpr+" AS month_key, COUNT(*) AS count").
+		Where("created_at >= ? AND created_at < ?", start, end).
+		Group("month_key").
+		Scan(&volumeRows).Error; err != nil {
+		return trends, err
+	}
+	mergeTrendRows(trends.IncidentVolume, buckets, volumeRows)
+
+	var severityRows []monthlySeverityTrendResult
+	severityExpr := severityBucketSQL()
+	if err := s.db.Table("incidents").
+		Select(monthExpr+" AS month_key, "+severityExpr+" AS severity, COUNT(*) AS count").
+		Where("created_at >= ? AND created_at < ?", start, end).
+		Group("month_key, " + severityExpr).
+		Scan(&severityRows).Error; err != nil {
+		return trends, err
+	}
+	mergeSeverityTrendRows(trends.IncidentVolumeBySeverity, buckets, severityRows)
+
+	var customerRows []monthlyTrendResult
+	if err := s.db.Raw(customersImpactedTrendSQL(s.db), start, end, start, end, start, end, start, end).Scan(&customerRows).Error; err != nil {
+		return trends, err
+	}
+	mergeTrendRows(trends.CustomersImpacted, buckets, customerRows)
+
+	return trends, nil
+}
+
 // computeMTTD aggregates the manually-recorded MTTD value across incidents in
 // the window. The value lives in incident metadata (extended_details.mttd,
 // falling back to a top-level mttd key) as a human-friendly duration string
@@ -419,6 +486,195 @@ func (s *DashboardService) buildTimingKeyToStateMap() map[string]string {
 // startOfDayUTC returns the start of the given day in UTC.
 func startOfDayUTC(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+type monthBucket struct {
+	Start time.Time
+	Key   string
+	Label string
+}
+
+type monthlyTrendResult struct {
+	MonthKey string
+	Count    int64
+}
+
+type monthlySeverityTrendResult struct {
+	MonthKey string
+	Severity string
+	Count    int64
+}
+
+var dashboardTrendSeverities = []string{"SEV0", "SEV1", "SEV2", "SEV3"}
+
+func buildSixMonthBuckets(reference time.Time) []monthBucket {
+	if reference.IsZero() {
+		reference = time.Now().UTC()
+	}
+	currentMonth := startOfMonthUTC(reference.UTC())
+	firstMonth := currentMonth.AddDate(0, -5, 0)
+
+	buckets := make([]monthBucket, 0, 6)
+	for i := 0; i < 6; i++ {
+		start := firstMonth.AddDate(0, i, 0)
+		buckets = append(buckets, monthBucket{
+			Start: start,
+			Key:   start.Format("2006-01"),
+			Label: start.Format("Jan"),
+		})
+	}
+	return buckets
+}
+
+func emptyTrendPoints(buckets []monthBucket) []MonthlyTrendPoint {
+	points := make([]MonthlyTrendPoint, 0, len(buckets))
+	for _, bucket := range buckets {
+		points = append(points, MonthlyTrendPoint{Month: bucket.Label})
+	}
+	return points
+}
+
+func emptySeverityTrendPoints(buckets []monthBucket) map[string][]MonthlyTrendPoint {
+	result := make(map[string][]MonthlyTrendPoint, len(dashboardTrendSeverities))
+	for _, severity := range dashboardTrendSeverities {
+		result[severity] = emptyTrendPoints(buckets)
+	}
+	return result
+}
+
+func mergeTrendRows(points []MonthlyTrendPoint, buckets []monthBucket, rows []monthlyTrendResult) {
+	indexByKey := make(map[string]int, len(buckets))
+	for i, bucket := range buckets {
+		indexByKey[bucket.Key] = i
+	}
+	for _, row := range rows {
+		if i, ok := indexByKey[row.MonthKey]; ok {
+			points[i].Count = row.Count
+		}
+	}
+}
+
+func mergeSeverityTrendRows(seriesBySeverity map[string][]MonthlyTrendPoint, buckets []monthBucket, rows []monthlySeverityTrendResult) {
+	indexByKey := make(map[string]int, len(buckets))
+	for i, bucket := range buckets {
+		indexByKey[bucket.Key] = i
+	}
+	for _, row := range rows {
+		points, ok := seriesBySeverity[row.Severity]
+		if !ok {
+			continue
+		}
+		if i, ok := indexByKey[row.MonthKey]; ok {
+			points[i].Count = row.Count
+		}
+	}
+}
+
+func startOfMonthUTC(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func monthKeySQL(db *gorm.DB) string {
+	if db != nil && db.Dialector.Name() == "sqlite" {
+		return "strftime('%Y-%m', created_at)"
+	}
+	return "to_char(date_trunc('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM')"
+}
+
+func severityBucketSQL() string {
+	return `CASE LOWER(severity)
+		WHEN 'sev0' THEN 'SEV0'
+		WHEN 'p0' THEN 'SEV0'
+		WHEN 'critical' THEN 'SEV0'
+		WHEN 'blocker' THEN 'SEV0'
+		WHEN 'highest' THEN 'SEV0'
+		WHEN 'sev1' THEN 'SEV1'
+		WHEN 'p1' THEN 'SEV1'
+		WHEN 'high' THEN 'SEV1'
+		WHEN 'sev2' THEN 'SEV2'
+		WHEN 'p2' THEN 'SEV2'
+		WHEN 'medium' THEN 'SEV2'
+		WHEN 'sev3' THEN 'SEV3'
+		WHEN 'p3' THEN 'SEV3'
+		WHEN 'low' THEN 'SEV3'
+		ELSE NULL
+	END`
+}
+
+func customersImpactedTrendSQL(db *gorm.DB) string {
+	if db != nil && db.Dialector.Name() == "sqlite" {
+		return `
+WITH customer_values AS (
+	SELECT strftime('%Y-%m', created_at) AS month_key, json_each.value AS customer_value
+	FROM incidents, json_each(incidents.metadata, '$.extended_details.customers')
+	WHERE created_at >= ? AND created_at < ?
+		AND json_type(incidents.metadata, '$.extended_details.customers') = 'array'
+	UNION ALL
+	SELECT strftime('%Y-%m', created_at) AS month_key, json_extract(metadata, '$.extended_details.customers') AS customer_value
+	FROM incidents
+	WHERE created_at >= ? AND created_at < ?
+		AND json_type(metadata, '$.extended_details.customers') = 'text'
+	UNION ALL
+	SELECT strftime('%Y-%m', created_at) AS month_key, json_each.value AS customer_value
+	FROM incidents, json_each(incidents.metadata, '$.extended_details.customer')
+	WHERE created_at >= ? AND created_at < ?
+		AND json_type(incidents.metadata, '$.extended_details.customer') = 'array'
+	UNION ALL
+	SELECT strftime('%Y-%m', created_at) AS month_key, json_extract(metadata, '$.extended_details.customer') AS customer_value
+	FROM incidents
+	WHERE created_at >= ? AND created_at < ?
+		AND json_type(metadata, '$.extended_details.customer') = 'text'
+)
+SELECT month_key, COUNT(DISTINCT normalized_customer) AS count
+FROM (
+	SELECT month_key, LOWER(TRIM(CAST(customer_value AS TEXT))) AS normalized_customer
+	FROM customer_values
+) normalized
+WHERE normalized_customer <> ''
+GROUP BY month_key`
+	}
+
+	return `
+WITH customer_values AS (
+	SELECT to_char(date_trunc('month', incidents.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month_key, customers.customer_value
+	FROM incidents
+	CROSS JOIN LATERAL jsonb_array_elements_text(
+		CASE
+			WHEN jsonb_typeof(incidents.metadata->'extended_details'->'customers') = 'array'
+			THEN incidents.metadata->'extended_details'->'customers'
+			ELSE '[]'::jsonb
+		END
+	) AS customers(customer_value)
+	WHERE incidents.created_at >= ? AND incidents.created_at < ?
+	UNION ALL
+	SELECT to_char(date_trunc('month', incidents.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month_key, incidents.metadata->'extended_details'->>'customers' AS customer_value
+	FROM incidents
+	WHERE incidents.created_at >= ? AND incidents.created_at < ?
+		AND jsonb_typeof(incidents.metadata->'extended_details'->'customers') = 'string'
+	UNION ALL
+	SELECT to_char(date_trunc('month', incidents.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month_key, customer.customer_value
+	FROM incidents
+	CROSS JOIN LATERAL jsonb_array_elements_text(
+		CASE
+			WHEN jsonb_typeof(incidents.metadata->'extended_details'->'customer') = 'array'
+			THEN incidents.metadata->'extended_details'->'customer'
+			ELSE '[]'::jsonb
+		END
+	) AS customer(customer_value)
+	WHERE incidents.created_at >= ? AND incidents.created_at < ?
+	UNION ALL
+	SELECT to_char(date_trunc('month', incidents.created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month_key, incidents.metadata->'extended_details'->>'customer' AS customer_value
+	FROM incidents
+	WHERE incidents.created_at >= ? AND incidents.created_at < ?
+		AND jsonb_typeof(incidents.metadata->'extended_details'->'customer') = 'string'
+)
+SELECT month_key, COUNT(DISTINCT normalized_customer) AS count
+FROM (
+	SELECT month_key, LOWER(BTRIM(customer_value)) AS normalized_customer
+	FROM customer_values
+) normalized
+WHERE normalized_customer <> ''
+GROUP BY month_key`
 }
 
 // roundTo2 rounds a float64 to 2 decimal places.

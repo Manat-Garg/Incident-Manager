@@ -4,6 +4,7 @@ import PageLayout from "../../components/layout/PageLayout";
 import { useDashboardData } from "../../features/dashboard/hooks/useDashboardData";
 import OverviewCards from "../../features/dashboard/components/OverviewCards";
 import WorkflowMetrics from "../../features/dashboard/components/WorkflowMetrics";
+import DashboardLineChart from "../../features/dashboard/components/DashboardLineChart";
 import IncidentsTable from "../../features/incidents/components/IncidentsTable";
 import Pagination from "../../features/incidents/components/Pagination";
 import { activeIncidentToDashboardIncident } from "../../features/incidents/mappers/apiToView";
@@ -13,6 +14,8 @@ import { useFormOptions } from "../../features/incident-form/hooks/useFormOption
 import { useIncidentWorkflow } from "../../features/incident-detail/hooks/useIncidentWorkflow";
 
 const PAGE_SIZE = 20;
+const INCIDENT_VOLUME_SEVERITIES = ["All", "SEV0", "SEV1", "SEV2", "SEV3"] as const;
+type IncidentVolumeSeverity = (typeof INCIDENT_VOLUME_SEVERITIES)[number];
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -24,6 +27,7 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [incidentVolumeSeverity, setIncidentVolumeSeverity] = useState<IncidentVolumeSeverity>("All");
   // Default: ascending order of age (youngest age first = most recently created).
   const [ageOrder, setAgeOrder] = useState<"asc" | "desc">("asc");
   const [page, setPage] = useState(1);
@@ -65,6 +69,10 @@ export default function Dashboard() {
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
+  const incidentVolumeTrend =
+    incidentVolumeSeverity === "All"
+      ? data?.trends?.incident_volume
+      : data?.trends?.incident_volume_by_severity?.[incidentVolumeSeverity];
 
   return (
     <PageLayout
@@ -92,6 +100,49 @@ export default function Dashboard() {
           </div>
         </div>
         <WorkflowMetrics metrics={data?.workflow_metrics ?? []} loading={loading} />
+      </section>
+
+      <section className="dashboard-section">
+        <div className="section-header">
+          <div>
+            <h2>Trends</h2>
+          </div>
+        </div>
+        <div className="dashboard-trend-grid">
+          <DashboardLineChart
+            title="Incident Volume"
+            subtitle="Incidents created over the last 6 months"
+            data={incidentVolumeTrend}
+            loading={loading}
+            headerControl={
+              <label className="dashboard-trend-filter">
+                <span>Severity</span>
+                <select
+                  className="dashboard-trend-select"
+                  value={incidentVolumeSeverity}
+                  onChange={(e) => setIncidentVolumeSeverity(e.target.value as IncidentVolumeSeverity)}
+                  aria-label="Filter incident volume by severity"
+                >
+                  {INCIDENT_VOLUME_SEVERITIES.map((severity) => (
+                    <option key={severity} value={severity}>{severity}</option>
+                  ))}
+                </select>
+              </label>
+            }
+            summaryLabel="Total Incidents"
+            tooltipSingular="Incident"
+            tooltipPlural="Incidents"
+          />
+          <DashboardLineChart
+            title="Customers Impacted"
+            subtitle="Customers affected over the last 6 months"
+            data={data?.trends?.customers_impacted}
+            loading={loading}
+            summaryLabel="Unique Customers"
+            tooltipSingular="Customer Impacted"
+            tooltipPlural="Customers Impacted"
+          />
+        </div>
       </section>
 
       <section className="dashboard-section">

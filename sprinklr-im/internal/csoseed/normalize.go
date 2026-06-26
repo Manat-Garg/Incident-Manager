@@ -72,6 +72,10 @@ func normalizeExtendedDetails(details map[string]interface{}) map[string]interfa
 	}
 
 	for _, key := range extendedDetailsArrayFields {
+		if key == "customers" {
+			details[key] = toCustomerSlice(details[key])
+			continue
+		}
 		details[key] = toStringSlice(details[key])
 	}
 
@@ -108,6 +112,41 @@ func toStringSlice(v interface{}) []string {
 			return []string{}
 		}
 		return dedupeTrimmed(splitList(val))
+	case []string:
+		return dedupeTrimmed(val)
+	case []interface{}:
+		var out []string
+		for _, item := range val {
+			s := fmt.Sprintf("%v", item)
+			s = strings.TrimSpace(s)
+			if s != "" {
+				out = append(out, s)
+			}
+		}
+		return dedupeTrimmed(out)
+	default:
+		s := fmt.Sprintf("%v", val)
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return []string{}
+		}
+		return []string{s}
+	}
+}
+
+// toCustomerSlice coerces customer values without splitting on commas because
+// commas are valid inside customer names.
+func toCustomerSlice(v interface{}) []string {
+	if v == nil {
+		return []string{}
+	}
+
+	switch val := v.(type) {
+	case string:
+		if strings.TrimSpace(val) == "" {
+			return []string{}
+		}
+		return dedupeTrimmed(splitCustomerList(val))
 	case []string:
 		return dedupeTrimmed(val)
 	case []interface{}:
